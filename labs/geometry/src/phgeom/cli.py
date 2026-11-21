@@ -6,6 +6,7 @@
     phgeom build SCENE.json [-o OUT.brep.json] [--exact]
     phgeom validate OUT.brep.json [--rays 4000]
     phgeom gallery [--no-refine]                       build + validate everything into labs/out
+    phgeom budget OUT.brep.json ... [--cameras low,oblique,high]   line budget for a chase camera
 
 The exact tool is found at labs/geometry/cgal/build/phbrep, or $PHBREP.
 """
@@ -151,6 +152,13 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("--rays", type=int, default=2000)
     g.add_argument("--no-refine", action="store_true", help="skip minimum-feature-size refinement of planetoids")
 
+    bu = sub.add_parser("budget", help="measure the per-frame line budget along chase-camera flights")
+    bu.add_argument("breps", type=Path, nargs="+")
+    bu.add_argument("--cameras", default="low,oblique,high")
+    bu.add_argument("--circles", type=int, default=3)
+    bu.add_argument("--frames", type=int, default=60, help="frames per great circle")
+    bu.add_argument("--svg", type=Path, help="write the first frame of each run as SVG into this directory")
+
     a = ap.parse_args(argv)
     if a.cmd == "scene":
         scene = make_scene(a.name, a.seed, a.primaries, a.secondaries, a.params)
@@ -178,6 +186,21 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if run_validate(a.brep, a.rays) else 2
     if a.cmd == "gallery":
         return gallery(a.rays, not a.no_refine)
+    if a.cmd == "budget":
+        from .budget import CAMERAS, frame_svg, measure, report
+
+        results = []
+        for bp in a.breps:
+            brep = Brep.load(bp)
+            for cam_name in a.cameras.split(","):
+                r = measure(brep, CAMERAS[cam_name], a.circles, a.frames, record=bool(a.svg))
+                results.append((cam_name, r))
+                if a.svg:
+                    a.svg.mkdir(parents=True, exist_ok=True)
+                    (a.svg / f"{brep.raw['name']}-{cam_name}.svg").write_text(frame_svg(r.frames[0]))
+                print(f"  {brep.raw['name']} / {cam_name}: done", file=sys.stderr)
+        print(report(results))
+        return 0
     return 1
 
 

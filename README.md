@@ -12,6 +12,9 @@ modern machine.
   status. **Start here.**
 * [docs/geometry/formats.md](docs/geometry/formats.md): scene and B-rep file
   formats.
+* [docs/runtime/line-budget.md](docs/runtime/line-budget.md): measured
+  per-frame line budget for a chase camera against Nick Jameson's 6502 line
+  routines; it fits at about 8–12 fps.
 
 ## Layout
 
