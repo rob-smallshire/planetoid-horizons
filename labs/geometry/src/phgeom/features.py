@@ -19,8 +19,8 @@ Measures, all in units of the reference radius R:
 
 Owners are keys into the generator's perturbation table: ``p<i>`` for
 primary pyramid i, ``s<j>`` for the j-th secondary draw, and ``f<k>`` for
-core fill point k. Core faces are attributed to the core points that are
-vertices of the feature, when there are any.
+core fill point k. Pyramid faces are attributed to their pyramid; core faces
+to the core points at the feature's vertices and on those faces.
 """
 
 from __future__ import annotations
@@ -96,7 +96,15 @@ class Ownership:
                 key = self.pyramid_key(src["pyramid"])
                 if key not in out:
                     out.append(key)
-        for v in vertices:
+        # Core points at the feature's vertices, and every core point of the
+        # core faces it lies on: a shallow crease between two core facets, for
+        # example, is controlled by all four points that span them, and the
+        # far ones are often cheap fill points.
+        candidates = list(vertices)
+        for fi in faces:
+            if self.brep.faces[fi]["source"]["kind"] == "core":
+                candidates += [v for loop in self.brep.faces[fi]["loops"] for v in loop]
+        for v in candidates:
             o = self.core_lookup.get(tuple(self.brep.vertices[v]))
             if o and o not in out:
                 out.append(o)

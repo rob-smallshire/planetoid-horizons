@@ -22,12 +22,27 @@ uv run phgeom scene planetoid --seed 7 --params '{"primary": {"aspect": {"kind":
 uv run phgeom build ../out/planetoid-7.scene.json  # exact construction + independent validation
 uv run phgeom build SCENE --exact                  # also write exact rational coordinates
 uv run phgeom validate ../out/planetoid-7.brep.json --rays 20000
+uv run phgeom scene planetoid --seed 7 --min-feature 2e-3   # refine away small features (see below)
 uv run phgeom gallery                              # everything into ../out, plus index.json for the viewer
+uv run phgeom gallery --no-refine                  # ... without minimum-feature-size refinement
 ```
+
+**Minimum feature size.** Exact construction reproduces near-coincidences as
+slivers and very short edges. `--min-feature EPS` (in units of R; default
+`--min-turn 1` degree) runs a local search over the generator's own choices
+until no edge, sliver or neck is smaller than EPS and no drawn edge is
+flatter than the minimum turn. The accepted perturbations go into the scene's
+params, so the result is reproducible from (seed, params). The gallery
+refines its planetoids to 2×10⁻³ R, reusing the tables committed in
+`refinements/`. If you change a gallery planetoid's parameters, its stored
+table no longer matches and it is refined afresh. See
+docs/geometry/construction.md §6.1.
 
 `phbrep SCENE.json -o OUT.brep.json` can also be run directly. It prints each
 exact check as it runs, and exits with 0 (valid), 2 (validation failure) or
-1 (error, including precondition failures).
+1 (error, including precondition failures). `--fast` skips the
+self-intersection and star-shape certificates and exits with 3 if everything
+else passed; refinement uses it for its inner builds.
 
 Generator parameters (with defaults) are in `DEFAULT_PLANETOID_PARAMS` in
 `src/phgeom/scene.py`. Distributions are `{"kind": "uniform", "min", "max"}`,

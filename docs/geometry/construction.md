@@ -195,10 +195,11 @@ and `ridge` scenes).
    handling of intersecting and nearly coincident planes". Exact arithmetic
    handles them *correctly*: the result is topologically valid. But a nearly
    coincident pair of planes produces a genuine sliver face or very short edge
-   (down to 1.2×10⁻⁶ R so far). These are meaningless at game scale and would
-   collapse under fixed-point rounding. The correct fix is a
+   (down to 1.2×10⁻⁶ R before refinement). These are meaningless at game
+   scale and would collapse under fixed-point rounding. The fix is a
    **minimum-feature-size policy in the generator** (§6.1), not tolerances in
-   the geometry.
+   the geometry; it is implemented, and gallery planetoids have no feature
+   below 2×10⁻³ R.
 
 9. **Rounded vertices are not coplanar.** Exact vertices are rationals; the
    JSON stores the nearest doubles, and a later ARM format will store fixed
@@ -325,36 +326,105 @@ is the closest so far to the intended look:
 
 ![planetoid-1, core facets hidden](../images/planetoid-1-nocore.png)
 
-### 6.1 Minimum feature size (next priority)
+### 6.1 Minimum feature size
 
-Exact construction faithfully reproduces near-coincidences as slivers and
-very short edges; see the red markers in the viewer ("short edges"). The game,
-and especially a fixed-point runtime, needs a guaranteed minimum feature size
-ε (for example 10⁻³ R):
+Exact construction faithfully reproduces near-coincidences in its input as
+slivers, very short edges and creases between nearly coplanar faces. These
+are meaningless at game scale and would collapse under fixed-point rounding.
+They are removed **in the generator**, by changing its free choices; the
+geometry kernel is never touched.
 
-* Have `phbrep` report each short edge or small face **with the source faces
-  that create it**. The plane classes already carry that provenance.
-* In the generator, perturb or resample the responsible pyramids (rotation
-  first, then height, then position), and iterate until no feature is below
-  ε. The generator's choices are free, so this is legitimate and changes
-  nothing in the geometry kernel.
-* Add `min_edge_length ≥ ε`, `min_face_area ≥ ε²` and a minimum vertex
-  separation to the validation checks.
+**Measures** (`phgeom/features.py`), in units of R:
 
-### 6.2 Core aesthetics
+* *Local feature size* of a face: the smallest of its edge lengths and of the
+  distances from each of its vertices to each non-incident edge of the same
+  face. This catches short edges, slivers (a thin triangle's height) and
+  narrow necks in larger polygons.
+* *Flat edges*: edges whose faces turn by less than a minimum angle. They are
+  drawn but barely visible.
 
-Exposed core facets fragment around pyramid feet. Options, roughly in order
-of preference:
+Defaults: ε = 2×10⁻³ R and 1°. Before refinement, planetoid-1 has 123 such
+features: 58 short edges, 13 necks and 52 flat edges, the shortest edge being
+1.1×10⁻⁴ R.
 
-* **Bury the primary bases** (extend them downward into K as with
-  secondaries) and make K a coarse, smooth-ish polyhedron, such as a
-  subdivided icosahedron at radius ≈ R, randomly rotated, which is a
-  "sea level". Pyramid feet then become clean intersection polygons with a
-  few large plains, and corners on the sphere become the *nominal* positions
-  where the lateral edges cross S_R.
-* Increase density or width so that plains vanish (planetoid-3-s160 is at 3%
-  core area already).
-* Treat exposed core as a distinct terrain class (landing zones for humans).
+**Provenance.** Every feature is attributed to the generator choices that
+own it: `p<i>` for primary i, `s<j>` for the j-th secondary draw, and `f<k>`
+for core fill candidate k. Owners come from the source planes of the faces
+meeting at the feature, and from the core points at its vertices. The core
+points are input doubles, so they survive into the B-rep bit for bit. About
+70% of features involve the core, because the core is the hull of the
+pyramid corners: wherever one pyramid's corner lands near another pyramid's
+face, or corners are nearly co-circular, the core must have a sliver or a
+shallow crease.
+
+**Search** (`phgeom/refine.py`). This is a local search with the exact
+construction in the loop:
+
+1. Pick at most one owner per small feature, never two keys that co-own a
+   feature, so that each key's effect can be judged on its own.
+2. Give each picked key a fresh, *small* perturbation attempt: a rotation
+   nudge of up to 4°, doubling with each attempt; then a height change of up
+   to a few percent; then a small move of the axis. Fill points are jittered
+   and eventually dropped.
+3. Keep each key's attempt only if the number of features it owns fell.
+   Revert the whole round if the reconciled total rose, so the total never
+   increases.
+
+Two first attempts failed instructively. *Random re-rolls* of the owners do
+not converge, because a re-rolled pyramid has, on average, as many
+near-coincidences as before; the count hovered around 60–120 for 25
+iterations. *Judging keys without a monotone guard* let the total wander
+upward. With small moves and accept/revert it converges.
+
+Inner builds use `phbrep --fast`, which skips the self-intersection and
+star certificates (exit status 3, and the report records the omission), so
+a round costs about 1.5 s. The final model is always built and validated in
+full, and the independent validator re-checks the minimum feature size of
+any refined model (`min_feature_size`). The accepted perturbation table is
+stored in the scene's params, so a refined planetoid is reproducible from
+(seed, params) alone. It is also committed under `labs/geometry/refinements/`
+so that the gallery need not search again; a stored table is used only when
+the seed, base params and thresholds match, and the result is re-verified.
+
+| model | small features before | after | rounds | perturbed keys | min edge / R after |
+|---|---|---|---|---|---|
+| planetoid-1 | 123 | 0 | 90 | 59 | 2.5e-03 |
+| planetoid-2 | 81 | 0 | 87 | 44 | 2.1e-03 |
+| planetoid-1-steep | 95 | 0 | 47 | 50 | 2.2e-03 |
+
+Each converged in a few minutes. **Known limitation:** with many secondaries
+it does not yet converge reliably. planetoid-1-s80 went from 165 small
+features to 6 in 100 rounds and stalled, so the gallery builds the two
+secondary-heavy models unrefined. The diagnosed causes and fixes, not yet
+implemented, are:
+
+* Moves are too large (a 4° rotation moves a corner ~10ε), so they
+  decorrelate a pyramid from its neighbours. They should be sized in units
+  of ε.
+* Each attempt replaces, rather than adds to, a key's earlier accepted fix.
+  Accepted moves should accumulate.
+
+### 6.2 Core aesthetics, and a recommendation withdrawn
+
+An earlier version of this section recommended **burying the primary
+bases** in an independent, smooth core. It was implemented and measured,
+and it is withdrawn. It reduces small features (123 → 25 on planetoid-1)
+but destroys the look. A shallow pyramid's lateral edges are almost tangent
+to the sphere: at aspect 0.18 the edge line never gets below about 0.999R.
+So its base can only be inside a core that passes *through* its corners.
+Lowering the corners even 3% to fit an independent core steepens the faces
+enough to halve the visible footprint. In the experiment 70% of the surface
+became exposed core, and no two pyramids intersected at all.
+
+Shallow pyramids therefore need the brief's construction, in which the core
+is the hull of the corners, and the slivers that this core produces are
+handled by refinement (§6.1). Other options for the exposed core remain:
+
+* Increase density or width so that plains shrink.
+* Treat exposed core as a distinct terrain class, such as landing zones for
+  humans.
+* In the game view, core facets are already drawn as opaque black plains
+  with no core-to-core edges (§6.0).
 
 ### 6.3 Other next steps
 

@@ -19,9 +19,14 @@ construction.md §3.10).
   "name": "planetoid-1",
   "description": "…",
   "seed": 1,                         // null for hand-built scenes
-  "params": { … },                   // generator parameters used (informational)
+  "params": {                        // generator parameters used; with "seed" they reproduce the scene
+    …,
+    "perturb": { "p12": 3, "s4": 1, "f7": 2 },   // refinement: perturbation attempt per generator key
+    "refinement": { "min_feature", "min_turn_deg", "rounds", "converged", "remaining_features", "perturbed" }
+  },
   "reference_radius": 1.0,
-  "core": { "points": [[x, y, z], …] },   // core = convex hull of these; origin strictly inside
+  "core": { "points": [[x, y, z], …],     // core = convex hull of these; origin strictly inside
+            "owners": ["p0", …, "f3", …] }, // generator key owning each point (optional)
   "pyramids": [
     {
       "id": 0,                       // must equal the index in this array
@@ -53,7 +58,7 @@ Written by `phbrep`. Indices are 0-based.
   "format": "planetoid-horizons/brep",
   "version": 1,
   "name": "…",
-  "scene": { "name", "description", "seed", "params", "reference_radius", "core_points" },
+  "scene": { "name", "description", "seed", "params", "reference_radius", "core_points", "core_point_owners" },
   "pyramids": [ … ],                 // the scene's pyramid entries, verbatim
 
   "planes": [                        // only planes carrying at least one face
@@ -90,6 +95,7 @@ Written by `phbrep`. Indices are 0-based.
   },
 
   "validation": { "ok": true, "checks": [ { "name", "passed", "detail" } ] },
+                                     // a --fast build has a failed "validation.thorough" check
   "metrics": { "vertices", "edges", "faces", "holes", "min_edge_length", … },
   "timings_s": { "solids", "union", "brep", "validate", "total" }
 }

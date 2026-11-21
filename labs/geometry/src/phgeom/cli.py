@@ -37,6 +37,9 @@ GALLERY_PLANETOIDS = [
     ("planetoid-1-s80", 1, {"secondary": {"count": 80}}),
     ("planetoid-3-s160", 3, {"primary": {"count": 110}, "secondary": {"count": 160}}),
 ]
+# Refinement does not yet converge reliably with many secondaries (see
+# docs/geometry/construction.md section 6.1), so these are built unrefined.
+GALLERY_UNREFINED = {"planetoid-1-s80", "planetoid-3-s160"}
 
 
 def make_scene(name: str, seed: int, primaries: int | None, secondaries: int | None, params_json: str | None) -> Scene:
@@ -93,7 +96,7 @@ def gallery(rays: int, do_refine: bool = True) -> int:
             scene = NAMED_SCENES[name](1)
             scene.save(scene_filepath)
             code = build(scene_filepath, brep_filepath)
-        elif do_refine:
+        elif do_refine and name not in GALLERY_UNREFINED:
             result = load_or_refine(seed, params, name, OUT_DIRPATH, PHBREP_FILEPATH)
             scene, code = result.scene, 0
             print(f"  {len(result.features)} small features remain")

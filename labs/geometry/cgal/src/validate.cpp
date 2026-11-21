@@ -83,41 +83,46 @@ void validate(const Mesh& mesh, const Brep& b, const PlaneRegistry& planes, Repo
   report.check("brep.adjacent_faces_not_coplanar", coplanar_neighbours == 0,
                "no edge separates two faces of the same plane (no artificial edges)");
 
+  // The two exact identities below (planarity, and render triangles tiling
+  // each face) hold by construction and are expensive on large rationals; a
+  // fast build skips them, and the final full build proves them.
+  if (thorough) {
   // Each face's vertices lie exactly on its plane, and its loops are
-  // consistent with the edge table.
-  int off_plane = 0, loop_edge_mismatch = 0;
-  for (std::size_t fi = 0; fi < b.faces.size(); ++fi) {
-    const auto& f = b.faces[fi];
-    const auto& k = cls[f.plane].key;
-    for (std::size_t li = 0; li < f.loops.size(); ++li) {
-      const auto& loop = f.loops[li];
-      for (std::size_t i = 0; i < loop.size(); ++i) {
-        const EPoint& p = b.vertices[loop[i]];
-        if (!CGAL::is_zero(k[0] * p.x() + k[1] * p.y() + k[2] * p.z() + k[3])) ++off_plane;
-        auto [ei, fwd] = f.loop_edges[li][i];
-        const auto& e = b.edges[ei];
-        int from = fwd ? e.v0 : e.v1, to = fwd ? e.v1 : e.v0, face = fwd ? e.left : e.right;
-        if (from != loop[i] || to != loop[(i + 1) % loop.size()] || face != static_cast<int>(fi)) ++loop_edge_mismatch;
+    // consistent with the edge table.
+    int off_plane = 0, loop_edge_mismatch = 0;
+    for (std::size_t fi = 0; fi < b.faces.size(); ++fi) {
+      const auto& f = b.faces[fi];
+      const auto& k = cls[f.plane].key;
+      for (std::size_t li = 0; li < f.loops.size(); ++li) {
+        const auto& loop = f.loops[li];
+        for (std::size_t i = 0; i < loop.size(); ++i) {
+          const EPoint& p = b.vertices[loop[i]];
+          if (!CGAL::is_zero(k[0] * p.x() + k[1] * p.y() + k[2] * p.z() + k[3])) ++off_plane;
+          auto [ei, fwd] = f.loop_edges[li][i];
+          const auto& e = b.edges[ei];
+          int from = fwd ? e.v0 : e.v1, to = fwd ? e.v1 : e.v0, face = fwd ? e.left : e.right;
+          if (from != loop[i] || to != loop[(i + 1) % loop.size()] || face != static_cast<int>(fi)) ++loop_edge_mismatch;
+        }
       }
     }
+    report.check("brep.faces_exactly_planar", off_plane == 0, "every face vertex satisfies its plane equation exactly");
+    report.check("brep.loops_match_edges", loop_edge_mismatch == 0);
+  
+    // Render triangles tile each face exactly: their vector areas sum to the
+    // face's (outer minus holes), and each is wound with the face normal.
+    std::vector<EVector> tri_area(F, CGAL::NULL_VECTOR);
+    for (const auto& t : b.triangles)
+      tri_area[t.face] = tri_area[t.face] + CGAL::cross_product(b.vertices[t.v[1]] - b.vertices[t.v[0]],
+                                                                b.vertices[t.v[2]] - b.vertices[t.v[0]]);
+    int area_mismatch = 0;
+    for (std::size_t fi = 0; fi < b.faces.size(); ++fi) {
+      EVector a = CGAL::NULL_VECTOR;
+      for (const auto& loop : b.faces[fi].loops) a = a + vector_area(b.vertices, loop);
+      if (a != tri_area[fi]) ++area_mismatch;
+    }
+    report.check("brep.render_triangles_tile_faces", area_mismatch == 0,
+                 area_mismatch ? std::to_string(area_mismatch) + " faces" : "exact vector-area identity per face");
   }
-  report.check("brep.faces_exactly_planar", off_plane == 0, "every face vertex satisfies its plane equation exactly");
-  report.check("brep.loops_match_edges", loop_edge_mismatch == 0);
-
-  // Render triangles tile each face exactly: their vector areas sum to the
-  // face's (outer minus holes), and each is wound with the face normal.
-  std::vector<EVector> tri_area(F, CGAL::NULL_VECTOR);
-  for (const auto& t : b.triangles)
-    tri_area[t.face] = tri_area[t.face] + CGAL::cross_product(b.vertices[t.v[1]] - b.vertices[t.v[0]],
-                                                              b.vertices[t.v[2]] - b.vertices[t.v[0]]);
-  int area_mismatch = 0;
-  for (std::size_t fi = 0; fi < b.faces.size(); ++fi) {
-    EVector a = CGAL::NULL_VECTOR;
-    for (const auto& loop : b.faces[fi].loops) a = a + vector_area(b.vertices, loop);
-    if (a != tri_area[fi]) ++area_mismatch;
-  }
-  report.check("brep.render_triangles_tile_faces", area_mismatch == 0,
-               area_mismatch ? std::to_string(area_mismatch) + " faces" : "exact vector-area identity per face");
 
   // --- star-shapedness ------------------------------------------------------------
   // (a) Every face plane has the origin strictly on its inner side, so the
