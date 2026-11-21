@@ -1,0 +1,14 @@
+# generated models
+labs/out/
+
+# build products
+labs/geometry/cgal/build/
+labs/geometry/cgal/compile_commands.json
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+.DS_Store

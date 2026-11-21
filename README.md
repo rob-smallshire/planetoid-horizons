@@ -1,0 +1,45 @@
+# Planetoid Horizons
+
+A three-dimensional reinterpretation of Acornsoft's *Planetoid* (the BBC Micro
+*Defender*) on a small, closed, polyhedral world of intersecting pyramids.
+The eventual target is the Acorn ARM Evaluation System with a BBC Micro
+host. The current work is the offline geometry, developed and validated on a
+modern machine.
+
+* [docs/brief.md](docs/brief.md): the project brief.
+* [docs/geometry/construction.md](docs/geometry/construction.md): the
+  geometric construction, proofs, analysis of the brief, architecture and
+  status. **Start here.**
+* [docs/geometry/formats.md](docs/geometry/formats.md): scene and B-rep file
+  formats.
+
+## Layout
+
+```
+docs/                 notes, analysis, formats, images
+labs/                 modern-computer experiments (not the shipped game)
+  geometry/           Python package `phgeom`: scene generation, analytic model, validator, CLI
+    cgal/             C++ exact construction tool `phbrep` (CGAL)
+    tests/            pytest suite
+  viewer/             three.js geometry inspector
+  out/                generated scenes and B-reps (git-ignored)
+```
+
+The eventual ARM and 6502 game sources will live alongside `labs/`.
+
+## Quick start (macOS)
+
+```sh
+brew install cgal nlohmann-json cmake          # CGAL brings Boost, GMP, MPFR
+cmake -S labs/geometry/cgal -B labs/geometry/cgal/build
+cmake --build labs/geometry/cgal/build
+
+cd labs/geometry
+uv run pytest                                  # 20 tests
+uv run phgeom gallery                          # build + validate all sample models into labs/out
+
+cd ..
+python3 -m http.server 8000                    # then open http://localhost:8000/viewer/
+```
+
+See [labs/README.md](labs/README.md) for more.

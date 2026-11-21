@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Planetoid Inspector</title>
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="viewport"></div>
+
+<aside id="panel">
+  <header>
+    <h1>PLANETOID<span>HORIZONS</span></h1>
+    <p class="sub">geometry inspector</p>
+  </header>
+
+  <section>
+    <label class="row">model
+      <select id="model"></select>
+    </label>
+    <p id="model-desc" class="desc"></p>
+    <p id="verdict" class="verdict"></p>
+  </section>
+
+  <section>
+    <h2>render</h2>
+    <label class="row">edge colours
+      <select id="edge-mode">
+        <option value="kind">edge kind</option>
+        <option value="convexity">ridge / valley</option>
+        <option value="arcade">arcade</option>
+      </select>
+    </label>
+    <label class="check"><input type="checkbox" id="show-solid"> solid faces <kbd>S</kbd></label>
+    <label class="check"><input type="checkbox" id="show-xray"> hidden edges (x-ray) <kbd>X</kbd></label>
+    <label class="check"><input type="checkbox" id="show-tris"> render triangulation <kbd>T</kbd></label>
+    <label class="check"><input type="checkbox" id="show-normals"> face normals <kbd>N</kbd></label>
+    <label class="check"><input type="checkbox" id="show-verts"> vertices <kbd>V</kbd></label>
+    <label class="check"><input type="checkbox" id="hide-core"> hide core facets <kbd>C</kbd></label>
+    <label class="check"><input type="checkbox" id="show-sphere"> reference sphere</label>
+    <div id="legend" class="legend"></div>
+  </section>
+
+  <section>
+    <h2>inspect</h2>
+    <label class="row">source pyramid
+      <select id="pyramid"><option value="-1">none</option></select>
+    </label>
+    <label class="check"><input type="checkbox" id="show-short" checked> mark short edges <kbd>M</kbd></label>
+    <label class="row">short edges &lt; <output id="short-out"></output>
+      <input type="range" id="short" min="-7" max="-1" step="0.1" value="-3">
+    </label>
+    <p class="desc" id="short-count"></p>
+    <div id="pick" class="pick">click a face to inspect it</div>
+  </section>
+
+  <section>
+    <h2>statistics</h2>
+    <table id="stats"></table>
+  </section>
+
+  <section>
+    <h2>validation</h2>
+    <ul id="checks"></ul>
+  </section>
+
+  <footer>drag: rotate · right-drag: pan · wheel: zoom · <kbd>R</kbd> reset · drop a .brep.json to load</footer>
+</aside>
+
+<script type="module" src="main.js"></script>
+</body>
+</html>
