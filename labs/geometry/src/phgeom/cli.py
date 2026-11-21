@@ -29,9 +29,9 @@ PHBREP_FILEPATH = Path(os.environ.get("PHBREP", LABS_DIRPATH / "geometry" / "cga
 GALLERY_PLANETOIDS = [
     ("planetoid-1", 1, {}),
     ("planetoid-2", 2, {}),
-    # planetoid-1's layout and widths with lower slopes and the occasional steep peak
-    ("planetoid-1-low", 1, {"primary": {"aspect": {"kind": "uniform", "min": 0.18, "max": 0.38},
-                                         "tall_probability": 0.1, "tall_aspect_factor": 2.6}}),
+    # planetoid-1's layout with the original, steeper slopes, for comparison
+    ("planetoid-1-steep", 1, {"primary": {"aspect": {"kind": "uniform", "min": 0.35, "max": 0.75},
+                                           "tall_probability": 0.08, "tall_aspect_factor": 1.9}}),
     ("planetoid-1-s80", 1, {"secondary": {"count": 80}}),
     ("planetoid-3-s160", 3, {"primary": {"count": 110}, "secondary": {"count": 160}}),
 ]

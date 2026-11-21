@@ -52,7 +52,7 @@ open http://localhost:8000/viewer/
 * Hide core facets (`C`): the core faces still occlude, as black opaque
   plains, but core∩core edges are not drawn. Only the pyramid feet remain, so
   nothing can be seen through the gaps. This is the closest to the intended
-  game look; try `?model=planetoid-1-low&opts=nocore,nomarkers&edges=arcade`.
+  game look; try `?model=planetoid-1&opts=nocore,nomarkers&edges=arcade`.
 * Click a face for its provenance, loops, holes, area and plane; shift-click
   to select its source pyramid. Selecting a pyramid highlights its exposed
   faces and draws its complete source solid, buried part included, dashed.

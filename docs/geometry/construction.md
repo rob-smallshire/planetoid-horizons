@@ -31,7 +31,7 @@ arithmetic and carries a machine-checked validation report.
   each face, and star-shapedness (§5). A separate floating-point validator
   shares no code with the tool. It re-checks the file and compares thousands of
   ray casts against the analytic r(d), agreeing to ~10⁻¹⁵.
-* Generation is fast: the exact union of 270 solids takes 1.2 s, and most of
+* Generation is fast: the exact union of 270 solids takes 1.0 s, and most of
   the run time is validation.
 
 The remaining problems are **aesthetic and conditioning** issues, not
@@ -154,7 +154,7 @@ and `ridge` scenes).
 
 3. **The core is not optional, and it is visible.** Between pyramids the
    surface *is* the core: flat triangular "plains". In the current planetoids
-   these are 3–13% of the area but 40–57% of the faces, because the core
+   these are 11–23% of the area but 37–65% of the faces (with the default low slopes), because the core
    fragments into many small facets around pyramid feet. The brief's wish to
    avoid plains is a density and size tuning problem, but the fragmentation
    is structural (§6.2).
@@ -176,8 +176,8 @@ and `ridge` scenes).
 6. **"Coplanar subdivisions eliminated wherever possible."** In exact
    arithmetic this is always possible, and the extraction does it completely:
    adjacent faces never share a plane (checked). The consequence is that
-   faces are **arbitrary simple polygons with holes**: up to 20 vertices, and
-   one face in ~200 has a hole in the large models. Two *disjoint* faces may
+   faces are **arbitrary simple polygons with holes**: up to 22 vertices, and
+   one face in ~300 has a hole in the large models. Two *disjoint* faces may
    lie on the same plane, which is correct: they are different regions of the
    same pyramid face. Any convex decomposition wanted at runtime must be a
    *derived* representation whose extra edges are flagged as non-structural.
@@ -195,7 +195,7 @@ and `ridge` scenes).
    handling of intersecting and nearly coincident planes". Exact arithmetic
    handles them *correctly*: the result is topologically valid. But a nearly
    coincident pair of planes produces a genuine sliver face or very short edge
-   (down to 1.5×10⁻⁵ R so far). These are meaningless at game scale and would
+   (down to 1.2×10⁻⁶ R so far). These are meaningless at game scale and would
    collapse under fixed-point rounding. The correct fix is a
    **minimum-feature-size policy in the generator** (§6.1), not tolerances in
    the geometry.
@@ -283,7 +283,7 @@ and render-mesh watertightness and tiling. It then casts thousands of seeded
 random rays from O and checks that each hits exactly once, that the hit
 radius equals the analytic r(d) of §2.3, and that the hit face's source
 pyramid equals the analytic argmax. Results so far: every ray hits once, the
-maximum radial error is 8×10⁻¹⁵ R, and source agreement is 100%.
+maximum radial error is 4×10⁻¹⁵ R, and source agreement is 100%.
 
 Automated tests (`uv run pytest`, 20 tests) cover generation determinism,
 bit-exact scene round trips, frame orthonormality, blue-noise evenness,
@@ -296,16 +296,17 @@ JSON across runs), and the validator's ability to detect tampering.
 
 | model | pyramids | V | E | F | holes | max face verts | core area | min edge / R | time s (union) |
 |---|---|---|---|---|---|---|---|---|---|
-| core | 0 | 48 | 138 | 92 | 0 | 3 | 100% | 3.1e-01 | 0.01 (0.00) |
-| single | 1 | 53 | 153 | 102 | 0 | 3 | 95% | 3.2e-01 | 0.01 (0.00) |
-| pair | 2 | 61 | 170 | 111 | 0 | 5 | 92% | 3.0e-02 | 0.02 (0.00) |
-| pierce | 2 | 58 | 159 | 104 | 1 | 7 | 94% | 6.7e-02 | 0.02 (0.00) |
-| graze | 2 | 60 | 162 | 104 | 0 | 8 | 92% | 4.1e-02 | 0.02 (0.00) |
-| ridge | 3 | 71 | 179 | 110 | 0 | 7 | 92% | 5.7e-03 | 0.06 (0.00) |
-| planetoid-1 | 80 | 991 | 1780 | 791 | 0 | 12 | 13% | 2.7e-05 | 4.5 (0.15) |
-| planetoid-2 | 80 | 994 | 1753 | 761 | 0 | 12 | 10% | 1.5e-05 | 5.0 (0.18) |
-| planetoid-1-s80 | 159 | 1684 | 2832 | 1155 | 5 | 15 | 11% | 2.6e-05 | 11.1 (0.36) |
-| planetoid-3-s160 | 269 | 2558 | 4088 | 1532 | 0 | 20 | 3% | 1.5e-05 | 37.6 (1.24) |
+| core | 0 | 48 | 138 | 92 | 0 | 3 | 100% | 3.1e-01 | 0.0 (0.00) |
+| single | 1 | 53 | 153 | 102 | 0 | 3 | 95% | 3.2e-01 | 0.0 (0.00) |
+| pair | 2 | 61 | 170 | 111 | 0 | 5 | 92% | 3.0e-02 | 0.0 (0.00) |
+| pierce | 2 | 58 | 159 | 104 | 1 | 7 | 94% | 6.7e-02 | 0.0 (0.00) |
+| graze | 2 | 60 | 162 | 104 | 0 | 8 | 92% | 4.1e-02 | 0.0 (0.00) |
+| ridge | 3 | 71 | 179 | 110 | 0 | 7 | 92% | 5.7e-03 | 0.1 (0.00) |
+| planetoid-1 | 80 | 1270 | 2351 | 1083 | 0 | 20 | 23% | 1.1e-04 | 4.3 (0.15) |
+| planetoid-2 | 80 | 1174 | 2132 | 960 | 0 | 14 | 19% | 1.2e-06 | 5.0 (0.19) |
+| planetoid-1-steep | 80 | 991 | 1780 | 791 | 0 | 12 | 13% | 2.7e-05 | 4.6 (0.15) |
+| planetoid-1-s80 | 160 | 1974 | 3426 | 1460 | 6 | 20 | 21% | 2.6e-06 | 9.9 (0.36) |
+| planetoid-3-s160 | 270 | 3026 | 4994 | 1975 | 5 | 22 | 11% | 2.7e-05 | 29.6 (1.05) |
 
 (Apple M1 Max, single-threaded. Most of the time goes on exact validation,
 chiefly the self-intersection test and the ray-crossing certificate.)
@@ -314,13 +315,15 @@ chiefly the self-intersection test and the ray-crossing certificate.)
 
 ### 6.0 Look: lower slopes, hidden core facets
 
-`planetoid-1-low` keeps planetoid-1's layout and widths (pyramid shapes come
-from their own random stream) but draws aspects from U(0.18, 0.38), with a
-10% chance of a ×2.6 steep peak. In the viewer, with core facets hidden (the
-core still occludes as opaque black plains, and only pyramid feet are drawn),
-this is the closest so far to the intended look:
+The default primary aspect (height/width) is U(0.18, 0.38), with a 10% chance
+of a ×2.6 steep peak. This replaces the original U(0.35, 0.75) with ×1.9
+peaks, which is kept as the `planetoid-1-steep` gallery model for comparison.
+Pyramid shapes come from their own random stream, so the two share an
+identical layout and widths. In the viewer, with core facets hidden (the core
+still occludes as opaque black plains, and only pyramid feet are drawn), this
+is the closest so far to the intended look:
 
-![planetoid-1-low, core facets hidden](../images/planetoid-1-low-nocore.png)
+![planetoid-1, core facets hidden](../images/planetoid-1-nocore.png)
 
 ### 6.1 Minimum feature size (next priority)
 

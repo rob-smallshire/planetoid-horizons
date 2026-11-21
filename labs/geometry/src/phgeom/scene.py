@@ -356,9 +356,10 @@ DEFAULT_PLANETOID_PARAMS: dict[str, Any] = {
     "primary": {
         "count": 80,
         "half_diagonal_deg": {"kind": "lognormal", "median": 17.0, "sigma": 0.25, "min": 10.0, "max": 28.0},
-        "aspect": {"kind": "uniform", "min": 0.35, "max": 0.75},
-        "tall_probability": 0.08,
-        "tall_aspect_factor": 1.9,
+        # Low slopes with the occasional steep peak (the look chosen in Nov 2026; see docs §6.0).
+        "aspect": {"kind": "uniform", "min": 0.18, "max": 0.38},
+        "tall_probability": 0.1,
+        "tall_aspect_factor": 2.6,
     },
     "core": {"fill_count": 40},
     "secondary": {
