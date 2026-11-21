@@ -63,33 +63,43 @@ namespace {
 // convex polyhedron with outward-oriented faces.
 bool strictly_convex_outward(const Mesh& m) {
   for (auto f : m.faces()) {
-    std::vector<EPoint> tri;
+    std::vector<Point> tri;
     std::vector<Mesh::Vertex_index> tv;
     for (auto v : CGAL::vertices_around_face(m.halfedge(f), m)) {
-      tri.push_back(exact_point(m.point(v)));
+      tri.push_back(m.point(v));
       tv.push_back(v);
     }
     for (auto v : m.vertices()) {
       if (v == tv[0] || v == tv[1] || v == tv[2]) continue;
-      if (side(tri[0], tri[1], tri[2], exact_point(m.point(v))) != CGAL::NEGATIVE) return false;
+      if (side(tri[0], tri[1], tri[2], m.point(v)) != CGAL::NEGATIVE) return false;
     }
   }
   return true;
 }
 
-// Classifies p against a convex outward-oriented triangle mesh:
-// NEGATIVE strictly inside, ZERO on the boundary, POSITIVE outside.
-CGAL::Sign convex_side(const Mesh& m, const EPoint& p) {
-  CGAL::Sign worst = CGAL::NEGATIVE;
-  for (auto f : m.faces()) {
-    std::vector<EPoint> tri;
-    for (auto v : CGAL::vertices_around_face(m.halfedge(f), m)) tri.push_back(exact_point(m.point(v)));
-    CGAL::Sign s = side(tri[0], tri[1], tri[2], p);
-    if (s == CGAL::POSITIVE) return CGAL::POSITIVE;
-    if (s == CGAL::ZERO) worst = CGAL::ZERO;
+// A convex outward-oriented triangle mesh with its facets' exact points
+// cached, for repeated point classification.
+struct ConvexFacets {
+  std::vector<std::array<Point, 3>> tris;
+  explicit ConvexFacets(const Mesh& m) {
+    for (auto f : m.faces()) {
+      std::array<Point, 3> t;
+      int i = 0;
+      for (auto v : CGAL::vertices_around_face(m.halfedge(f), m)) t[i++] = m.point(v);
+      tris.push_back(t);
+    }
   }
-  return worst;
-}
+  // NEGATIVE strictly inside, ZERO on the boundary, POSITIVE outside.
+  CGAL::Sign side_of(const Point& p) const {
+    CGAL::Sign worst = CGAL::NEGATIVE;
+    for (const auto& t : tris) {
+      CGAL::Sign s = side(t[0], t[1], t[2], p);
+      if (s == CGAL::POSITIVE) return CGAL::POSITIVE;
+      if (s == CGAL::ZERO) worst = CGAL::ZERO;
+    }
+    return worst;
+  }
+};
 
 Mesh build_cone(const PyramidSpec& p) {
   // hull(inner, apex, c0..c3): four lateral faces (apex, c_k, c_k+1) and four
@@ -117,13 +127,16 @@ std::string pyr(int i) { return "pyramid " + std::to_string(i); }
 Solids build_solids(const Scene& scene, Report& report) {
   Solids out;
   const EPoint origin = CGAL::ORIGIN;
+  const Point korigin = CGAL::ORIGIN;
 
   // --- core -----------------------------------------------------------------
   CGAL::convex_hull_3(scene.core_points.begin(), scene.core_points.end(), out.core);
   if (!report.check("core.is_polyhedron", CGAL::is_closed(out.core) && out.core.number_of_faces() >= 4,
                     std::to_string(out.core.number_of_faces()) + " hull facets"))
     throw std::runtime_error("core hull is degenerate");
-  report.check("core.origin_strictly_inside", convex_side(out.core, origin) == CGAL::NEGATIVE);
+  const ConvexFacets core_facets(out.core);
+  std::vector<ConvexFacets> cone_facets;  // primaries only are used as supports
+  report.check("core.origin_strictly_inside", core_facets.side_of(korigin) == CGAL::NEGATIVE);
   int fi = 0;
   for (auto f : out.core.faces()) {
     std::vector<EPoint> t;
@@ -140,21 +153,21 @@ Solids build_solids(const Scene& scene, Report& report) {
       ++bad_convex;
       detail << pyr(p.id) << ": cone not strictly convex; ";
     }
-    const Mesh* support = &out.core;
+    const ConvexFacets* support = &core_facets;
     if (p.support >= 0) {
-      if (p.support >= static_cast<int>(out.cones.size()) || scene.pyramids[p.support].generation != 1)
+      if (p.support >= static_cast<int>(cone_facets.size()) || scene.pyramids[p.support].generation != 1)
         throw std::runtime_error(pyr(p.id) + ": support must be an earlier primary pyramid");
-      support = &out.cones[p.support];
+      support = &cone_facets[p.support];
     }
     // The buried part hull(inner, base) must lie inside the support, which is
     // convex, so it suffices that inner is strictly inside and the corners are
     // inside or on its boundary.
-    if (convex_side(*support, exact_point(p.inner)) != CGAL::NEGATIVE) {
+    if (support->side_of(p.inner) != CGAL::NEGATIVE) {
       ++bad_inner;
       detail << pyr(p.id) << ": inner point not strictly inside support; ";
     }
     for (const auto& c : p.corners) {
-      if (convex_side(*support, exact_point(c)) == CGAL::POSITIVE) {
+      if (support->side_of(c) == CGAL::POSITIVE) {
         ++bad_corners;
         detail << pyr(p.id) << ": corner outside support; ";
         break;
@@ -163,17 +176,18 @@ Solids build_solids(const Scene& scene, Report& report) {
     // Every exposed face must see the origin strictly on its inner side
     // (needed for star-shapedness); check the lateral planes now.
     for (int k = 0; k < 4; ++k) {
-      const EPoint a = exact_point(p.apex), b = exact_point(p.corners[k]), c = exact_point(p.corners[(k + 1) % 4]);
-      if (side(a, b, c, origin) != CGAL::NEGATIVE) {
+      if (side(p.apex, p.corners[k], p.corners[(k + 1) % 4], korigin) != CGAL::NEGATIVE) {
         ++bad_lateral_origin;
         detail << pyr(p.id) << ": origin not inside lateral plane " << k << "; ";
       }
+      const EPoint a = exact_point(p.apex), b = exact_point(p.corners[k]), c = exact_point(p.corners[(k + 1) % 4]);
       out.planes.add(*canonical_plane(a, b, c), {SourceKind::Lateral, p.id, k});
     }
     for (int k = 0; k < 4; ++k) {
       const EPoint q = exact_point(p.inner), b = exact_point(p.corners[(k + 1) % 4]), c = exact_point(p.corners[k]);
       out.planes.add(*canonical_plane(q, b, c), {SourceKind::Wall, p.id, k});
     }
+    cone_facets.emplace_back(cone);
     out.cones.push_back(std::move(cone));
   }
   const std::string d = detail.str();

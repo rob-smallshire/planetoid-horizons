@@ -32,6 +32,15 @@ inline CGAL::Sign side(const EPoint& a, const EPoint& b, const EPoint& c, const 
   return CGAL::sign(CGAL::cross_product(b - a, c - a) * (s - a));
 }
 
+// The same predicate on Epeck points, through CGAL's filtered orientation
+// test: exact, but usually decided in interval arithmetic without touching
+// GMP. CGAL::orientation(a, b, c, s) is the sign of det(b - a, c - a, s - a),
+// i.e. identical to the exact version above (the cone convexity
+// preconditions would fail if the conventions disagreed).
+inline CGAL::Sign side(const Point& a, const Point& b, const Point& c, const Point& s) {
+  return CGAL::orientation(a, b, c, s);
+}
+
 inline std::array<double, 3> to_double3(const EPoint& p) {
   return {CGAL::to_double(p.x()), CGAL::to_double(p.y()), CGAL::to_double(p.z())};
 }

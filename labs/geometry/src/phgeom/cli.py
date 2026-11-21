@@ -2,9 +2,10 @@
 
     phgeom scene NAME [-o SCENE.json]                 hand-built test scenes
     phgeom scene planetoid --seed 1 [--primaries 80] [--secondaries 0] [--params JSON]
+    phgeom scene planetoid --seed 1 --min-feature 2e-3   ... and refine away small features
     phgeom build SCENE.json [-o OUT.brep.json] [--exact]
     phgeom validate OUT.brep.json [--rays 4000]
-    phgeom gallery                                     build + validate everything into labs/out
+    phgeom gallery [--no-refine]                       build + validate everything into labs/out
 
 The exact tool is found at labs/geometry/cgal/build/phbrep, or $PHBREP.
 """
@@ -19,6 +20,7 @@ import sys
 import time
 from pathlib import Path
 
+from .refine import DEFAULT_MIN_FEATURE, DEFAULT_MIN_TURN_DEG, load_or_refine, refine
 from .scene import NAMED_SCENES, Scene, generate_planetoid
 from .validate import Brep, validate
 
@@ -51,9 +53,7 @@ def make_scene(name: str, seed: int, primaries: int | None, secondaries: int | N
 
 
 def build(scene_filepath: Path, brep_filepath: Path, exact: bool = False, quiet: bool = True) -> int:
-    if not PHBREP_FILEPATH.exists():
-        raise SystemExit(f"{PHBREP_FILEPATH} not found: build it with\n"
-                         f"  cmake -S labs/geometry/cgal -B labs/geometry/cgal/build && cmake --build labs/geometry/cgal/build")
+    _require_phbrep()
     cmd = [str(PHBREP_FILEPATH), str(scene_filepath), "-o", str(brep_filepath)]
     if exact:
         cmd.append("--exact")
@@ -71,18 +71,36 @@ def run_validate(brep_filepath: Path, rays: int) -> bool:
     return res.ok
 
 
-def gallery(rays: int) -> int:
+def _require_phbrep() -> None:
+    if not PHBREP_FILEPATH.exists():
+        raise SystemExit(f"{PHBREP_FILEPATH} not found: build it with\n"
+                         f"  cmake -S labs/geometry/cgal -B labs/geometry/cgal/build && cmake --build labs/geometry/cgal/build")
+
+
+def gallery(rays: int, do_refine: bool = True) -> int:
+    """Hand-built scenes as they are; planetoids refined to the default
+    minimum feature size (reusing stored perturbation tables)."""
+    _require_phbrep()
     OUT_DIRPATH.mkdir(exist_ok=True)
     entries = []
-    scenes = [(n, f(1)) for n, f in NAMED_SCENES.items()]
-    scenes += [(n, generate_planetoid(seed, params, name=n)) for n, seed, params in GALLERY_PLANETOIDS]
     all_ok = True
-    for name, scene in scenes:
+    jobs = [(n, None, None) for n in NAMED_SCENES] + [(n, seed, params) for n, seed, params in GALLERY_PLANETOIDS]
+    for name, seed, params in jobs:
+        print(f"== {name}")
         scene_filepath = OUT_DIRPATH / f"{name}.scene.json"
         brep_filepath = OUT_DIRPATH / f"{name}.brep.json"
-        scene.save(scene_filepath)
-        print(f"== {name}")
-        code = build(scene_filepath, brep_filepath)
+        if seed is None:
+            scene = NAMED_SCENES[name](1)
+            scene.save(scene_filepath)
+            code = build(scene_filepath, brep_filepath)
+        elif do_refine:
+            result = load_or_refine(seed, params, name, OUT_DIRPATH, PHBREP_FILEPATH)
+            scene, code = result.scene, 0
+            print(f"  {len(result.features)} small features remain")
+        else:
+            scene = generate_planetoid(seed, params, name=name)
+            scene.save(scene_filepath)
+            code = build(scene_filepath, brep_filepath)
         ok = code == 0 and run_validate(brep_filepath, rays)
         all_ok &= ok
         m = json.loads(brep_filepath.read_text())["metrics"] if brep_filepath.exists() else {}
@@ -110,6 +128,10 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--secondaries", type=int)
     s.add_argument("--params", help="JSON overrides of the planetoid parameters")
     s.add_argument("-o", "--output", type=Path)
+    s.add_argument("--min-feature", type=float, default=0.0,
+                   help=f"refine away features smaller than this (units of R; e.g. {DEFAULT_MIN_FEATURE}); needs phbrep")
+    s.add_argument("--min-turn", type=float, default=DEFAULT_MIN_TURN_DEG,
+                   help="with --min-feature: also remove edges whose faces turn by less than this (degrees)")
 
     b = sub.add_parser("build", help="run the exact construction on a scene")
     b.add_argument("scene", type=Path)
@@ -124,10 +146,20 @@ def main(argv: list[str] | None = None) -> int:
 
     g = sub.add_parser("gallery", help="build and validate all test scenes and sample planetoids into labs/out")
     g.add_argument("--rays", type=int, default=2000)
+    g.add_argument("--no-refine", action="store_true", help="skip minimum-feature-size refinement of planetoids")
 
     a = ap.parse_args(argv)
     if a.cmd == "scene":
         scene = make_scene(a.name, a.seed, a.primaries, a.secondaries, a.params)
+        if a.min_feature > 0:
+            if a.name != "planetoid":
+                raise SystemExit("--min-feature applies to procedural planetoids only")
+            _require_phbrep()
+            out_dirpath = (a.output.parent if a.output else OUT_DIRPATH)
+            out_dirpath.mkdir(parents=True, exist_ok=True)
+            result = refine(a.seed, scene.params, scene.name, out_dirpath, PHBREP_FILEPATH, a.min_feature, a.min_turn)
+            print(f"{result.brep_filepath}: {'converged' if result.converged else f'{len(result.features)} small features remain'}")
+            return 0 if result.converged else 2
         out = a.output or OUT_DIRPATH / f"{scene.name}.scene.json"
         out.parent.mkdir(parents=True, exist_ok=True)
         scene.save(out)
@@ -142,7 +174,7 @@ def main(argv: list[str] | None = None) -> int:
     if a.cmd == "validate":
         return 0 if run_validate(a.brep, a.rays) else 2
     if a.cmd == "gallery":
-        return gallery(a.rays)
+        return gallery(a.rays, not a.no_refine)
     return 1
 
 

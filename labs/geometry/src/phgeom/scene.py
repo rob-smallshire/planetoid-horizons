@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import math
+import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -83,6 +84,9 @@ class Scene:
     pyramids: list[Pyramid]
     seed: int | None = None
     params: dict[str, Any] = field(default_factory=dict)
+    # Generator key owning each core point ("p<i>" primary corner, "f<k>" fill
+    # point); used to attribute small features to generator choices.
+    core_owners: list[str] | None = None
 
     def to_json(self) -> dict[str, Any]:
         return {
@@ -93,7 +97,8 @@ class Scene:
             "seed": self.seed,
             "params": self.params,
             "reference_radius": self.reference_radius,
-            "core": {"points": [_floats(p) for p in self.core_points]},
+            "core": {"points": [_floats(p) for p in self.core_points],
+                     **({"owners": self.core_owners} if self.core_owners else {})},
             "pyramids": [p.to_json() for p in self.pyramids],
         }
 
@@ -109,6 +114,7 @@ class Scene:
             pyramids=[Pyramid.from_json(p) for p in o["pyramids"]],
             seed=o.get("seed"),
             params=o.get("params", {}),
+            core_owners=o["core"].get("owners"),
         )
 
     def save(self, filepath: Path) -> None:
@@ -214,17 +220,38 @@ def buried_pyramid(
 # ---------------------------------------------------------------------------
 
 
-def fill_points(rng: Rng, n: int, radius: float, avoid: list[Pyramid], existing: np.ndarray | None) -> np.ndarray:
-    """Blue-noise points on the reference sphere for the core hull, discarding
-    any that fall within a pyramid footprint (they could poke up through the
-    pyramid's lateral faces as spurious spikes)."""
+def fill_points(
+    rng: Rng, n: int, radius: float, avoid: list[Pyramid], min_separation: float = 0.0,
+    drop: set[int] | None = None,
+    jitter: dict[int, np.ndarray] | None = None,
+) -> tuple[np.ndarray, list[int]]:
+    """Blue-noise points on the reference sphere for the core hull.
+
+    The candidates depend only on ``rng``, not on the pyramids, so fill point
+    k keeps its identity when pyramids change. Candidates are discarded if
+    they fall within a pyramid footprint (they could poke up through its
+    lateral faces as spikes), lie within ``min_separation`` radians of a
+    pyramid corner (they would make slivers of core), or are in ``drop``.
+    Returns the kept points and their candidate indices.
+    """
     if n <= 0:
-        return np.zeros((0, 3))
-    dirs = best_candidate_directions(rng, n, existing=existing)
+        return np.zeros((0, 3)), []
+    dirs = best_candidate_directions(rng, n)
     keep = np.ones(len(dirs), bool)
+    for k, d in (jitter or {}).items():
+        if k < len(dirs):
+            dirs[k] = d
     for p in avoid:
         keep &= ~in_footprint(p.corners, dirs, strict=False)
-    return radius * dirs[keep]
+    if min_separation > 0 and avoid:
+        corners = np.vstack([p.corners for p in avoid])
+        corners = corners / np.linalg.norm(corners, axis=1, keepdims=True)
+        keep &= (dirs @ corners.T).max(axis=1) < math.cos(min_separation)
+    for k in drop or ():
+        if k < len(keep):
+            keep[k] = False
+    idx = [int(k) for k in np.nonzero(keep)[0]]
+    return radius * dirs[keep], idx
 
 
 def assign_inner_points(core_points: np.ndarray, pyramids: list[Pyramid], fraction: float = 0.5) -> float:
@@ -242,15 +269,17 @@ def assign_inner_points(core_points: np.ndarray, pyramids: list[Pyramid], fracti
 # ---------------------------------------------------------------------------
 
 DEFAULT_CORE_FILL = 48
+DEFAULT_FILL_SEPARATION_DEG = 8.0
 
 
 def _finish(name, description, radius, pyramids, rng, core_fill=DEFAULT_CORE_FILL, params=None, seed=None) -> Scene:
     corner_pts = np.vstack([p.corners for p in pyramids if p.generation == 1]) if any(p.generation == 1 for p in pyramids) else np.zeros((0, 3))
-    existing = corner_pts / radius if len(corner_pts) else None
-    fill = fill_points(rng, core_fill, radius, [p for p in pyramids if p.generation == 1], existing)
+    primaries = [p for p in pyramids if p.generation == 1]
+    fill, fill_idx = fill_points(rng, core_fill, radius, primaries, math.radians(DEFAULT_FILL_SEPARATION_DEG))
     core = np.vstack([corner_pts, fill])
+    owners = [f"p{p.id}" for p in primaries for _ in range(4)] + [f"f{k}" for k in fill_idx]
     assign_inner_points(core, pyramids)
-    return Scene(name, description, radius, core, pyramids, seed=seed, params=params or {})
+    return Scene(name, description, radius, core, pyramids, seed=seed, params=params or {}, core_owners=owners)
 
 
 def scene_core_only(seed: int = 1) -> Scene:
@@ -361,7 +390,7 @@ DEFAULT_PLANETOID_PARAMS: dict[str, Any] = {
         "tall_probability": 0.1,
         "tall_aspect_factor": 2.6,
     },
-    "core": {"fill_count": 40},
+    "core": {"fill_count": 40, "fill_min_separation_deg": DEFAULT_FILL_SEPARATION_DEG},
     "secondary": {
         "count": 0,
         "width": {"kind": "uniform", "min": 0.05, "max": 0.11},
@@ -377,8 +406,55 @@ def _merge(base: dict, override: dict) -> dict:
     return out
 
 
+def _perturbation_rng(seed: int, key: str, attempt: int) -> Rng:
+    return Rng(zlib.crc32(f"{seed}:{key}:{attempt}".encode()))
+
+
+def _jitter_axis(u: np.ndarray, rng: Rng, max_angle: float) -> np.ndarray:
+    e, _ = tangent_frame(u, rng.uniform(0.0, 2.0 * math.pi))
+    a = rng.uniform(0.3, 1.0) * max_angle
+    v = math.cos(a) * u + math.sin(a) * e
+    return v / np.linalg.norm(v)
+
+
+def _perturb_shape(rng: Rng, attempt: int, u, rot: float, aspect: float, angular_size: float):
+    """A small, escalating perturbation of one pyramid, relative to its base
+    draw: a rotation nudge of up to 4 degrees doubling with each attempt
+    (capped at 45 degrees); from the 3rd attempt a height change of up to 3%
+    per attempt (capped at 15%); from the 5th a move of the axis by up to 2%
+    of the pyramid's angular size per attempt (capped at 15%).
+
+    Small moves matter: a pyramid re-rolled at random has, on average, as many
+    near-coincidences with its neighbours as it had before."""
+    rot += rng.uniform(-1.0, 1.0) * math.radians(min(45.0, 4.0 * 2 ** (attempt - 1)))
+    if attempt >= 3:
+        aspect *= 1.0 + rng.uniform(-1.0, 1.0) * min(0.15, 0.03 * attempt)
+    if attempt >= 5:
+        u = _jitter_axis(u, rng, min(0.15, 0.02 * attempt) * angular_size)
+    return u, rot, aspect
+
+
+SECONDARY_DROP_AFTER = 12
+FILL_DROP_AFTER = 6
+
+
+def _clone(rng: Rng) -> Rng:
+    import copy
+    return copy.deepcopy(rng)
+
+
 def generate_planetoid(seed: int, params: dict[str, Any] | None = None, name: str | None = None) -> Scene:
+    """Procedural planetoid from (seed, params).
+
+    ``params["perturb"]`` maps generator keys to perturbation attempt ids:
+    ``p<i>`` primary i, ``s<j>`` secondary draw j, ``f<k>`` core fill
+    candidate k. Each perturbation is drawn from a stream keyed by
+    (seed, key, attempt) and applied to that item's base draw, so every other
+    draw is unaffected and the result is reproducible. The table is written by
+    ``refine.py``.
+    """
     p = _merge(DEFAULT_PLANETOID_PARAMS, params or {})
+    perturb: dict[str, int] = dict(p.get("perturb", {}))
     radius = float(p["reference_radius"])
     root = Rng(seed)
     rng_dirs, rng_shape, rng_fill, rng_sec = root.fork(), root.fork(), root.fork(), root.fork()
@@ -394,38 +470,65 @@ def generate_planetoid(seed: int, params: dict[str, Any] | None = None, name: st
         if rng_shape.chance(pp["tall_probability"]):
             aspect *= pp["tall_aspect_factor"]
         rot = rng_shape.uniform(0.0, 2.0 * math.pi)
-        pyramids.append(primary_pyramid(i, u, radius, delta, aspect, rot))
+        c = perturb.get(f"p{i}", 0)
+        if c:
+            u, rot, aspect = _perturb_shape(_perturbation_rng(seed, f"p{i}", c), c, u, rot, aspect, delta)
+        pyr = primary_pyramid(i, u, radius, delta, aspect, rot)
+        pyr.nominal["draw_index"] = i
+        pyramids.append(pyr)
 
+    # Core: the primary corners plus blue-noise fill points. Fill candidates
+    # depend only on their own stream, so fill point k keeps its identity when
+    # pyramids are perturbed.
+    pc = p["core"]
+    n_fill = int(pc["fill_count"])
+    drop = {int(k[1:]) for k, c in perturb.items() if k.startswith("f") and c >= FILL_DROP_AFTER}
+    jitter = {}
+    if n_fill:
+        spacing = math.sqrt(4 * math.pi / n_fill)
+        base_dirs = best_candidate_directions(_clone(rng_fill), n_fill)
+        for k, c in perturb.items():
+            if k.startswith("f") and 0 < c < FILL_DROP_AFTER and int(k[1:]) < n_fill:
+                j = int(k[1:])
+                jitter[j] = _jitter_axis(base_dirs[j], _perturbation_rng(seed, k, c), 0.05 * c * spacing)
     corner_pts = np.vstack([q.corners for q in pyramids]) if pyramids else np.zeros((0, 3))
-    fill = fill_points(rng_fill, int(p["core"]["fill_count"]), radius, pyramids,
-                       np.vstack([corner_pts / radius, axes]) if pyramids else None)
+    fill, fill_idx = fill_points(rng_fill, n_fill, radius, pyramids,
+                                 math.radians(pc["fill_min_separation_deg"]), drop, jitter)
     core = np.vstack([corner_pts, fill])
-    inradius = assign_inner_points(core, pyramids)
+    owners = [f"p{q.id}" for q in pyramids for _ in range(4)] + [f"f{k}" for k in fill_idx]
+    assign_inner_points(core, pyramids)
 
     sp = p["secondary"]
     n_sec = int(sp["count"])
-    rejected = 0
+    rejected = dropped = 0
     if n_sec:
         model = RadialModel(core, [(q.apex, q.corners) for q in pyramids])
         supports = supports_for(core, pyramids)
         wd = Distribution.from_json(sp["width"])
         ad = Distribution.from_json(sp["aspect"])
         dirs = best_candidate_directions(rng_sec, n_sec)
-        for d in dirs:
+        for j, d in enumerate(dirs):
             w = wd.sample(rng_sec) * radius
-            h = ad.sample(rng_sec) * w
+            aspect = ad.sample(rng_sec)
             rot = rng_sec.uniform(0.0, 2.0 * math.pi)
-            sec = _secondary_at(len(pyramids), model, supports, d, w, h, rot)
+            c = perturb.get(f"s{j}", 0)
+            if c >= SECONDARY_DROP_AFTER:
+                dropped += 1
+                continue
+            if c:
+                d, rot, aspect = _perturb_shape(_perturbation_rng(seed, f"s{j}", c), c, d, rot, aspect, w / radius)
+            sec = _secondary_at(len(pyramids), model, supports, d, w, aspect * w, rot)
             if sec is None:
                 rejected += 1
             else:
+                sec.nominal["draw_index"] = j
                 pyramids.append(sec)
-    p = dict(p, secondary=dict(sp, rejected=rejected))
+    p = dict(p, secondary=dict(sp, rejected=rejected, dropped=dropped))
 
     return Scene(
         name or f"planetoid-{seed}",
-        f"Procedural planetoid: {pp['count']} primary, {n_sec - rejected} secondary pyramids.",
-        radius, core, pyramids, seed=seed, params=p,
+        f"Procedural planetoid: {pp['count']} primary, {n_sec - rejected - dropped} secondary pyramids.",
+        radius, core, pyramids, seed=seed, params=p, core_owners=owners,
     )
 
 

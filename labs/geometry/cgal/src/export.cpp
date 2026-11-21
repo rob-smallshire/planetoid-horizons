@@ -33,6 +33,7 @@ nlohmann::json export_brep(const Scene& scene, const PlaneRegistry& planes, cons
       {"params", scene.raw.value("params", json::object())},
       {"reference_radius", scene.reference_radius},
       {"core_points", scene.raw.at("core").at("points")},
+      {"core_point_owners", scene.raw.at("core").value("owners", json())},
   };
   json pyramids = json::array();
   for (const auto& p : scene.pyramids) pyramids.push_back(p.raw);

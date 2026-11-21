@@ -224,6 +224,16 @@ def validate(brep: Brep, rays: int = 4000, seed: int = 12345) -> Result:
     # Sources disagree only on rays passing within rounding of a face boundary.
     res.check("surface_sources_match_analytic", src_agree >= rays - 2, f"{src_agree}/{rays} rays")
 
+    # --- minimum feature size (refined planetoids) ------------------------------
+    ref = brep.raw["scene"].get("params", {}).get("refinement")
+    if ref:
+        from .features import find_features
+
+        small = find_features(brep, ref["min_feature"], ref["min_turn_deg"])
+        res.metrics["small_features"] = len(small)
+        res.check("min_feature_size", not small,
+                  f"{len(small)} features below {ref['min_feature']} R or turning < {ref['min_turn_deg']} deg")
+
     # --- the exact tool's own verdict ------------------------------------------
     v = brep.raw.get("validation", {})
     failed = [c["name"] for c in v.get("checks", []) if not c["passed"]]

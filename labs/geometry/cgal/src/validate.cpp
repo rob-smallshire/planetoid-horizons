@@ -43,11 +43,14 @@ long ray_crossings(const Mesh& mesh, const K::Vector_3& d) {
 
 }  // namespace
 
-void validate(const Mesh& mesh, const Brep& b, const PlaneRegistry& planes, Report& report) {
+void validate(const Mesh& mesh, const Brep& b, const PlaneRegistry& planes, Report& report, bool thorough) {
   const auto& cls = planes.classes();
 
   // --- union mesh -------------------------------------------------------------
-  report.check("union.no_self_intersections", !PMP::does_self_intersect(mesh));
+  if (thorough)
+    report.check("union.no_self_intersections", !PMP::does_self_intersect(mesh));
+  else
+    report.check("validation.thorough", false, "fast build: self-intersection and star certificates skipped");
   report.check("union.outward_oriented", PMP::is_outward_oriented(mesh));
   auto volume = PMP::volume(mesh);
   report.check("union.positive_volume", CGAL::is_positive(volume), "volume " + std::to_string(CGAL::to_double(volume)));
@@ -132,6 +135,7 @@ void validate(const Mesh& mesh, const Brep& b, const PlaneRegistry& planes, Repo
                                           K::Vector_3(0.1234567, -0.7654321, 0.3333333),
                                           K::Vector_3(-0.61, -0.37, -0.701)};
   long crossings = -1;
+  if (!thorough) return;
   for (const auto& d : probes) {
     crossings = ray_crossings(mesh, d);
     if (crossings >= 0) break;
