@@ -9,9 +9,6 @@ dependencies = [
     "py65>=1.2",
 ]
 
-[project.scripts]
-ph-build = "phgame.cli:main"
-
 [dependency-groups]
 dev = ["pytest>=8"]
 
