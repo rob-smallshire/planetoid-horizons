@@ -39,7 +39,8 @@ class ArmBinary:
 
 
 def build(source_filepaths: list[Path], out_dirpath: Path, name: str, load_address: int,
-          include_dirpaths: list[Path] = (), allow_warnings: bool = True) -> ArmBinary:
+          include_dirpaths: list[Path] = (), allow_warnings: bool = True,
+          defines: dict[str, int] | None = None) -> ArmBinary:
     out_dirpath.mkdir(parents=True, exist_ok=True)
     objects = []
     for src in source_filepaths:
@@ -47,6 +48,8 @@ def build(source_filepaths: list[Path], out_dirpath: Path, name: str, load_addre
         cmd = [AS, "-mcpu=arm2", "-mfpu=softfpa", "--fatal-warnings", "-o", str(obj), str(src)]
         for inc in include_dirpaths:
             cmd += ["-I", str(inc)]
+        for k, v in (defines or {}).items():
+            cmd += [f"--defsym={k}={v}"]
         subprocess.run(cmd, check=True, capture_output=True, text=True)
         objects.append(obj)
     elf = out_dirpath / f"{name}.elf"

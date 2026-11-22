@@ -43,3 +43,16 @@ def test_stream_disc(tmp_path):
     assert host and arm, screen
     assert int(host.group(1), 16) == int(arm.group(1), 16) == expected_eor()
     assert 16 <= int(host.group(2), 16) <= 20  # centiseconds for 16 KB: 16384 x 22 cycles at 2 MHz = 18
+
+
+def test_second_install_is_harmless(tmp_path):
+    """A second *RUN HSTREAM must not hook WRCHV to itself (which would hang)."""
+    from phgame.emu import Machine
+    from phgame.hwdiscs import stream_aes
+    with Machine(stream_aes(tmp_path)) as m:
+        m.boot()
+        m.command("*MOUNT 0")
+        m.command("*RUN HSTREAM")
+        m.command("*RUN HSTREAM")
+        screen = m.command("*RUN STREAM", seconds=20)
+    assert "HOST EOR=" in screen and "ARM  EOR=" in screen

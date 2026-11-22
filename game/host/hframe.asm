@@ -29,10 +29,14 @@ f_back    = &74         \ the back buffer: 0 shadow, 1 main
 
 ORG &2000
 .install
+        LDA WRCHV+1 : CMP #HI(wrch) : BNE hook           \ already hooked? (a second *RUN)
+        LDA WRCHV : CMP #LO(wrch) : BEQ hooked
+.hook
         LDA WRCHV : STA oldwrch
         LDA WRCHV+1 : STA oldwrch+1
         LDA #LO(wrch) : STA WRCHV
         LDA #HI(wrch) : STA WRCHV+1
+.hooked
         RTS
 
 INCLUDE "line2.asm"

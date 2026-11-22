@@ -21,10 +21,14 @@ ptr       = ZP + 3      \ 2 bytes: text pointer
 
 ORG &2000
 .install
+        LDA WRCHV+1 : CMP #HI(wrch) : BNE hook           \ already hooked? (a second *RUN)
+        LDA WRCHV : CMP #LO(wrch) : BEQ hooked
+.hook
         LDA WRCHV : STA oldwrch
         LDA WRCHV+1 : STA oldwrch+1
         LDA #LO(wrch) : STA WRCHV
         LDA #HI(wrch) : STA WRCHV+1
+.hooked
         LDA #0 : STA done
         RTS
 

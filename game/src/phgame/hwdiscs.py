@@ -70,7 +70,19 @@ def frame_aes(out_dirpath: Path = HW_DIRPATH) -> Path:
                     title="FRAME AES", boot_option=BOOT_EXEC)
 
 
-DISCS = {"hello-aes": hello_aes, "stream-aes": stream_aes, "frame-aes": frame_aes}
+def orbit_aes(out_dirpath: Path = HW_DIRPATH) -> Path:
+    """The terrain orbit of frame_aes, looping for ever: a demo. Stop it with Break."""
+    h = hostbuild.build(GAME_DIRPATH / "host" / "hframe.asm", out_dirpath / "host", "hframe.bin")
+    a = build([GAME_DIRPATH / "arm" / "frame.s"], out_dirpath / "arm-orbit", "orbit", 0x8000,
+              include_dirpaths=[DATA_DIRPATH], defines={"LOOPS": 0})
+    return make_adl(out_dirpath / "orbit-aes.adl",
+                    [boot_file("*RUN HFRAME", "*RUN ORBIT"),
+                     DiscFile("HFRAME", h.data, h.io_load, h.io_load),
+                     DiscFile("ORBIT", a.data, 0x8000, a.entry)],
+                    title="ORBIT AES", boot_option=BOOT_EXEC)
+
+
+DISCS = {"hello-aes": hello_aes, "stream-aes": stream_aes, "frame-aes": frame_aes, "orbit-aes": orbit_aes}
 
 if __name__ == "__main__":
     for name, make in DISCS.items():

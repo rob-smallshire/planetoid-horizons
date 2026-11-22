@@ -1,12 +1,15 @@
 @ ARM side of the frame experiment: stream a recorded orbit of terrain line
 @ lists (phgeom line-lists: per frame, a count then x0 y0 x1 y1 per line)
 @ to the host through R1, raw, LOOPS times; then &FF to stop, and Exit.
+@ LOOPS comes from the build (--defsym); 0 loops for ever (stop with Break).
 
         .equ    TUBE, 0x1000000
         .equ    R1STATUS, 0x00
         .equ    R1DATA, 0x04
         .equ    MAGIC, 0xFE
+        .ifndef LOOPS
         .equ    LOOPS, 1
+        .endif
 
         .text
         .global start
@@ -38,6 +41,8 @@ frame:
 frame_done:
         cmp     r4, r9
         blo     frame
+        cmp     r8, #0              @ LOOPS = 0: for ever
+        beq     orbit
         subs    r8, r8, #1
         bne     orbit
         mov     r0, #0xFF
