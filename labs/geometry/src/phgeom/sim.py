@@ -311,6 +311,60 @@ def draw_scanner(frame, mode, objs, centres, up_dir, fwd, R):
 
 
 # ---------------------------------------------------------------------------
+# Altimeter
+# ---------------------------------------------------------------------------
+#
+# A vertical scale of height above the planetoid's centre, in units of R, to
+# the right of the scanner: the datum (R) has a long tick, minor ticks every
+# 0.1 R. The red bar is the exact terrain radius under the ship
+# (radial_index.RadialIndex); the white chevron is the ship's altitude; the
+# red tick on the left is the highest terrain along the current heading over
+# the next second. The chevron flashes red when clearance is under 0.02 R.
+
+ALTIMETER = {"x": 0.84, "top_row": 4, "bottom_row": 57, "top": 1.45, "bottom": 0.95, "warn": 0.02, "ahead_s": 1.0}
+
+
+def draw_altimeter(frame, mode, altitude, terrain, ahead, k):
+    W = frame.shape[1]
+    a = ALTIMETER
+    x0 = int(round(a["x"] * W))
+    step = max(1, W // 160)  # one MODE 2 pixel in this mode's pixels
+
+    def row(r):
+        t = (r - a["bottom"]) / (a["top"] - a["bottom"])
+        return int(round(a["bottom_row"] - t * (a["bottom_row"] - a["top_row"])))
+
+    col = mode.solid("scanner")
+    for y in range(a["top_row"], a["bottom_row"] + 1):
+        frame[y, x0] = col
+    for r in np.arange(1.0, a["top"] + 1e-9, 0.1):
+        y = row(r)
+        long = abs(r - 1.0) < 1e-9
+        for dx in range(-step * (2 if long else 1), 0):
+            frame[y, x0 + dx] = col
+        if long:
+            for dx in range(1, 2 * step + 1):
+                frame[y, x0 + dx] = col
+    # terrain under the ship: a red bar from the bottom of the scale
+    red = mode.solid("red") if "red" in mode.colours else mode.solid("terrain")
+    for y in range(row(min(terrain, a["top"])), a["bottom_row"] + 1):
+        for dx in range(1, step + 1):
+            frame[y, x0 + dx] = red
+    # highest terrain ahead: a red tick on the left
+    ya = row(min(ahead, a["top"]))
+    for dx in range(-3 * step, -step):
+        frame[ya, x0 + dx] = red
+    # the ship's altitude: a chevron pointing at the scale
+    warn = altitude - max(terrain, ahead) < a["warn"]
+    ship_col = red if (warn and (k // 4) % 2 == 0) else mode.solid("white")
+    ys = row(min(altitude, a["top"]))
+    for dy, dx in ((0, 2), (-1, 3), (1, 3), (0, 3), (-2, 4), (2, 4)):
+        yy, xx = ys + dy, x0 + dx * step
+        if 0 <= yy < SCANNER_ROWS - 1 and 0 <= xx < W:
+            frame[yy, xx] = ship_col
+
+
+# ---------------------------------------------------------------------------
 # Simulation
 # ---------------------------------------------------------------------------
 
@@ -369,9 +423,12 @@ def simulate(brep: Brep, cam: Camera, frames: int, frames_dirpath: Path, seed: i
     phases = Rng(seed + 2)
     bob = [phases.uniform(0, 2 * math.pi) for _ in objs]
 
+    from .radial_index import RadialIndex
+
+    index = RadialIndex(brep, 32)
     for mk in mode_keys:
         (frames_dirpath / mk).mkdir(parents=True, exist_ok=True)
-    stats = {"sprites_drawn": 0, "sprites_hidden": 0}
+    stats = {"sprites_drawn": 0, "sprites_hidden": 0, "frames_inside_terrain": 0}
     for k in range(frames):
         pose = flight[k]
         s = 2 * math.pi * k / 375  # bob/pulse phase (as in the original 375-frame orbit)
@@ -407,6 +464,15 @@ def simulate(brep: Brep, cam: Camera, frames: int, frames_dirpath: Path, seed: i
         vis = ~_ray_occluded(eye, anchors, *occ) if len(anchors) else np.zeros(0, bool)
         stats["sprites_drawn"] += int(vis.sum())
         stats["sprites_hidden"] += int((~vis).sum())
+
+        # altimeter: exact terrain radius under the ship, and the highest
+        # terrain along the current heading over the next ALTIMETER["ahead_s"]
+        terrain_r = index.radius(up_dir) * R
+        reach = 0.35 * ALTIMETER["ahead_s"]  # radians of arc at the cruise speed
+        ahead_r = max(index.radius(math.cos(t) * up_dir + math.sin(t) * fwd) * R
+                      for t in np.linspace(reach / 5, reach, 5))
+        if pose.altitude * R < terrain_r:
+            stats["frames_inside_terrain"] += 1
 
         for mk in mode_keys:
             mode = MODES[mk]
@@ -448,5 +514,6 @@ def simulate(brep: Brep, cam: Camera, frames: int, frames_dirpath: Path, seed: i
             for x in range(W):
                 frame[SCANNER_ROWS - 1, x] = mode.rgb("scanner", x, SCANNER_ROWS - 1)
             draw_scanner(frame, mode, objs, centres, up_dir, fwd, R)
+            draw_altimeter(frame, mode, pose.altitude, terrain_r, ahead_r, k)
             write_ppm(frame, frames_dirpath / mk / f"frame{k:05d}.ppm")
     return stats

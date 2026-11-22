@@ -20,6 +20,9 @@ modern machine.
 * [docs/runtime/game-budget.md](docs/runtime/game-budget.md): whole-scene
   budget (terrain plus ship, raiders, motherships and humans) across
   MODES 1, 2, 4 and 5.
+* [docs/runtime/terrain-queries.md](docs/runtime/terrain-queries.md): exact
+  terrain-radius queries (altimeter, collision, clearance) from a cube-map
+  index of convex solids.
 * [docs/runtime/hidden-lines.md](docs/runtime/hidden-lines.md): selection-only
   hidden-line removal for the ARM (back-face culling plus a floating
   horizon, with opaque plains), scored against exact.
