@@ -17,6 +17,9 @@ Status: in progress, 22 November 2026. The game code lives in `game/`.
   and results come back as screen photos or saved files. So every hardware
   disc is self-checking (it prints a compact report), and the same disc runs
   in the emulator for comparison.
+  The real Master boots from a Gotek, which reads ADFS L `.adl` images, so
+  the discs we build go to it unchanged. The first hardware disc should be
+  Hello AES on its own, which also confirms the Gotek reads the image.
 
 ## Tools
 
