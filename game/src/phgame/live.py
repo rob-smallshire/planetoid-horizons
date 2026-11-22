@@ -17,7 +17,7 @@ from .render_ref import Geometry
 GAME_DIRPATH = Path(__file__).resolve().parents[2]
 GEOMETRY_FILEPATH = GAME_DIRPATH / "data" / "planetoid-1.geometry.json"
 LOAD_ADDRESS = 0x8000
-LAYOUT = Layout(ctx=0x50000, stack_top=0x4FF00, work=0x51000, geom=0xA000, squares=0x200000)
+LAYOUT = Layout(ctx=0x60000, stack_top=0x5FF00, work=0x61000, geom=0xA000, squares=0x200000)
 
 
 def build_live(out_dirpath: Path, loops: int = 1, name: str = "live") -> ArmBinary:
