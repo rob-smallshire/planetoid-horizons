@@ -120,6 +120,38 @@ Ways to claw that back, all offline and so free at runtime:
   plane test (an edge entirely behind an occluder's plane, as seen from the
   eye, may be occluded by it).
 
+**Verdict (in motion): rejected.** The extra wrongly drawn lines are much
+more noticeable than the missing segments they replace.
+
+## Skyline owner check: fewer missing segments, nearly no extra red
+
+**horizon-owner** keeps horizon-best's ordering, and records for each
+skyline column which face set it. A piece of edge that falls below the
+skyline is hidden only if it also lies *behind that face's plane* as seen
+from the eye. A face cannot hide a point on the eye's side of its plane, so
+if the point is there the skyline was set by something behind it: an
+ordering error, and the piece is drawn.
+
+| model | algorithm | wrongly drawn | wrongly hidden |
+|---|---|---|---|
+| planetoid-1 | horizon-best | 3.2% | 3.0% |
+| planetoid-1 | horizon-owner | 3.9% | 1.1% |
+| planetoid-2 | horizon-best | 3.7% | 2.7% |
+| planetoid-2 | horizon-owner | 4.4% | 1.0% |
+| planetoid-1-steep | horizon-best | 1.4% | 1.4% |
+| planetoid-1-steep | horizon-owner | 2.4% | 0.2% |
+
+Missing segments fall by 60–85%, and wrongly drawn pixels rise by under one
+percentage point. On the ARM this costs one byte per column (the owner face
+number), set during skyline updates. It adds one plane test only for edge
+pieces that would otherwise be hidden; the test is linear along an edge, so
+it can be evaluated at the endpoints and the zero crossing found by
+interpolation.
+
+A **two-level skyline** was also tried and rejected. It stored the owner's
+lower outline per column and fell back to the previous skyline below it,
+which lets far too much through (27% wrongly drawn on planetoid-1-steep).
+
 ## Options if the residual errors are visible in motion
 
 1. Split interpenetrating pyramids into pieces that can be ordered (offline,

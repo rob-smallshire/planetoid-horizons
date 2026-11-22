@@ -54,6 +54,8 @@ VARIANTS: dict[str, tuple[str, str, float]] = {
     # best found so far: pyramids by apex distance, core plains by their far
     # edge, half a pixel of tolerance
     "horizon-best": ("solid", "apex-corefar", 0.5),
+    # horizon-best plus a per-column owner face and a plane test before hiding
+    "horizon-owner": ("solid-owner", "apex-corefar", 0.5),
     "conservative-face": ("conservative-face", "", 0.5),
     "conservative-tri": ("conservative-tri", "", 0.5),
 }
@@ -267,6 +269,8 @@ def evaluate(brep: Brep, cam: Camera, circles: int = 1, frames_per_circle: int =
                         raise ValueError(key)
 
                     groups = sorted(gmap.values(), key=gkey)
+                    use_owner = grouping == "solid-owner"
+                    owner = np.full(W, -1)  # face whose outline set each column's skyline
                     done = set()
                     for g in groups:
                         g_edges = sorted({e for f in g for e in face_edges[f] if e in samples})
@@ -277,12 +281,32 @@ def evaluate(brep: Brep, cam: Camera, circles: int = 1, frames_per_circle: int =
                             if drawable[i]:
                                 es = samples[i]
                                 xi = np.clip(es.px[:, 0].astype(int), 0, W - 1)
-                                drawn[i] = es.px[:, 1] < horizon[xi] + tol
+                                vis = es.px[:, 1] < horizon[xi] + tol
+                                if use_owner:
+                                    # A face can only hide a point that lies behind its
+                                    # plane as seen from the eye; if the point is on the
+                                    # eye's side, the skyline was set by something behind it.
+                                    o = owner[xi]
+                                    has = o >= 0
+                                    side = np.full(len(xi), -1.0)
+                                    side[has] = (normals[o[has]] * es.world[has]).sum(1) - offsets[o[has]]
+                                    vis |= has & (side > -1e-9 * R)
+                                drawn[i] = vis
                                 tested += len(xi)
                         for i in g_edges:
                             es = samples[i]
                             xi = np.clip(es.px[:, 0].astype(int), 0, W - 1)
-                            np.minimum.at(horizon, xi, es.px[:, 1])
+                            if use_owner:
+                                # the faces of this group that own edge i
+                                ef = [f for f in brep.edges[i]["faces"] if f in g]
+                                f_own = ef[0] if ef else g[0]
+                                ys = es.px[:, 1]
+                                for x_, y_ in zip(xi, ys):
+                                    if y_ < horizon[x_]:
+                                        horizon[x_] = y_
+                                        owner[x_] = f_own
+                            else:
+                                np.minimum.at(horizon, xi, es.px[:, 1])
                             tested += len(xi)
                 sc = Score(tested_samples=tested)
                 rec = {"ok": [], "false_drawn": [], "false_hidden": []} if record else None
@@ -353,3 +377,4 @@ def drawn_image(fr: FrameResult, name: str, screen=SCREENS[0]) -> np.ndarray:
     m = red.any(axis=2)
     img[m] = red[m]
     return img
+
