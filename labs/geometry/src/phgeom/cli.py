@@ -234,11 +234,11 @@ def main(argv: list[str] | None = None) -> int:
             import tempfile
 
             from .budget import write_ppm
-            from .hlr import diagnostic_image, player_image
+            from .hlr import diagnostic_image, drawn_image, player_image
 
             a.video.mkdir(parents=True, exist_ok=True)
             res = evaluate(brep, CAMERAS[a.camera], 1, a.video_frames, record=True, algorithms=["horizon-best"])
-            for kind, fn in (("player", player_image), ("diagnostic", diagnostic_image)):
+            for kind, fn in (("player", player_image), ("diagnostic", diagnostic_image), ("drawn", drawn_image)):
                 out = a.video / f"{brep.raw['name']}-{a.camera}-hlr-{kind}.mp4"
                 with tempfile.TemporaryDirectory() as d:
                     for k, fr in enumerate(res):

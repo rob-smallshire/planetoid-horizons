@@ -296,3 +296,15 @@ def player_image(fr: FrameResult, name: str, screen=SCREENS[0]) -> np.ndarray:
 
     runs = fr.runs[name]["ok"] + fr.runs[name]["false_drawn"]
     return rasterise(FrameStats(0, 0, {}, {}, 0, False, runs, None), screen)
+
+
+def drawn_image(fr: FrameResult, name: str, screen=SCREENS[0]) -> np.ndarray:
+    """What the algorithm draws, with its wrongly drawn pixels in red; wrongly
+    hidden pixels are left black, exactly as the player would (not) see them."""
+    from .budget import FrameStats, rasterise
+
+    img = rasterise(FrameStats(0, 0, {}, {}, 0, False, fr.runs[name]["ok"], None), screen)
+    red = rasterise(FrameStats(0, 0, {}, {}, 0, False, fr.runs[name]["false_drawn"], None), screen, (255, 40, 60))
+    m = red.any(axis=2)
+    img[m] = red[m]
+    return img
