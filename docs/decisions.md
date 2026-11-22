@@ -2,6 +2,16 @@
 
 A log of decisions taken, newest first, with the evidence behind them.
 
+## 2026-11-22: NJ's line routines may be used and built on
+
+* **Decision (the user's):** Nick Jameson's 3D routines (1994; the BeebAsm
+  port and annotations by Simon M, `~/Code/bbc-micro-3d`) may be used and
+  adapted in the game. The repository has no licence file, but they are
+  widely used in the Acorn retro community. Before this they were treated
+  as a reference only.
+* **Practice:** any code derived from them credits Nick Jameson, and the
+  BeebAsm port, in its header.
+
 ## 2026-11-22: aesthetic target is Acornsoft's Planetoid; MODE 2
 
 * **Reference:** the Planetoid screenshot at

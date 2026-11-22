@@ -35,7 +35,7 @@ Status: in progress, 22 November 2026. The game code lives in `game/`.
 | beebasm, py65 | `~/Code/beebasm`, PyPI | 6502 assembly and fast 6502 unit tests |
 | Stratagem | `~/Code/stratagem` | Precedent for the host and parasite split, with measured Tube costs (`docs/tube-prototypes.md`) |
 | Second Processor Elite | `~/Code/elite-source-code-6502-second-processor` | Precedent for streaming drawing commands: polylines over OSWRCH (`elite-z.asm`: `BEGINLIN`, `ADDBYT`, `LOIN`) |
-| NJ's 3D renderer | `~/Code/bbc-micro-3d` | Line-drawing technique (MODE 4 and 5) and cycle counts. There is no licence file, so it is a reference only |
+| NJ's 3D renderer | `~/Code/bbc-micro-3d` | Line routines for MODE 4 and 5, with cycle counts. We use and adapt them, crediting Nick Jameson (decisions.md, 22 November 2026) |
 
 ## The Beebium preset
 
