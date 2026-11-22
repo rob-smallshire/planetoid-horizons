@@ -14,3 +14,11 @@ render_entry:
         bl      render_frame
 render_done:
         mov     r0, r0
+order_entry:
+        bl      order_groups
+order_done:
+        mov     r0, r0
+skyline_entry:
+        bl      skyline
+skyline_done:
+        mov     r0, r0

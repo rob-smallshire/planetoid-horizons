@@ -363,7 +363,7 @@ def render_frame(g: Geometry, pose: dict, owner_test: bool = True, stats: FrameS
                 c = x16 >> 4
                 v = y16 < horizon[c] + TOL
                 if not v and owner_test and owner[c] >= 0:
-                    v = owner_side(g, planes, owner[c], pose, ea, eb, x16, y16, st) >= 0
+                    v = owner_visible(g, planes, owner[c], pose, ea, eb, x16, y16, st)
                 vis.append(v)
             k = 0
             while k < len(ss):
@@ -400,30 +400,52 @@ def camera_plane(g: Geometry, face: int, pose: dict) -> tuple[int, int, int, int
     return ncx, ncy, ncz, d
 
 
-def owner_side(g: Geometry, planes: dict, face: int, pose: dict, ea, eb, x16: int, y16: int,
-               st: FrameStats) -> int:
-    """>= 0 if the sample is on the eye's side of the face's plane, so the face cannot hide it.
+def end_side(plane: tuple, x16: int, y16: int, iz: int, g: Geometry) -> int:
+    """The face's plane side of a screen point with 1/z, in 1.21: h / z for the camera-space
+    point, h = n_c.P - d_c (>= 0: on the eye's side, so the face cannot hide it).
 
-    Dividing n_c.P - d_c by z > 0 gives n_c.(u', v', 1) - d_c / z: the
-    sample's ray direction and 1/z, both available on the screen. The units
-    are 1.21: n_c (1.14) times u' (1.12), shifted right 5, and d_c times
-    iz (= 2^21 / z).
+    Dividing n_c.P - d_c by z > 0 gives n_c.(u', v', 1) - d_c / z: the point's
+    ray direction and 1/z, both on the screen. n_c (1.14) times u' (1.12),
+    shifted right 5, and d_c times iz (= 2^21 / z).
     """
+    ncx, ncy, ncz, d = plane
+    u = m16(x16 - 1280, g.rfx) >> 12
+    v = m16(2048 - y16, g.rfy) >> 12
+    return ((m16(ncx, u) + m16(ncy, v) + (ncz << UV_BITS)) >> 5) - m16(d, iz)
+
+
+def owner_cut(g: Geometry, plane: tuple, ea, eb) -> tuple[int, int]:
+    """The samples of edge ea-eb the face cannot hide, as lo <= m <= hi, m being the
+    sample's distance from ea along the major axis.
+
+    h / z is affine along the edge in the screen (1/z is, and so is the point
+    times 1/z), so the side at major-axis distance m of M is
+    ((M - m) sa + m sb) / M from the ends' sides: one crossing at most.
+    """
+    sa, sb = end_side(plane, *ea, g), end_side(plane, *eb, g)
+    big_m = max(abs(eb[0] - ea[0]), abs(eb[1] - ea[1]))
+    if sa >= 0 and sb >= 0:
+        return 0, 1 << 30
+    if (sa < 0 and sb < 0) or big_m == 0:
+        return 1, 0
+    if sa >= 0:  # from a up to the crossing
+        return 0, m16(big_m, frac15(sa, sa - sb)) >> 15
+    return big_m - (m16(big_m, frac15(sb, sb - sa)) >> 15), 1 << 30
+
+
+def owner_visible(g: Geometry, planes: dict, face: int, pose: dict, ea, eb, x16: int, y16: int,
+                  st: FrameStats) -> bool:
+    """Is the sample on the eye's side of the face's plane, so that the face cannot hide it?"""
     st.owner_tests += 1
     pl = planes.get(face)
     if pl is None:
         pl = planes[face] = camera_plane(g, face, pose)
-    ncx, ncy, ncz, d = pl
-    xa, ya, za = ea
-    xb, yb, zb = eb
-    if abs(xb - xa) >= abs(yb - ya):
-        m, big_m = abs(x16 - xa), abs(xb - xa)
+    lo, hi = owner_cut(g, pl, ea, eb)
+    if abs(eb[0] - ea[0]) >= abs(eb[1] - ea[1]):
+        m = abs(x16 - ea[0])
     else:
-        m, big_m = abs(y16 - ya), abs(yb - ya)
-    iz = za + idiv(m16(zb - za, m), big_m, 15) if big_m else za
-    u = m16(x16 - 1280, g.rfx) >> 12
-    v = m16(2048 - y16, g.rfy) >> 12
-    return ((m16(ncx, u) + m16(ncy, v) + (ncz << UV_BITS)) >> 5) - m16(d, iz)
+        m = abs(y16 - ea[1])
+    return lo <= m <= hi
 
 
 def rasterise(lines) -> set[tuple[int, int]]:

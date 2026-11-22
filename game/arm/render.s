@@ -50,8 +50,13 @@
         .equ    CTX_RUNA, 208
         .equ    CTX_RUNB, 216
         .equ    CTX_FOWN, 224
+        .equ    CTX_MSTART, 228
+        .equ    CTX_OFACE, 232
+        .equ    CTX_OLO, 236
+        .equ    CTX_OHI, 240
         .equ    CTX_HORIZON, 256
         .equ    CTX_OWNER, 896
+        .equ    CTX_LIVE, 1536
         .equ    MAX_LINES, 1024
         .equ    TOL, 8
         .equ    BIN_BYTES, 64
@@ -89,7 +94,7 @@
         .endm
 
         .text
-        .global render_frame, project_frame, faces_done
+        .global render_frame, project_frame, faces_done, order_groups, skyline
 
 project_frame:
         stmfd   r13!, {r14}
@@ -584,10 +589,11 @@ order_groups:
 
 @ The samples of the edge whose screen record is at CTX_EREC, as
 @ render_ref.samples makes them: \body runs once per sample with R4 R5 = its
-@ X16 Y16. The DDA holds R4-R9 and R12 (step, remainder, limit, error, count);
-@ the body may use R0-R2 and R14, and R3 (zero at the first sample).
+@ X16 Y16, given the major axis's register. The DDA holds R4-R9 and R12
+@ (step, remainder, limit, error, count); the body may use R0-R2 and R14, and
+@ R3 (zero at the first sample). CTX_MSTART = the major axis's start.
         .macro  shallow_loop body, xop, yop
-L\@:    \body
+L\@:    \body   r4
         subs    r12, r12, #1
         blt     E\@
         \xop    r4, r4, #16
@@ -597,11 +603,20 @@ L\@:    \body
         subhs   r9, r9, r8
         \yop\()hs r5, r5, #1
         b       L\@
-E\@:
+E\@:    ldr     r0, [r10, #CTX_EREC]    @ then b itself, if the last sample missed it
+        ldr     r1, [r0, #16]
+        ldr     r2, [r0, #20]
+        cmp     r4, r1
+        cmpeq   r5, r2
+        beq     D\@
+        mov     r4, r1
+        mov     r5, r2
+        \body   r4
+D\@:
         .endm
 
         .macro  steep_loop body, yop, xop
-L\@:    \body
+L\@:    \body   r5
         subs    r12, r12, #1
         blt     E\@
         \yop    r5, r5, #16
@@ -611,10 +626,26 @@ L\@:    \body
         subhs   r9, r9, r8
         \xop\()hs r4, r4, #1
         b       L\@
-E\@:
+E\@:    ldr     r0, [r10, #CTX_EREC]
+        ldr     r1, [r0, #16]
+        ldr     r2, [r0, #20]
+        cmp     r4, r1
+        cmpeq   r5, r2
+        beq     D\@
+        mov     r4, r1
+        mov     r5, r2
+        \body   r5
+D\@:
         .endm
 
-        .macro  edge_samples body
+        .macro  zero_r3
+        mov     r3, #0
+        .endm
+        .macro  owner_r3
+        ldr     r3, [r10, #CTX_FOWN]
+        .endm
+
+        .macro  edge_samples body, init
         ldr     r12, [r10, #CTX_EREC]
         ldr     r4, [r12, #4]
         ldr     r5, [r12, #8]
@@ -629,6 +660,7 @@ E\@:
         orrmi   r12, r12, #2
         cmp     r8, r9
         blo     ST\@
+        str     r4, [r10, #CTX_MSTART]
         movs    r1, r8                  @ shallow: x is the major axis
         moveq   r6, #0
         moveq   r7, #0
@@ -642,14 +674,15 @@ E\@:
 SH\@:   mov     r14, r12
         mov     r12, r8, lsr #4
         mov     r9, #0
-        mov     r3, #0
+        \init
         add     pc, pc, r14, lsl #2
         mov     r0, r0
         b       S0\@
         b       S1\@
         b       S2\@
         b       S3\@
-ST\@:   mov     r0, r8, lsl #4          @ steep: y is
+ST\@:   str     r5, [r10, #CTX_MSTART]
+        mov     r0, r8, lsl #4          @ steep: y is
         mov     r1, r9
         bl      udiv5
         tst     r12, #1
@@ -660,7 +693,7 @@ ST\@:   mov     r0, r8, lsl #4          @ steep: y is
         mov     r14, r12
         mov     r12, r8, lsr #4
         mov     r9, #0
-        mov     r3, #0
+        \init
         add     pc, pc, r14, lsl #2
         mov     r0, r0
         b       T0\@
@@ -682,21 +715,14 @@ T1\@:   steep_loop \body, add, sub
 T2\@:   steep_loop \body, sub, add
         b       F\@
 T3\@:   steep_loop \body, sub, sub
-F\@:    ldr     r0, [r10, #CTX_EREC]    @ then b itself, if the last sample missed it
-        ldr     r1, [r0, #16]
-        ldr     r2, [r0, #20]
-        cmp     r4, r1
-        cmpeq   r5, r2
-        beq     D\@
-        mov     r4, r1
-        mov     r5, r2
-        \body
-D\@:
+F\@:
         .endm
 
-@ Pass 1's body: is the sample visible? Runs of visible samples become lines;
+@ Pass 1's body: is the sample visible? Above the skyline (with TOL), or
+@ within the range of the edge the column's owner cannot hide (owner_cut,
+@ remade when the owner changes). Runs of visible samples become lines;
 @ R3 = 1 while a run is open (its ends at CTX_RUNA, CTX_RUNB).
-        .macro  vis_sample
+        .macro  vis_sample maj
         mov     r0, r4, lsr #4
         add     r0, r10, r0, lsl #2
         ldr     r1, [r0, #CTX_HORIZON]
@@ -706,9 +732,21 @@ D\@:
         ldr     r1, [r0, #CTX_OWNER]
         cmp     r1, #0
         beq     I\@
-        bl      owner_side
-        cmp     r0, #0
-        bge     V\@
+        .ifdef  PROF_NO_OWNER
+        b       I\@
+        .endif
+        ldr     r2, [r10, #CTX_OFACE]
+        cmp     r1, r2
+        blne    owner_cut
+        ldr     r2, [r10, #CTX_MSTART]  @ m: the distance from a on the major axis
+        subs    r2, \maj, r2
+        rsbmi   r2, r2, #0
+        ldr     r0, [r10, #CTX_OLO]
+        cmp     r2, r0
+        blo     I\@
+        ldr     r0, [r10, #CTX_OHI]
+        cmp     r2, r0
+        bls     V\@
 I\@:    cmp     r3, #0
         beq     N\@
         bl      emit_run
@@ -723,27 +761,28 @@ V\@:    cmp     r3, #0
 N\@:
         .endm
 
-@ Pass 2's body: raise the skyline, its owner the face at CTX_FOWN.
-        .macro  raise_sample
+@ Pass 2's body: raise the skyline, its owner R3.
+        .macro  raise_sample maj
         mov     r0, r4, lsr #4
         add     r0, r10, r0, lsl #2
         ldr     r1, [r0, #CTX_HORIZON]
         cmp     r5, r1
         strlt   r5, [r0, #CTX_HORIZON]
-        ldrlt   r1, [r10, #CTX_FOWN]
-        strlt   r1, [r0, #CTX_OWNER]
+        strlt   r3, [r0, #CTX_OWNER]
         .endm
 
 test_edge:
         stmfd   r13!, {r14}
-        edge_samples vis_sample
+        mov     r0, #0
+        str     r0, [r10, #CTX_OFACE]
+        edge_samples vis_sample, zero_r3
         cmp     r3, #0
         blne    emit_run
         ldmfd   r13!, {pc}
 
 raise_edge:
         stmfd   r13!, {r14}
-        edge_samples raise_sample
+        edge_samples raise_sample, owner_r3
         ldmfd   r13!, {pc}
 
 @ The run CTX_RUNA-CTX_RUNB as a line, in pixels (dropped past MAX_LINES). Corrupts R0-R2.
@@ -769,44 +808,10 @@ emit_run:
         str     r2, [r10, #CTX_LPTR]
         mov     pc, r14
 
-@ R1 -> the face that owns the sample's column, R4 R5 = the sample's X16 Y16,
-@ CTX_EREC -> its edge's screen record. -> R0 = render_ref.owner_side (>= 0:
-@ the face cannot hide the sample). Keeps R3-R9 and R12.
-owner_side:
-        stmfd   r13!, {r3-r9, r12, r14}
-        ldr     r0, [r10, #CTX_PLOFF]
-        add     r8, r1, r0              @ the face's plane, made once a frame
-        ldr     r0, [r8]
-        ldr     r2, [r10, #CTX_FRAME]
-        cmp     r0, r2
-        strne   r2, [r8]
-        blne    make_plane
-        ldr     r4, [r13, #4]
-        ldr     r5, [r13, #8]
-        ldr     r12, [r10, #CTX_EREC]   @ iz along the edge, by its major axis
-        ldr     r6, [r12, #4]
-        ldr     r7, [r12, #8]
-        ldr     r0, [r12, #16]
-        ldr     r1, [r12, #20]
-        subs    r0, r0, r6
-        rsbmi   r0, r0, #0
-        subs    r1, r1, r7
-        rsbmi   r1, r1, #0
-        cmp     r0, r1
-        subhs   r2, r4, r6
-        movhs   r1, r0
-        sublo   r2, r5, r7
-        cmp     r2, #0
-        rsblt   r2, r2, #0
-        ldr     r9, [r12, #12]
-        cmp     r1, #0
-        beq     2f
-        ldr     r0, [r12, #24]
-        sub     r0, r0, r9
-        qmul    r0, r0, r2, r6, r7
-        sdiv    udiv15, r6
-        add     r9, r9, r0
-2:      sub     r0, r4, #1280           @ u' = (X16 - 1280) rfx >> 12
+@ R4 R5 R6 = a screen point's X16 Y16 iz, R8 -> a plane entry -> \out = the
+@ point's side of the plane, as render_ref.end_side. Corrupts R0-R5.
+        .macro  end_side out
+        sub     r0, r4, #1280           @ u' = (X16 - 1280) rfx >> 12
         ldr     r1, [r10, #CTX_RFX]
         qmul    r0, r0, r1, r2, r3
         mov     r4, r0, asr #12
@@ -814,14 +819,85 @@ owner_side:
         ldr     r1, [r10, #CTX_RFY]
         qmul    r0, r0, r1, r2, r3
         mov     r5, r0, asr #12
-        ldmib   r8, {r1, r6, r7, r12}   @ ncx ncy ncz d
+        ldr     r1, [r8, #4]            @ ncx u'
         qmul    r0, r1, r4, r2, r3
-        qmul    r1, r6, r5, r2, r3
+        ldr     r1, [r8, #8]            @ ncy v'
+        qmul    r1, r1, r5, r2, r3
         add     r0, r0, r1
-        add     r0, r0, r7, lsl #12
+        ldr     r1, [r8, #12]           @ ncz
+        add     r0, r0, r1, lsl #12
         mov     r0, r0, asr #5
-        qmul    r1, r12, r9, r2, r3
-        sub     r0, r0, r1
+        ldr     r1, [r8, #16]           @ d iz
+        qmul    r1, r1, r6, r2, r3
+        sub     \out, r0, r1
+        .endm
+
+@ R1 -> the face that owns a column, CTX_EREC -> the edge's screen record:
+@ the samples it cannot hide, CTX_OLO <= m <= CTX_OHI, as render_ref.owner_cut.
+@ Sets CTX_OFACE = R1. Keeps R3-R9 and R12.
+owner_cut:
+        stmfd   r13!, {r3-r9, r12, r14}
+        str     r1, [r10, #CTX_OFACE]
+        ldr     r0, [r10, #CTX_PLOFF]
+        add     r8, r1, r0              @ the face's plane, made once a frame
+        ldr     r0, [r8]
+        ldr     r2, [r10, #CTX_FRAME]
+        cmp     r0, r2
+        strne   r2, [r8]
+        blne    make_plane
+        ldr     r12, [r10, #CTX_EREC]
+        add     r0, r12, #4
+        ldmia   r0, {r4, r5, r6}
+        end_side r9                     @ sa
+        add     r0, r12, #16
+        ldmia   r0, {r4, r5, r6}
+        end_side r7                     @ sb
+        ldr     r0, [r12, #4]           @ M, the major axis's length
+        ldr     r1, [r12, #16]
+        subs    r0, r1, r0
+        rsbmi   r0, r0, #0
+        ldr     r1, [r12, #8]
+        ldr     r2, [r12, #20]
+        subs    r1, r2, r1
+        rsbmi   r1, r1, #0
+        cmp     r0, r1
+        movlo   r0, r1
+        mov     r4, r0
+        orr     r0, r9, r7
+        cmp     r0, #0
+        bge     cut_all
+        and     r0, r9, r7
+        cmp     r0, #0
+        blt     cut_none
+        cmp     r4, #0
+        beq     cut_none
+        cmp     r9, #0
+        blt     cut_from_b
+        mov     r0, r9                  @ from a to the crossing
+        sub     r1, r9, r7
+        bl      frac15
+        qmul    r0, r0, r4, r2, r3
+        mov     r1, r0, asr #15
+        mov     r0, #0
+        b       cut_store
+cut_from_b:
+        mov     r0, r7                  @ from the crossing to b
+        sub     r1, r7, r9
+        bl      frac15
+        qmul    r0, r0, r4, r2, r3
+        sub     r0, r4, r0, asr #15
+        mov     r1, #1 << 30
+        b       cut_store
+cut_all:
+        mov     r0, #0
+        mov     r1, #1 << 30
+        b       cut_store
+cut_none:
+        mov     r0, #1
+        mov     r1, #0
+cut_store:
+        str     r0, [r10, #CTX_OLO]
+        str     r1, [r10, #CTX_OHI]
         ldmfd   r13!, {r3-r9, r12, pc}
 
 @ R1 -> a face, R8 -> its plane entry: ncx ncy ncz (1.14) and d, as
@@ -873,67 +949,53 @@ group_loop:
         bhs     sky_end
         ldr     r4, [r0], #4
         str     r0, [r10, #CTX_GPTR]
-        ldr     r0, [r4, #20]
-        ldr     r1, [r4, #24]
-        str     r0, [r10, #CTX_ENT]
-        str     r1, [r10, #CTX_ENTLEFT]
-pass1:
-        ldr     r1, [r10, #CTX_ENTLEFT]
-        subs    r1, r1, #1
-        blt     pass2_start
-        str     r1, [r10, #CTX_ENTLEFT]
-        ldr     r0, [r10, #CTX_ENT]
-        ldmia   r0!, {r4-r8}            @ record|drawable, frontA, faceA, frontB, faceB
-        str     r0, [r10, #CTX_ENT]
+        ldr     r5, [r4, #24]           @ the group's entries left
+        ldr     r4, [r4, #20]           @ and the next
+        add     r6, r10, #CTX_LIVE      @ its live edges: (owner face, record) pairs
         ldr     r9, [r10, #CTX_FRAME]
-        bic     r12, r4, #1
-        ldr     r0, [r12]               @ on screen
-        cmp     r0, r9
+pass1:
+        subs    r5, r5, #1
+        blt     pass2_start
+        ldmia   r4!, {r0, r1, r2, r3, r7} @ record|drawable, frontA, faceA, frontB, faceB
+        bic     r12, r0, #1
+        ldr     r8, [r12]               @ on screen
+        cmp     r8, r9
         bne     pass1
-        ldr     r0, [r5]                @ with a front face in the group
-        cmp     r0, r9
-        ldrne   r0, [r7]
-        cmpne   r0, r9
+        ldr     r8, [r1]                @ with a front face in the group: the owner
+        cmp     r8, r9                  @ is face A if it is front, else B
+        moveq   r8, r2
+        beq     1f
+        ldr     r8, [r3]
+        cmp     r8, r9
         bne     pass1
-        ldr     r0, [r12, #28]          @ not yet tested
-        cmp     r0, r9
+        mov     r8, r7
+1:      stmia   r6!, {r8, r12}
+        ldr     r1, [r12, #28]          @ not yet tested
+        cmp     r1, r9
         beq     pass1
         str     r9, [r12, #28]
-        tst     r4, #1
+        tst     r0, #1
         beq     pass1
         str     r12, [r10, #CTX_EREC]
+        .ifndef PROF_NO_PASS1
+        stmfd   r13!, {r4, r5, r6, r9}
         bl      test_edge
+        ldmfd   r13!, {r4, r5, r6, r9}
+        .endif
         b       pass1
 pass2_start:
-        ldr     r0, [r10, #CTX_GPTR]
-        ldr     r4, [r0, #-4]
-        ldr     r0, [r4, #20]
-        ldr     r1, [r4, #24]
-        str     r0, [r10, #CTX_ENT]
-        str     r1, [r10, #CTX_ENTLEFT]
+        add     r4, r10, #CTX_LIVE
 pass2:
-        ldr     r1, [r10, #CTX_ENTLEFT]
-        subs    r1, r1, #1
-        blt     group_loop
-        str     r1, [r10, #CTX_ENTLEFT]
-        ldr     r0, [r10, #CTX_ENT]
-        ldmia   r0!, {r4-r8}
-        str     r0, [r10, #CTX_ENT]
-        ldr     r9, [r10, #CTX_FRAME]
-        bic     r12, r4, #1
-        ldr     r0, [r12]
-        cmp     r0, r9
-        bne     pass2
-        ldr     r0, [r5]                @ the owner: face A if it is front, else B
-        cmp     r0, r9
-        streq   r6, [r10, #CTX_FOWN]
-        beq     1f
-        ldr     r0, [r7]
-        cmp     r0, r9
-        bne     pass2
-        str     r8, [r10, #CTX_FOWN]
-1:      str     r12, [r10, #CTX_EREC]
+        cmp     r4, r6
+        bhs     group_loop
+        ldmia   r4!, {r0, r1}
+        str     r0, [r10, #CTX_FOWN]
+        str     r1, [r10, #CTX_EREC]
+        .ifndef PROF_NO_PASS2
+        stmfd   r13!, {r4, r6}
         bl      raise_edge
+        ldmfd   r13!, {r4, r6}
+        .endif
         b       pass2
 sky_end:
         ldr     r0, [r10, #CTX_LINES]

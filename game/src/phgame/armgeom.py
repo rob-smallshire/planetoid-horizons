@@ -17,9 +17,9 @@ CTX = dict(FRAME=0, EYE=4, BASIS=16, FX=52, FY=56, ZNEAR=60, VERTS=64, FACES=68,
            NEDGES=80, CAM=84, PROJ=88, FRONT=92, SCREEN=96, A=100, B=112, MOVED=124,
            BINS=128, NBINS=132, VISBINS=136, ESTAMP=140, BINPTR=144, BINLEFT=148, VISEND=152, ELIST=156, ELEFT=160,
            RFX=164, RFY=168, GLIST=172, GEND=176, PLOFF=180, LINES=184, LPTR=188, EREC=192, ENT=196,
-           ENTLEFT=200, GPTR=204, RUNA=208, RUNB=216, FOWN=224,
-           HORIZON=256, OWNER=896)
-CTX_BYTES = 1536  # the skyline's two columns of 160 words end the block
+           ENTLEFT=200, GPTR=204, RUNA=208, RUNB=216, FOWN=224, MSTART=228, OFACE=232, OLO=236, OHI=240,
+           HORIZON=256, OWNER=896, LIVE=1536)
+CTX_BYTES = 2048  # the skyline's two columns of 160 words, then a group's live edges (64 at most)
 BIN_WORDS = 16  # cx cy cz rl_near rl_side rl_topbottom faces nfaces edges nedges - ...
 FACE_WORDS = 8  # nx ny nz offset<<14 gid group_pointer - -
 EDGE_WORDS = 8  # v0 v1 f0 f1 drawable - - -
@@ -28,6 +28,7 @@ GROUP_WORDS = 8  # stamp key gid points npoints entries nentries -
 ENTRY_WORDS = 5  # screen_record|drawable frontA faceA frontB faceB
 PLANE_WORDS = 8  # stamp ncx ncy ncz d - - - (per face, the owner test's camera-space plane)
 MAX_LINES = 1024
+MAX_LIVE = 64  # a group's edges, the size of the context's LIVE buffer
 
 
 def words(values) -> bytes:
@@ -132,6 +133,7 @@ def group_tables(g: Geometry, places: dict[str, int], gids: list[int]) -> bytes:
         cursor += 12 * len(points)
         entries_at = cursor
         edges = sorted({e for fi in faces for e in g.faces[fi]["edges"]})
+        assert len(edges) <= MAX_LIVE, (gid, len(edges))
         for e in edges:
             ef = [f for f in g.edges[e]["faces"] if f in faces]
             assert ef and all(e in g.faces[f]["edges"] for f in ef)
