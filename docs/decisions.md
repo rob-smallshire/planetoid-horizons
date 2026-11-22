@@ -2,6 +2,17 @@
 
 A log of decisions taken, newest first, with the evidence behind them.
 
+## 2026-11-22: accept frame drops when flying high; optimise later
+
+At a steady 12.5 fps the host has about 35 ms a frame to spare near the
+surface, but the ARM only about 8 ms at 1.2 R and none above about 1.3 R,
+where the chase camera sees more terrain (79 lines a frame at 1.36 R, 90 at
+the ceiling against 58 at 1.2 R): frames drop towards 12 fps up there. We
+accept that for now and add gameplay first; optimisation, and the balance
+between the camera, the ceiling and the frame rate, are revisited once more
+gameplay elements show where the time really goes
+([toolchain.md](runtime/toolchain.md), "A steady 12.5 fps, and the headroom").
+
 ## 2026-11-22: the browser prototype is the gameplay target
 
 The gameplay prototype (`labs/prototype/`) supersedes the brief wherever they
