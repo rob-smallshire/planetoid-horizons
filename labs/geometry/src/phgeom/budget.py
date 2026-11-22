@@ -391,3 +391,42 @@ def report(results: list[tuple[str, BudgetResult]]) -> str:
             out.append(f"| {r.model} | {cam_name} | {lm.name} | {c.mean() / 1000:.1f} / {p95 / 1000:.1f} | "
                        + " | ".join(fpss) + " |")
     return "\n".join(out)
+
+
+# ---------------------------------------------------------------------------
+# Orbit video: what the 6502 would draw, rasterised at screen resolution
+# ---------------------------------------------------------------------------
+
+
+def rasterise(frame: FrameStats, screen: Screen = SCREENS[0], colour=(255, 154, 31)) -> np.ndarray:
+    """The frame's visible runs drawn as 1-pixel lines at native resolution
+    (RGB, rows top to bottom)."""
+    img = np.zeros((screen.height, screen.width, 3), np.uint8)
+    for a, b in frame.visible_runs or []:
+        x0, y0 = (a[0] + 1) * screen.width / 2, (1 - a[1]) * screen.height / 2
+        x1, y1 = (b[0] + 1) * screen.width / 2, (1 - b[1]) * screen.height / 2
+        n = int(math.ceil(max(abs(x1 - x0), abs(y1 - y0)))) + 1
+        xs = np.clip(np.round(np.linspace(x0, x1, n)).astype(int), 0, screen.width - 1)
+        ys = np.clip(np.round(np.linspace(y0, y1, n)).astype(int), 0, screen.height - 1)
+        img[ys, xs] = colour
+    return img
+
+
+def write_ppm(img: np.ndarray, filepath) -> None:
+    h, w, _ = img.shape
+    with open(filepath, "wb") as f:
+        f.write(f"P6 {w} {h} 255\n".encode())
+        f.write(img.tobytes())
+
+
+def render_orbit(brep: Brep, cam: Camera, frames: int, frames_dirpath, seed: int = 7) -> list[FrameStats]:
+    """One full great circle (the first of ``measure``'s circles for this
+    seed), ``frames`` frames with no repeated end frame, so it loops."""
+    from pathlib import Path
+
+    frames_dirpath = Path(frames_dirpath)
+    frames_dirpath.mkdir(parents=True, exist_ok=True)
+    r = measure(brep, cam, circles=1, frames_per_circle=frames, seed=seed, record=True)
+    for k, f in enumerate(r.frames):
+        write_ppm(rasterise(f), frames_dirpath / f"frame{k:05d}.ppm")
+    return r.frames

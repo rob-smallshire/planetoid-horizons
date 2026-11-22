@@ -7,6 +7,7 @@
     phgeom validate OUT.brep.json [--rays 4000]
     phgeom gallery [--no-refine]                       build + validate everything into labs/out
     phgeom budget OUT.brep.json ... [--cameras low,oblique,high]   line budget for a chase camera
+    phgeom video OUT.brep.json [--camera oblique] [-o orbit.mp4]  looping one-orbit video (needs ffmpeg)
 
 The exact tool is found at labs/geometry/cgal/build/phbrep, or $PHBREP.
 """
@@ -158,6 +159,15 @@ def main(argv: list[str] | None = None) -> int:
     bu.add_argument("--frames", type=int, default=60, help="frames per great circle")
     bu.add_argument("--svg", type=Path, help="write the first frame of each run as SVG into this directory")
 
+    vi = sub.add_parser("video", help="render a seamlessly looping one-orbit chase-camera video (needs ffmpeg)")
+    vi.add_argument("brep", type=Path)
+    vi.add_argument("--camera", default="oblique")
+    vi.add_argument("--frames", type=int, default=375, help="frames per orbit")
+    vi.add_argument("--fps", type=int, default=25)
+    vi.add_argument("--scale", type=int, default=3, help="nearest-neighbour upscaling of the 320x256 frames")
+    vi.add_argument("--seed", type=int, default=7, help="selects the great circle (as in budget)")
+    vi.add_argument("-o", "--output", type=Path)
+
     a = ap.parse_args(argv)
     if a.cmd == "scene":
         scene = make_scene(a.name, a.seed, a.primaries, a.secondaries, a.params)
@@ -185,6 +195,26 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if run_validate(a.brep, a.rays) else 2
     if a.cmd == "gallery":
         return gallery(a.rays, not a.no_refine)
+    if a.cmd == "video":
+        import shutil
+        import tempfile
+
+        from .budget import CAMERAS, render_orbit
+
+        if not shutil.which("ffmpeg"):
+            raise SystemExit("ffmpeg not found")
+        brep = Brep.load(a.brep)
+        out = a.output or OUT_DIRPATH / f"{brep.raw['name']}-{a.camera}-orbit.mp4"
+        with tempfile.TemporaryDirectory() as frames_dirname:
+            frames = render_orbit(brep, CAMERAS[a.camera], a.frames, frames_dirname, a.seed)
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", str(a.fps),
+                            "-i", str(Path(frames_dirname) / "frame%05d.ppm"),
+                            "-vf", f"scale=iw*{a.scale}:ih*{a.scale}:flags=neighbor",
+                            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "12", str(out)], check=True)
+        runs = [f.runs for f in frames]
+        print(f"{out}: {len(frames)} frames, {len(frames) / a.fps:.1f} s per orbit, "
+              f"{min(runs)}-{max(runs)} lines per frame (mean {sum(runs) / len(runs):.0f})")
+        return 0
     if a.cmd == "budget":
         from .budget import CAMERAS, frame_svg, measure, report
 

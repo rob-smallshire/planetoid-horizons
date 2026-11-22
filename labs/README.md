@@ -25,6 +25,8 @@ uv run phgeom validate ../out/planetoid-7.brep.json --rays 20000
 uv run phgeom scene planetoid --seed 7 --min-feature 2e-3   # refine away small features (see below)
 uv run phgeom gallery                              # everything into ../out, plus index.json for the viewer
 uv run phgeom gallery --no-refine                  # ... without minimum-feature-size refinement
+uv run phgeom budget ../out/planetoid-1.brep.json  # per-frame line budget along chase-camera flights
+uv run phgeom video ../out/planetoid-1.brep.json   # seamlessly looping one-orbit video (needs ffmpeg)
 ```
 
 **Minimum feature size.** Exact construction reproduces near-coincidences as
