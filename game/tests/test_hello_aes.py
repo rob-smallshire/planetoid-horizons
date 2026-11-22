@@ -56,3 +56,19 @@ def test_debugger_breaks_at_entry(hello_disc):
             m.type("*RUN HELLO\r")
             assert m.run_until(lambda: aes.cpu.registers["R15"] == b.entry, 5, chunk=0.005)
             assert aes.memory.region("ram").peek.read(0x8000, len(b.data)) == b.data
+
+
+@needs_server
+def test_hardware_disc_boots_with_shift_break(tmp_path):
+    """The disc sent to the real machine: Shift-Break alone runs it to completion."""
+    from phgame.emu import Machine
+    from phgame.hwdiscs import hello_aes
+    disc_filepath = hello_aes(tmp_path)
+    with Machine(disc_filepath) as m:
+        m.boot()
+        m.shift_break()
+        finished = lambda: "Finished after" in m.screen() and m.at_prompt()
+        assert m.run_until(finished, 20), m.screen()
+        lines = [l.strip() for l in m.screen().splitlines() if l.strip()]
+        i = lines.index("Hello from the ARM1")
+        assert lines[i + 1].startswith("Finished after")

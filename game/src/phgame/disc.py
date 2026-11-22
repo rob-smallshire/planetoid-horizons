@@ -21,7 +21,15 @@ class DiscFile:
     exec_address: int = 0
 
 
-def make_adl(disc_filepath: Path, files: list[DiscFile], title: str = "PLANETOID") -> Path:
+BOOT_EXEC = 3  # *OPT 4,3: Shift-Break EXECs $.!BOOT
+
+
+def boot_file(*commands: str) -> DiscFile:
+    """A $.!BOOT of star commands, EXECed on Shift-Break (with boot option 3)."""
+    return DiscFile("!BOOT", "".join(c + "\r" for c in commands).encode("ascii"))
+
+
+def make_adl(disc_filepath: Path, files: list[DiscFile], title: str = "PLANETOID", boot_option: int = 0) -> Path:
     disc_filepath = Path(disc_filepath)
     disc_filepath.parent.mkdir(parents=True, exist_ok=True)
     if disc_filepath.exists():
@@ -31,4 +39,5 @@ def make_adl(disc_filepath: Path, files: list[DiscFile], title: str = "PLANETOID
             if len(f.name) > 10:
                 raise ValueError(f"ADFS names are at most 10 characters: {f.name!r}")
             (adfs.root / f"$.{f.name}").write_bytes(f.data, load_address=f.load_address, exec_address=f.exec_address)
+        adfs.boot_option = boot_option
     return disc_filepath

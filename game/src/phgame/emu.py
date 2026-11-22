@@ -81,6 +81,11 @@ class Machine:
         self.settle()
         return self
 
+    def shift_break(self) -> None:
+        """Shift-Break: reset both processors and boot the disc's !BOOT."""
+        self.bbc.debugger.ensure_running()
+        self.bbc.keyboard.shift_break()
+
     def type(self, text: str) -> None:
         self.bbc.keyboard.type(text)
 

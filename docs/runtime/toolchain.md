@@ -101,3 +101,15 @@ Without `BEEBIUM_AES_SERVER` the emulator tests skip, and the linter and
 build tests still run. Beebium resolves a relative path given alongside
 `--preset` (such as `--floppy`) against the preset's directory, so the
 harness always passes absolute paths.
+
+## Hardware discs
+
+`uv run python -m phgame.hwdiscs` writes self-running discs to
+`game/build/hw/`. Each has boot option 3 and a `$.!BOOT` that EXECs its
+commands, so the only steps at the machine are selecting the image on the
+Gotek and pressing Shift-Break. The test suite boots each disc the same way
+in Beebium.
+
+| Disc | Checks | Expected screen |
+|---|---|---|
+| `hello-aes.adl` | the Gotek reads our `.adl`; ADFS loads across the Tube into the ARM; `SWI &0` WriteC; `SWI &11` Exit | banner, `*RUN HELLO`, `Hello from the ARM1`, `Finished after 0.0x sec.`, `A*` |
