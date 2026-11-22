@@ -221,8 +221,8 @@ function drawTerrain() {
 
 // The ship's ground marker: a small cyan cross on the terrain directly beneath
 // the ship (the same exact query as the altimeter), like a shadow; hidden
-// behind nearer terrain by the skyline-with-owner test. On the BBC it is a
-// tiny sprite, cheaper than a line. Optionally (D) a dotted blue drop line
+// behind nearer terrain by a line-of-sight march. On the BBC it is a tiny
+// sprite, cheaper than a line. Optionally (D) a dotted blue drop line
 // from the ship to the cross as well.
 let showDropLine = false;
 function terrainVisible(x, y, w) {
@@ -242,8 +242,11 @@ function drawGroundMarker() {
     });
   }
   const f = project(foot);
-  // lift the test point a hair off the surface so the cross isn't hidden by its own face
-  if (f && terrainVisible(f.x, f.y - 1, add(foot, mul(s.u, 0.002)))) {
+  // Occlusion by marching the line of sight through the exact terrain index (as
+  // for sprites), to a point a hair above the surface. The skyline cannot be
+  // used here: after the whole terrain pass, farther mountains have raised it
+  // above the cross and own its columns.
+  if (f && !blocked(cam.eye, add(foot, mul(s.u, 0.003)))) {
     for (const [dx, dy] of [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1], [0, -2], [0, 2]]) plot(f.x + dx, f.y + dy, CYAN);
   }
 }
@@ -738,13 +741,27 @@ fetch('../out/proto/planetoid.json')
     // ?steps=N: simulate N ticks synchronously, then draw (deterministic checks; no animation)
     const steps = Number(new URLSearchParams(location.search).get('steps'));
     if (steps > 0) {
-      for (let i = 0; i < steps; i++) { if (DEMO) demoInput(); update(); }
+      let shown = 0, onScreen = 0, oldShown = 0;
+      for (let i = 0; i < steps; i++) {
+        if (DEMO) demoInput(); update();
+        if (new URLSearchParams(location.search).has('crossstats')) {
+          render();
+          const s = G.ship, foot = mul(s.u, terrainR(s.u)), f = project(foot);
+          if (s.dead <= 0 && f && f.y >= SCANNER_ROWS && f.y < H) {
+            onScreen++;
+            if (!blocked(cam.eye, add(foot, mul(s.u, 0.003)))) shown++;
+            if (terrainVisible(f.x, f.y - 1, add(foot, mul(s.u, 0.002)))) oldShown++;
+          }
+        }
+      }
+      window.__crossStats = { shown, onScreen, oldShown };
       render();
       document.getElementById('status').textContent =
         `t=${G.t.toFixed(1)}s score=${G.score} lives=${G.lives} raiders=${G.raiders.length} ` +
         `(${G.raiders.map((r) => r.state).join(',')}) humans: ` +
         ['ground', 'carried', 'falling', 'cargo', 'lost'].map((k) => `${k}=${G.humans.filter((h) => h.state === k).length}`).join(' ') +
         ` alt=${G.ship.alt.toFixed(3)} clear=${G.ship.camClear.toFixed(3)} terrain=${terrainR(G.ship.u).toFixed(3)}` +
+        ` cross=${window.__crossStats ? window.__crossStats.shown + '/' + window.__crossStats.onScreen + ' (skyline test: ' + window.__crossStats.oldShown + ')' : ''}` +
         ` footY=${(project(mul(G.ship.u, terrainR(G.ship.u))) || { y: NaN }).y.toFixed(1)} shipY=${(project(mul(G.ship.u, G.ship.alt)) || { y: NaN }).y.toFixed(1)}`;
       return;
     }
