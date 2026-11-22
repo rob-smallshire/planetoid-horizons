@@ -1,6 +1,7 @@
 @ live.s: the terrain orbit rendered on the ARM, frame by frame (render.s),
 @ and streamed to the host (host/hframe.asm) through R1, raw: per frame a
-@ line count (at most 254), then x0 y0 x1 y1 per line; &FF to stop.
+@ line count (at most 254), then x0 y0 x1 y1 per line, then the cells to
+@ clear (dirty.s: those the frame two back touched); &FF to stop.
 @
 @ The build (phgame.live) defines the layout: GEOM (where the geometry blob
 @ must sit, its pointers being absolute), CTX, STACK_TOP, WORK and WORK_END
@@ -81,6 +82,26 @@ frame:
         subs    r5, r5, #1
         bne     4b
 sent:
+        ldr     r0, [r10]               @ the clear: the runs this buffer's last frame
+        and     r0, r0, #1              @ touched (two frames back; at first, all of it)
+        adr     r4, clears
+        add     r4, r4, r0, lsl #10
+        ldrb    r5, [r4]
+        mov     r0, r5
+        bl      put
+        cmp     r5, #255
+        beq     3f
+        adds    r5, r5, r5, lsl #1
+        beq     3f
+        add     r6, r4, #1
+2:      ldrb    r0, [r6], #1
+        bl      put
+        subs    r5, r5, #1
+        bne     2b
+3:      mov     r0, r4                  @ then this frame's, for two frames on
+        stmfd   r13!, {r7, r8}
+        bl      dirty_runs
+        ldmfd   r13!, {r7, r8}
         add     r7, r7, #1
         cmp     r7, #NPOSES
         blo     frame
@@ -88,6 +109,7 @@ sent:
         beq     orbit
         subs    r8, r8, #1
         bne     orbit
+        mov     r12, #TUBE              @ (dirty_runs used R12)
         mov     r0, #0xFF
         bl      put
         swi     0x11                    @ Exit
@@ -104,6 +126,11 @@ vdu_setup:
 vdu_setup_end:
         .align  2
         .ltorg
+clears:                                 @ two run lists (phgame.dirty), 1 KB apart
+        .byte   255
+        .space  1023
+        .byte   255
+        .space  1023
         .org    GEOM - 0x8000
 geom_blob:
         .incbin "live-geometry.bin"

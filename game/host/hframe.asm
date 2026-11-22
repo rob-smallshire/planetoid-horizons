@@ -4,12 +4,15 @@
 \ *RUN at install: hooks WRCHV (as hstream.asm). On MAGIC, it takes R1 and
 \ runs frames until the ARM sends a line count of &FF:
 \
-\   per frame: n (0-254), then n lines of x0 y0 x1 y1 (MODE 2 pixels)
+\   per frame: n (0-254), then n lines of x0 y0 x1 y1 (MODE 2 pixels),
+\   then R (0-200), then R runs of address (low, high) and cells: the
+\   character cells to clear in the back buffer (phgame.dirty), or R = 255:
+\   clear it all
 \
-\ Each frame is first read whole into a buffer, so the ARM is free to make
-\ the next while this one is drawn. Then it clears the back buffer from the page holding the highest row
-\ drawn in it last time (the terrain fills only the lower part of the screen),
-\ draws the lines in red, waits for vsync (OSBYTE 19) and flips. ACCCON bit 0 (D) picks the
+\ Each frame is first read whole into buffers, so the ARM is free to make
+\ the next while this one is drawn. Then it clears the runs (the cells the
+\ frame drawn in this buffer last time touched), draws the lines in red,
+\ waits for vsync (OSBYTE 19) and flips. ACCCON bit 0 (D) picks the
 \ displayed buffer and bit 2 (X) the one the CPU writes. At the end it
 \ prints the frame count and the time (OS clock, hex centiseconds).
 
@@ -23,12 +26,14 @@ OSBYTE    = &FFF4
 
 LINE_ZP     = &80
 LINE_SCREEN = &3000
-f_count   = &70         \ lines left in this frame
+FULL_CLEAR = 255
+MAX_RUNS  = 200
+
+f_count   = &70         \ the frame's lines
 f_frames  = &71         \ 2 bytes: frames drawn
-f_miny    = &73         \ the highest (smallest) y drawn this frame
-f_back    = &74         \ the back buffer: 0 shadow, 1 main
-f_ptr     = &75         \ 2 bytes: into fbuf
-f_left    = &77         \ lines left to read
+f_i       = &73         \ the next line to draw
+r_count   = &78         \ the frame's runs (FULL_CLEAR: all)
+c_ptr     = &7D         \ 2 bytes: the next byte to clear
 
 ORG &2000
 .install
@@ -54,34 +59,30 @@ INCLUDE "line2.asm"
         LDA #1 : JSR line_colour
         LDA #1 : LDX #LO(t0) : LDY #HI(t0) : JSR OSWORD
         LDA ACCCON : AND #&FA : ORA #&04 : STA ACCCON   \ show main, draw shadow
-        LDA #0 : STA f_back : STA miny_buf : STA miny_buf+1   \ the first clears are whole
 .frame
         BIT R1STATUS : BPL frame
         LDA R1DATA
         CMP #&FF : BEQ finish
         STA f_count
         JSR read_frame
+        JSR read_runs
 .frame_start
-        LDX f_back : LDA miny_buf,X                      \ this buffer's highest row, last time
-        LSR A : LSR A : LSR A : TAX : LDA rowhi,X        \ the page its character row starts in
-        JSR clear
+        LDA r_count : CMP #FULL_CLEAR : BNE fs_runs
+        LDA #&30 : JSR clear : JMP frame_cleared
+.fs_runs
+        JSR clear_runs
 .frame_cleared
-        LDA #255 : STA f_miny
-        LDA f_count : BEQ frame_drawn
-        LDA #LO(fbuf) : STA f_ptr : LDA #HI(fbuf) : STA f_ptr+1
+        LDX #0
 .next_line
-        LDY #0 : LDA (f_ptr),Y : STA l_x0
-        INY : LDA (f_ptr),Y : STA l_y0
-        CMP f_miny : BCS w2 : STA f_miny
-.w2     INY : LDA (f_ptr),Y : STA l_x1
-        INY : LDA (f_ptr),Y : STA l_y1
-        CMP f_miny : BCS w4 : STA f_miny
-.w4     JSR line
-        CLC : LDA f_ptr : ADC #4 : STA f_ptr : BCC w5 : INC f_ptr+1
-.w5     DEC f_count : BNE next_line
+        CPX f_count : BEQ frame_drawn
+        STX f_i
+        LDA lx0,X : STA l_x0
+        LDA ly0,X : STA l_y0
+        LDA lx1,X : STA l_x1
+        LDA ly1,X : STA l_y1
+        JSR line
+        LDX f_i : INX : JMP next_line
 .frame_drawn
-        LDX f_back : LDA f_miny : STA miny_buf,X
-        TXA : EOR #1 : STA f_back
         INC f_frames : BNE nc : INC f_frames+1
 .nc     LDA #19 : JSR OSBYTE                             \ wait for vsync
         LDA ACCCON : EOR #&05 : STA ACCCON               \ flip: show what we drew
@@ -101,20 +102,54 @@ INCLUDE "line2.asm"
         PLA : TAY : PLA : TAX : PLA
         RTS
 
-.read_frame                     \ f_count lines from R1 into fbuf
-        LDA f_count : BEQ rf_done : STA f_left
-        LDA #LO(fbuf) : STA f_ptr : LDA #HI(fbuf) : STA f_ptr+1
-.rf_line
-        LDY #0
-.rf0    BIT R1STATUS : BPL rf0 : LDA R1DATA : STA (f_ptr),Y : INY
-.rf1    BIT R1STATUS : BPL rf1 : LDA R1DATA : STA (f_ptr),Y : INY
-.rf2    BIT R1STATUS : BPL rf2 : LDA R1DATA : STA (f_ptr),Y : INY
-.rf3    BIT R1STATUS : BPL rf3 : LDA R1DATA : STA (f_ptr),Y
-        CLC : LDA f_ptr : ADC #4 : STA f_ptr : BCC rf_next : INC f_ptr+1
-.rf_next
-        DEC f_left : BNE rf_line
+.read_frame                     \ f_count lines from R1 into lx0 ly0 lx1 ly1
+        LDY f_count : BEQ rf_done
+        LDX #0
+.rf0    BIT R1STATUS : BPL rf0 : LDA R1DATA : STA lx0,X
+.rf1    BIT R1STATUS : BPL rf1 : LDA R1DATA : STA ly0,X
+.rf2    BIT R1STATUS : BPL rf2 : LDA R1DATA : STA lx1,X
+.rf3    BIT R1STATUS : BPL rf3 : LDA R1DATA : STA ly1,X
+        INX : DEY : BNE rf0
 .rf_done
         RTS
+
+.read_runs                      \ R, then R runs into rlo rhi rn
+.rr0    BIT R1STATUS : BPL rr0 : LDA R1DATA : STA r_count
+        CMP #FULL_CLEAR : BEQ rr_done
+        TAY : BEQ rr_done
+        LDX #0
+.rr1    BIT R1STATUS : BPL rr1 : LDA R1DATA : STA rlo,X
+.rr2    BIT R1STATUS : BPL rr2 : LDA R1DATA : STA rhi,X
+.rr3    BIT R1STATUS : BPL rr3 : LDA R1DATA : STA rn,X
+        INX : DEY : BNE rr1
+.rr_done
+        RTS
+
+.clear_runs                     \ each run: 8 n bytes from its address, 8 cycles a byte
+        LDX #0
+        CPX r_count : BEQ cr_done
+.cr_run
+        LDA rlo,X : STA c_ptr : LDA rhi,X : STA c_ptr+1
+        LDY rn,X
+.cr_chunk
+        CPY #17 : BCS cr_big
+        LDA cr_entlo,Y : STA cr_jsr+1
+        LDA cr_enthi,Y : STA cr_jsr+2
+        LDA #0 : TAY
+.cr_jsr JSR cr_block                                    \ patched: Y cells before its end
+        INX : CPX r_count : BNE cr_run
+.cr_done
+        RTS
+.cr_big                                                 \ more than 16 cells: 16, then the rest
+        TYA : SEC : SBC #16 : PHA
+        LDA #0 : TAY : JSR cr_block
+        CLC : LDA c_ptr : ADC #128 : STA c_ptr : BCC cr_b2 : INC c_ptr+1
+.cr_b2  PLA : TAY : JMP cr_chunk
+.cr_block
+        FOR i, 1, 128 : STA (c_ptr),Y : INY : NEXT
+        RTS
+.cr_entlo FOR m, 0, 16 : EQUB LO(cr_block + (128 - 8 * m) * 3) : NEXT
+.cr_enthi FOR m, 0, 16 : EQUB HI(cr_block + (128 - 8 * m) * 3) : NEXT
 
 .clear                          \ A = the first page (&30-&7F): clear it to &7FFF, 5 cycles a byte
         SEC : SBC #&30 : STA cl_tmp
@@ -128,7 +163,6 @@ INCLUDE "line2.asm"
         INX : BEQ cld : JMP (clj+1)                     \ back to the same entry
 .cld    RTS
 .cl_tmp EQUB 0
-.miny_buf EQUB 0, 0
 
 .out    JMP (oldwrch)
 .hex    PHA : LSR A : LSR A : LSR A : LSR A : JSR nibble : PLA
@@ -142,7 +176,13 @@ INCLUDE "line2.asm"
 
 .end
 .oldwrch SKIP 2      \ past the saved image, so a second *RUN (which reloads it) keeps it
-.fbuf    SKIP 4 * 254
-.fbuf_end
-ASSERT fbuf_end <= LINE_SCREEN
+.lx0     SKIP 254
+.ly0     SKIP 254
+.lx1     SKIP 254
+.ly1     SKIP 254
+.rlo     SKIP MAX_RUNS
+.rhi     SKIP MAX_RUNS
+.rn      SKIP MAX_RUNS
+.bufs_end
+ASSERT bufs_end <= LINE_SCREEN
 SAVE install, end

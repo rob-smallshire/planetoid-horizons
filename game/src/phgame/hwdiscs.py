@@ -52,6 +52,16 @@ def stream_aes(out_dirpath: Path = HW_DIRPATH) -> Path:
 DATA_DIRPATH = GAME_DIRPATH / "data"
 
 
+def recorded_stream_dirpath(out_dirpath: Path) -> Path:
+    """The recorded orbit as frame.s streams it (phgame.dirty.stream), in a directory to include."""
+    from .dirty import stream
+    from .render_ref import read_line_lists
+    dirpath = out_dirpath / "stream"
+    dirpath.mkdir(parents=True, exist_ok=True)
+    (dirpath / "terrain-stream.bin").write_bytes(stream(read_line_lists(DATA_DIRPATH / "terrain-mode2.bin")))
+    return dirpath
+
+
 def frame_aes(out_dirpath: Path = HW_DIRPATH) -> Path:
     """Terrain frames: one recorded orbit (250 frames) streamed from the ARM, drawn by the host
     in MODE 2, double-buffered in shadow RAM.
@@ -62,7 +72,7 @@ def frame_aes(out_dirpath: Path = HW_DIRPATH) -> Path:
     """
     h = hostbuild.build(GAME_DIRPATH / "host" / "hframe.asm", out_dirpath / "host", "hframe.bin")
     a = build([GAME_DIRPATH / "arm" / "frame.s"], out_dirpath / "arm", "frame", 0x8000,
-              include_dirpaths=[DATA_DIRPATH])
+              include_dirpaths=[recorded_stream_dirpath(out_dirpath)])
     return make_adl(out_dirpath / "frame-aes.adl",
                     [boot_file("*RUN HFRAME", "*RUN FRAME"),
                      DiscFile("HFRAME", h.data, h.io_load, h.io_load),
@@ -74,7 +84,7 @@ def orbit_aes(out_dirpath: Path = HW_DIRPATH) -> Path:
     """The terrain orbit of frame_aes, looping for ever: a demo. Stop it with Break."""
     h = hostbuild.build(GAME_DIRPATH / "host" / "hframe.asm", out_dirpath / "host", "hframe.bin")
     a = build([GAME_DIRPATH / "arm" / "frame.s"], out_dirpath / "arm-orbit", "orbit", 0x8000,
-              include_dirpaths=[DATA_DIRPATH], defines={"LOOPS": 0})
+              include_dirpaths=[recorded_stream_dirpath(out_dirpath)], defines={"LOOPS": 0})
     return make_adl(out_dirpath / "orbit-aes.adl",
                     [boot_file("*RUN HFRAME", "*RUN ORBIT"),
                      DiscFile("HFRAME", h.data, h.io_load, h.io_load),

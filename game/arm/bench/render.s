@@ -22,3 +22,7 @@ skyline_entry:
         bl      skyline
 skyline_done:
         mov     r0, r0
+dirty_entry:
+        bl      dirty_runs
+dirty_done:
+        mov     r0, r0

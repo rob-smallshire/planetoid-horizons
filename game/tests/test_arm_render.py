@@ -22,7 +22,7 @@ def rig(tmp_path_factory):
     from phgame.armtime import ArmBench
     from phgame.emu import Machine
     arm = GAME_DIRPATH / "arm"
-    b = build([arm / "bench" / "render.s", arm / "render.s", arm / "qsmul.s", arm / "udiv.s"],
+    b = build([arm / "bench" / "render.s", arm / "render.s", arm / "dirty.s", arm / "qsmul.s", arm / "udiv.s"],
               tmp_path_factory.mktemp("render"), "render", 0x20000)
     g = Geometry.load(GAME_DIRPATH / "data" / "planetoid-1.geometry.json")
     lay = Layout()
@@ -84,3 +84,17 @@ def test_render_frame(rig, k, capsys):
     with capsys.disabled():
         print(f"\nframe {k}: {st.groups} groups, {st.samples} samples, {st.owner_tests} owner tests, "
               f"{st.lines} lines: {t.seconds * 1000:.1f} ms on the ARM")
+
+
+@pytest.mark.parametrize("k", FRAMES)
+def test_dirty_runs(rig, k, capsys):
+    """The ARM's clear for the frame's lines is phgame.dirty's, byte for byte."""
+    from phgame.dirty import cell_runs, frame_cells, runs_bytes
+    bench, b, g, lay, places = rig
+    run_frame(rig, k, "render")
+    out = places["end"]  # scratch past the workspace
+    t = bench.run(b, "dirty_entry", "dirty_done", timeout=60, r0=out, r10=lay.ctx, r11=lay.squares, r13=lay.stack_top)
+    want = runs_bytes(cell_runs(frame_cells(render_frame(g, g.poses[k]))))
+    assert bench.peek(out, len(want)) == want
+    with capsys.disabled():
+        print(f"\nframe {k}: {want[0]} runs, {t.seconds * 1000:.1f} ms on the ARM")

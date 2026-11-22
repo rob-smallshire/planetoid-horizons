@@ -34,7 +34,7 @@ def build_live(out_dirpath: Path, loops: int = 1, name: str = "live") -> ArmBina
                    WORK=LAYOUT.work, WORK_END=(places["end"] + 31) & ~31, NPOSES=len(g.poses), LOOPS=loops,
                    CTX_LINES=CTX["LINES"], CTX_BYTES=CTX_BYTES)
     arm = GAME_DIRPATH / "arm"
-    b = build([arm / "live.s", arm / "render.s", arm / "qsmul.s", arm / "udiv.s"], out_dirpath / name, name,
+    b = build([arm / "live.s", arm / "render.s", arm / "dirty.s", arm / "qsmul.s", arm / "udiv.s"], out_dirpath / name, name,
               LOAD_ADDRESS, include_dirpaths=[data_dirpath], defines=defines)
     assert b.symbols["geom_blob"] == LAYOUT.geom
     assert LOAD_ADDRESS + len(b.data) <= LAYOUT.stack_top - 0x1000, hex(LOAD_ADDRESS + len(b.data))

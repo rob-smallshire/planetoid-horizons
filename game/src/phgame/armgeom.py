@@ -17,7 +17,7 @@ CTX = dict(FRAME=0, EYE=4, BASIS=16, FX=52, FY=56, ZNEAR=60, VERTS=64, FACES=68,
            NEDGES=80, CAM=84, PROJ=88, FRONT=92, SCREEN=96, A=100, B=112, MOVED=124,
            BINS=128, NBINS=132, FLIST=136, ESTAMP=140, BINPTR=144, BINLEFT=148, FEND=152, ELEN=156,
            BFLAGS=160, RFX=164, RFY=168, GLIST=172, GEND=176, PLOFF=180, LINES=184, LPTR=188, EREC=192, ENT=196,
-           ENTLEFT=200, GPTR=204, RUNA=208, MNEG=216, FOWN=224, MSTART=228, OFACE=232, OLO=236, OHI=240, ORDER=244, RBASE=248, RBUF=252,
+           ENTLEFT=200, GPTR=204, RUNA=208, MNEG=216, DMAP=220, FOWN=224, MSTART=228, OFACE=232, OLO=236, OHI=240, ORDER=244, RBASE=248, RBUF=252,
            HORIZON=256, OWNER=896, LIVE=1536, WL=2560, WR=2576, WB=2592)
 CTX_BYTES = 2624  # the skyline's two columns of 160 words, a group's live edges (4 words, 64 at most), the side planes
 BIN_WORDS = 16  # cx cy cz rl_near rl_side rl_topbottom faces nfaces axis(3) spread least<<14 - - -
@@ -59,7 +59,8 @@ class Layout:
         order = glist + 4 * len(group_ids(g))  # the end, then the frame's groups in order (kept)
         raises = order + 4 + 4 * len(group_ids(g))  # pass 1's raises for pass 2, per group
         lines = raises + 8 * MAX_RAISES  # the line count, then x0 y0 x1 y1 bytes per line
-        end = lines + 4 + 4 * MAX_LINES
+        dmap = lines + 4 + 4 * MAX_LINES  # the dirty cells' byte map (arm/dirty.s): 32 rows of 80
+        end = dmap + 32 * 80
         verts = self.geom
         faces = verts + 12 * nv
         edges = faces + 4 * FACE_WORDS * nf
@@ -75,7 +76,7 @@ class Layout:
         assert all(a[1] <= b[0] for a, b in zip(regions, regions[1:])), regions
         assert self.stack_top <= self.ctx
         return dict(cam=cam, proj=proj, front=front, estamp=estamp, flist=flist, screen=screen,
-                    planes=planes, glist=glist, order=order, raises=raises, lines=lines, end=end,
+                    planes=planes, glist=glist, order=order, raises=raises, lines=lines, dmap=dmap, end=end,
                     verts=verts, faces=faces, edges=edges, bins=bins, lists=lists, groups=groups, geom_end=geom_end)
 
 
@@ -214,6 +215,7 @@ def context(g: Geometry, pose: dict, frame: int, places: dict[str, int]) -> byte
     put("GLIST", places["glist"])
     put("ORDER", places["order"])
     put("RBASE", places["raises"])
+    put("DMAP", places["dmap"])
     put("PLOFF", places["planes"] - places["faces"])
     put("LINES", places["lines"])
     return words(c)

@@ -1,6 +1,7 @@
 @ ARM side of the frame experiment: stream a recorded orbit of terrain line
-@ lists (phgeom line-lists: per frame, a count then x0 y0 x1 y1 per line)
-@ to the host through R1, raw, LOOPS times; then &FF to stop, and Exit.
+@ lists to the host through R1, raw, LOOPS times; then &FF to stop, and Exit.
+@ The stream (phgame.dirty.stream): per frame a count, x0 y0 x1 y1 per line,
+@ then the clear: R, and R runs of 3 bytes (none if R = 255).
 @ LOOPS comes from the build (--defsym); 0 loops for ever (stop with Break).
 
         .equ    TUBE, 0x1000000
@@ -33,11 +34,23 @@ frame:
         bl      put
         add     r5, r5, r5              @ 4 bytes a line
         adds    r5, r5, r5
-        beq     frame_done
+        beq     clears
 2:      ldrb    r0, [r4], #1
         bl      put
         subs    r5, r5, #1
         bne     2b
+clears:
+        ldrb    r5, [r4], #1            @ the runs to clear
+        mov     r0, r5
+        bl      put
+        cmp     r5, #255
+        beq     frame_done
+        adds    r5, r5, r5, lsl #1      @ 3 bytes a run
+        beq     frame_done
+3:      ldrb    r0, [r4], #1
+        bl      put
+        subs    r5, r5, #1
+        bne     3b
 frame_done:
         cmp     r4, r9
         blo     frame
@@ -63,6 +76,6 @@ vdu_setup_end:
 lines_end_addr:
         .word   lines_end
 lines:
-        .incbin "terrain-mode2.bin"
+        .incbin "terrain-stream.bin"
 lines_end:
         .align  2
