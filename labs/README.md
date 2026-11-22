@@ -80,3 +80,46 @@ open http://localhost:8000/viewer/
   Any `.brep.json` can also be dropped onto the page.
 
 The trackball camera has no privileged "up", in keeping with the brief.
+
+## Gameplay prototype (`labs/prototype`)
+
+A browser prototype for evaluating the mechanics. It draws a MODE 2
+framebuffer (160×256, 8 colours) at 25 fps, using what the BBC and ARM pair
+would draw:
+
+* terrain by back-face culling plus the agreed floating horizon with owner
+  check;
+* pre-rendered sprites with five rotations, size steps and whole-sprite
+  occlusion through the exact terrain index;
+* the oblique stereographic scanner and the altimeter.
+
+```sh
+cd labs/geometry && uv run phgeom proto-data ../out/planetoid-1.brep.json   # writes ../out/proto/planetoid.json
+cd .. && python3 -m http.server 8000                                         # then open http://localhost:8000/prototype/
+```
+
+Keys:
+
+* <kbd>Z</kbd>/<kbd>X</kbd> bank left and right, <kbd>K</kbd>/<kbd>M</kbd>
+  climb and descend (altitude holds without input), <kbd>Space</kbd> thrust
+  (speed decays to a hover).
+* <kbd>;</kbd> laser: straight, range-limited, stopped by terrain.
+* <kbd>L</kbd> bomb: ballistic under central gravity, lofted, so it can
+  reach motherships above the 1.45R ceiling. Motherships take three hits.
+* <kbd>A</kbd> terrain-following assist, which only ever adds climb.
+* <kbd>P</kbd> pause, <kbd>Enter</kbd> restart.
+
+Rules (Defender's loop):
+
+* Raiders descend from motherships, grab humans and climb. A human carried
+  above 1.55R is lost, and its raider turns hunter.
+* Shoot a carrier and its human falls. Catch it (250), then fly low to set
+  it down (500). It dies if it falls too fast.
+* Terrain or a raider costs a life. Raider 150, mothership 1000.
+
+Testing hooks:
+
+* `?steps=N` simulates N ticks synchronously and reports the state.
+* `?demo` synthesises input.
+* `?selftest` prints the terrain radius at 500 fixed directions; the JS
+  matches Python to 4×10⁻¹⁶.

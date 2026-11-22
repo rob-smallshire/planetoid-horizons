@@ -11,6 +11,7 @@
     phgeom hlr OUT.brep.json [--video DIR]   score selection-only hidden-line algorithms against exact
     phgeom game-budget OUT.brep.json [--video DIR]   whole-scene budget: terrain, ship, raiders, motherships, humans
     phgeom sim OUT.brep.json [--modes mode2,mode1-rgbk,mode1-cmyk]   game-screen videos with sprites and scanner
+    phgeom proto-data OUT.brep.json          data for the browser prototype (labs/prototype)
 
 The exact tool is found at labs/geometry/cgal/build/phbrep, or $PHBREP.
 """
@@ -196,6 +197,10 @@ def main(argv: list[str] | None = None) -> int:
     si.add_argument("--flight", help="fly a scripted route instead of one great circle (e.g. figure8)")
     si.add_argument("-o", "--output", type=Path, default=OUT_DIRPATH)
 
+    pd = sub.add_parser("proto-data", help="export data for the browser gameplay prototype (labs/prototype)")
+    pd.add_argument("brep", type=Path)
+    pd.add_argument("-o", "--output", type=Path, default=OUT_DIRPATH / "proto" / "planetoid.json")
+
     a = ap.parse_args(argv)
     if a.cmd == "scene":
         scene = make_scene(a.name, a.seed, a.primaries, a.secondaries, a.params)
@@ -316,6 +321,12 @@ def main(argv: list[str] | None = None) -> int:
                                 "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "12", str(out)], check=True)
                 print(out)
         print(stats)
+        return 0
+    if a.cmd == "proto-data":
+        from .proto import export
+
+        info = export(Brep.load(a.brep), a.output)
+        print(f"{a.output}: {info}")
         return 0
     if a.cmd == "budget":
         from .budget import CAMERAS, frame_svg, measure, report

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Planetoid Horizons Prototype</title>
+<style>
+  :root { color-scheme: dark; }
+  html, body { margin: 0; height: 100%; background: #000; color: #9aa3b5;
+    font: 13px/1.5 ui-monospace, Menlo, Consolas, monospace; }
+  body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 12px; box-sizing: border-box; }
+  canvas { image-rendering: pixelated; width: min(960px, 100vw - 24px); aspect-ratio: 4 / 3; background: #000; }
+  .keys { max-width: 960px; text-align: center; }
+  kbd { color: #ffd400; border: 1px solid #333; padding: 0 4px; border-radius: 2px; }
+  #status { color: #ff5d5d; }
+</style>
+</head>
+<body>
+<canvas id="screen" width="960" height="768"></canvas>
+<div class="keys">
+  <kbd>Z</kbd>/<kbd>X</kbd> bank left/right &nbsp; <kbd>K</kbd>/<kbd>M</kbd> climb/descend &nbsp;
+  <kbd>Space</kbd> thrust &nbsp; <kbd>;</kbd> fire &nbsp; <kbd>L</kbd> bomb &nbsp;
+  <kbd>A</kbd> terrain assist &nbsp; <kbd>P</kbd> pause &nbsp; <kbd>Enter</kbd> restart
+</div>
+<div id="status"></div>
+<script type="module" src="game.js"></script>
+</body>
+</html>

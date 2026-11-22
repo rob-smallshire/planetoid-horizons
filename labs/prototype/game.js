@@ -1,0 +1,676 @@
+// Planetoid Horizons: browser gameplay prototype.
+//
+// A MODE 2 (160x256, 8 colours) framebuffer at 25 fps, drawing what the
+// BBC/ARM pair would draw: terrain by back-face culling plus the agreed
+// floating-horizon-with-owner-check hidden-line method; pre-rendered
+// sprites (5 rotations, size steps) with whole-sprite occlusion through the
+// exact radial terrain index; the oblique stereographic scanner; the
+// altimeter. Data comes from `phgeom proto-data` (labs/out/proto/planetoid.json).
+
+const W = 160, H = 256, SCANNER_ROWS = 64;
+const SCALE_X = 6, SCALE_Y = 3;
+const FPS = 25, DT = 1 / FPS;
+const PIXEL_ASPECT = (4 / 3) * (H / W); // MODE 2 pixel width in row heights (~2.13)
+const NDC_ASPECT = 320 / 256;
+// palette indices: 0 transparent/black, 1 red, 2 green, 3 yellow, 4 blue, 5 magenta, 6 cyan, 7 white, 8 opaque black
+const RGB = [[0, 0, 0], [255, 0, 0], [0, 255, 0], [255, 255, 0], [0, 0, 255], [255, 0, 255], [0, 255, 255], [255, 255, 255], [0, 0, 0]];
+const RED = 1, GREEN = 2, YELLOW = 3, BLUE = 4, MAGENTA = 5, CYAN = 6, WHITE = 7;
+
+const CAM = { back: 0.35, up: 0.20, ahead: 0.30, drop: 0.12, hfov: 60, near: 0.01 };
+const TAN_H = Math.tan((CAM.hfov * Math.PI / 180) / 2);
+
+const FLIGHT = {
+  maxSpeed: 0.35, accel: 0.5, drag: 1.2,           // rad/s, rad/s^2, 1/s (decay to hover)
+  maxTurn: 40 * Math.PI / 180, bankLag: 0.4,      // rad/s at full bank
+  maxClimb: 0.25, maxDescent: 0.18, climbLag: 0.25, // R/s
+  ceiling: 1.45, cameraLag: 0.6, cameraAltLag: 0.5,
+  assistLook: 1.5, assistClear: 0.04, assistGain: 3.0,
+};
+const SIZES = { raider: 0.012, mothership: 0.07 * 1.6, human: 0.010 };
+const GRAVITY = 0.45;          // R/s^2, towards the centre
+const LASER_RANGE = 0.8, LASER_HIT = 0.03;
+const BOMB_LOFT = 0.6;         // R/s, upward at release
+const MOTHERSHIP_ALT = 1.65, ABDUCT_ALT = 1.55;
+
+// ---------------------------------------------------------------------------
+// vectors
+const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const mul = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const len = (a) => Math.hypot(a[0], a[1], a[2]);
+const unit = (a) => mul(a, 1 / len(a));
+const tangent = (v, u) => unit(sub(v, mul(u, dot(v, u))));
+const rotateAbout = (v, axis, ang) => add(mul(v, Math.cos(ang)), mul(cross(axis, v), Math.sin(ang)));
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const ease = (lag) => 1 - Math.exp(-DT / lag);
+
+// ---------------------------------------------------------------------------
+// data
+let D;            // the exported data
+let terrain;      // derived terrain structures
+
+function prepare(data) {
+  D = data;
+  const faces = D.faces.map((f, i) => ({ ...f, group: f.core ? -1 - i : f.pyr }));
+  const groups = new Map();
+  faces.forEach((f, i) => { if (!groups.has(f.group)) groups.set(f.group, []); groups.get(f.group).push(i); });
+  terrain = { faces, groups: [...groups.entries()], V: D.vertices, E: D.edges };
+}
+
+// exact terrain radius in direction d (unit): cube-map index of convex solids
+function terrainR(d) {
+  const ix = D.index, N = ix.N;
+  const ad = [Math.abs(d[0]), Math.abs(d[1]), Math.abs(d[2])];
+  const a = ad[0] >= ad[1] ? (ad[0] >= ad[2] ? 0 : 2) : (ad[1] >= ad[2] ? 1 : 2);
+  const f = 2 * a + (d[a] > 0 ? 0 : 1);
+  const o = [0, 1, 2].filter((k) => k !== a);
+  const u = d[o[0]] / ad[a], v = d[o[1]] / ad[a];
+  const i = Math.min(N - 1, Math.floor((u + 1) / 2 * N)), j = Math.min(N - 1, Math.floor((v + 1) / 2 * N));
+  const cell = (f * N + i) * N + j;
+  let g = -Infinity;
+  for (const k of ix.cells_core[cell]) g = Math.max(g, dot(ix.core_m[k], d));
+  for (const p of ix.cells_pyr[cell]) {
+    const walls = ix.pyr_walls[p];
+    let inside = true;
+    for (const w of walls) if (dot(w, d) <= 0) { inside = false; break; }
+    if (!inside) continue;
+    const m = ix.pyr_m[p];
+    g = Math.min(g, Math.max(dot(m[0], d), dot(m[1], d), dot(m[2], d), dot(m[3], d)));
+  }
+  return 1 / g;
+}
+const insideTerrain = (p) => { const r = len(p); return r < terrainR(mul(p, 1 / r)); };
+
+// is the straight segment a->b blocked by terrain? (marching, as the ARM would)
+function blocked(a, b, step = 0.012) {
+  const d = sub(b, a), L = len(d), n = Math.max(2, Math.ceil(L / step));
+  for (let i = 1; i < n; i++) if (insideTerrain(add(a, mul(d, i / n)))) return true;
+  return false;
+}
+
+// ---------------------------------------------------------------------------
+// framebuffer and drawing
+const canvas = document.getElementById('screen');
+const ctx = canvas.getContext('2d');
+const small = document.createElement('canvas'); small.width = W; small.height = H;
+const sctx = small.getContext('2d');
+const img = sctx.createImageData(W, H);
+const fb = new Uint8Array(W * H);
+
+function present() {
+  for (let i = 0; i < W * H; i++) {
+    const c = RGB[fb[i]];
+    img.data[4 * i] = c[0]; img.data[4 * i + 1] = c[1]; img.data[4 * i + 2] = c[2]; img.data[4 * i + 3] = 255;
+  }
+  sctx.putImageData(img, 0, 0);
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(small, 0, 0, W * SCALE_X, H * SCALE_Y);
+}
+const plot = (x, y, c, top = SCANNER_ROWS) => {
+  x = Math.round(x); y = Math.round(y);
+  if (x >= 0 && x < W && y >= top && y < H) fb[y * W + x] = c;
+};
+function line(x0, y0, x1, y1, c, top = SCANNER_ROWS) {
+  const n = Math.ceil(Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0))) + 1;
+  for (let i = 0; i <= n; i++) plot(x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n, c, top);
+}
+
+// camera
+let cam; // {eye, r, u, f}
+function setCamera(eye, target, up) {
+  const f = unit(sub(target, eye)), r = unit(cross(f, up)), u = cross(r, f);
+  cam = { eye, r, u, f };
+}
+function project(p) {
+  const q = sub(p, cam.eye), z = dot(q, cam.f);
+  if (z <= CAM.near) return null;
+  const nx = dot(q, cam.r) / (z * TAN_H), ny = dot(q, cam.u) / (z * TAN_H / NDC_ASPECT);
+  return { x: (nx + 1) * W / 2, y: (1 - ny) * H / 2, z };
+}
+const toCam = (p) => { const q = sub(p, cam.eye); return [dot(q, cam.r), dot(q, cam.u), dot(q, cam.f)]; };
+
+// walk the visible screen samples of a 3D segment: cb(x, y, worldPoint)
+function walkEdge(p0, p1, cb) {
+  let a = toCam(p0), b = toCam(p1);
+  const near = CAM.near;
+  if (a[2] < near && b[2] < near) return;
+  if (a[2] < near) a = add(a, mul(sub(b, a), (near - a[2]) / (b[2] - a[2])));
+  else if (b[2] < near) b = add(b, mul(sub(a, b), (near - b[2]) / (a[2] - b[2])));
+  const na = [a[0] / (a[2] * TAN_H), a[1] / (a[2] * TAN_H / NDC_ASPECT)];
+  const nb = [b[0] / (b[2] * TAN_H), b[1] / (b[2] * TAN_H / NDC_ASPECT)];
+  let t0 = 0, t1 = 1;
+  const dn = [nb[0] - na[0], nb[1] - na[1]];
+  for (let k = 0; k < 2; k++) for (const s of [-1, 1]) {
+    const pd = s * dn[k], q = 1 - s * na[k];
+    if (pd === 0) { if (q < 0) return; continue; }
+    const r = q / pd;
+    if (pd < 0) t0 = Math.max(t0, r); else t1 = Math.min(t1, r);
+    if (t0 > t1) return;
+  }
+  const span = Math.max(Math.abs(dn[0]) * W / 2, Math.abs(dn[1]) * H / 2) * (t1 - t0);
+  const n = Math.max(2, Math.ceil(2 * span) + 1);
+  for (let i = 0; i < n; i++) {
+    const ts = t0 + (t1 - t0) * i / (n - 1);
+    const iz = (1 - ts) / a[2] + ts / b[2], w = (ts / b[2]) / iz;
+    const c = add(mul(a, 1 - w), mul(b, w));
+    const world = add(cam.eye, add(mul(cam.r, c[0]), add(mul(cam.u, c[1]), mul(cam.f, c[2]))));
+    const nx = na[0] * (1 - ts) + nb[0] * ts, ny = na[1] * (1 - ts) + nb[1] * ts;
+    cb((nx + 1) * W / 2, (1 - ny) * H / 2, world);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// terrain: back-face culling + floating horizon with owner check
+const horizon = new Float32Array(W), owner = new Int32Array(W);
+function drawTerrain() {
+  const { faces, groups, V, E } = terrain;
+  const eye = cam.eye;
+  const front = faces.map((f) => dot(f.n, eye) - f.h > 0);
+  const order = [];
+  for (const [g, fs] of groups) {
+    const ff = fs.filter((i) => front[i]);
+    if (!ff.length) continue;
+    let key;
+    if (g >= 0) key = len(sub(D.pyramid_apex[g], eye));
+    else { key = 0; for (const v of faces[ff[0]].verts) key = Math.max(key, len(sub(V[v], eye))); }
+    order.push([key, ff]);
+  }
+  order.sort((p, q) => p[0] - q[0]);
+  horizon.fill(H); owner.fill(-1);
+  const done = new Uint8Array(E.length);
+  for (const [, ff] of order) {
+    const edgeFace = new Map();
+    for (const fi of ff) for (const e of faces[fi].edges) if (!edgeFace.has(e)) edgeFace.set(e, fi);
+    // test this convex solid's drawable edges against the skyline
+    for (const [e] of edgeFace) {
+      if (done[e]) continue;
+      done[e] = 1;
+      const [v0, v1, , , drawable] = E[e];
+      if (!drawable) continue;
+      walkEdge(V[v0], V[v1], (x, y, w) => {
+        const xi = clamp(Math.floor(x), 0, W - 1);
+        let vis = y < horizon[xi] + 0.5;
+        if (!vis && owner[xi] >= 0) { const o = faces[owner[xi]]; vis = dot(o.n, w) - o.h > -1e-9; }
+        if (vis) plot(x, y, RED);
+      });
+    }
+    // raise the skyline with its outline, recording the owner face
+    for (const [e, fi] of edgeFace) {
+      const [v0, v1] = E[e];
+      walkEdge(V[v0], V[v1], (x, y) => {
+        const xi = clamp(Math.floor(x), 0, W - 1);
+        if (y < horizon[xi]) { horizon[xi] = y; owner[xi] = fi; }
+      });
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// sprites
+const ROT = [-30, -15, 0, 15, 30];
+function blit(s, x, y) {
+  const x0 = Math.round(x) - s.ax, y0 = Math.round(y) - s.ay;
+  for (let j = 0; j < s.h; j++) {
+    const yy = y0 + j;
+    if (yy < SCANNER_ROWS || yy >= H) continue;
+    const row = s.px[j];
+    for (let i = 0; i < s.w; i++) {
+      const c = row.charCodeAt(i) - 48;
+      const xx = x0 + i;
+      if (c && xx >= 0 && xx < W) fb[yy * W + xx] = c;
+    }
+  }
+}
+function uprightAngle(p, radial, px) {
+  const tip = project(add(p, mul(radial, 0.01)));
+  if (!tip) return 0;
+  return Math.atan2((tip.x - px.x) * PIXEL_ASPECT, -(tip.y - px.y)) * 180 / Math.PI;
+}
+const nearestRot = (ang) => ROT.reduce((best, r, i) => (Math.abs(r - ang) < Math.abs(ROT[best] - ang) ? i : best), 0);
+function drawObjectSprite(kind, p, sizeR, extraLean = 0) {
+  const pr = project(p);
+  if (!pr || pr.x < -20 || pr.x > W + 20 || pr.y < SCANNER_ROWS - 20 || pr.y > H + 20) return false;
+  const steps = D.sprite_steps[kind.replace('-off', '')];
+  const hpx = 2 * sizeR / pr.z * (H / 2) / (TAN_H / NDC_ASPECT);
+  if (hpx < steps[0] * 0.5) return false;
+  let si = 0;
+  steps.forEach((s, i) => { if (Math.abs(s - hpx) < Math.abs(steps[si] - hpx)) si = i; });
+  if (blocked(cam.eye, p)) return false;
+  const ri = nearestRot(uprightAngle(p, unit(p), pr) + extraLean);
+  blit(D.sprites[kind][si][ri], pr.x, pr.y);
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// tiny 3x5 font
+const FONT = {
+  '0': '111101101101111', '1': '010110010010111', '2': '111001111100111', '3': '111001111001111',
+  '4': '101101111001001', '5': '111100111001111', '6': '111100111101111', '7': '111001010010010',
+  '8': '111101111101111', '9': '111101111001111', 'A': '010101111101101', 'B': '110101110101110',
+  'C': '111100100100111', 'D': '110101101101110', 'E': '111100110100111', 'G': '111100101101111',
+  'H': '101101111101101', 'I': '111010010010111', 'L': '100100100100111', 'M': '101111111101101',
+  'N': '110101101101101', 'O': '111101101101111', 'P': '111101111100100', 'R': '110101110101101',
+  'S': '111100111001111', 'T': '111010010010010', 'U': '101101101101111', 'V': '101101101101010',
+  'W': '101101111111101', 'X': '101101010101101', 'Y': '101101010010010', ' ': '000000000000000',
+  'F': '111100110100100', 'K': '101101110101101',
+};
+function text(s, x, y, c) {
+  for (const ch of s) {
+    const g = FONT[ch] || FONT[' '];
+    for (let j = 0; j < 5; j++) for (let i = 0; i < 3; i++) if (g[j * 3 + i] === '1') plot(x + i, y + j, c, 0);
+    x += 4;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// game state
+const keys = new Set();
+let G;
+
+function newGame() {
+  const u0 = unit([0.3, 0.8, 0.5]);
+  const humans = D.humans.map((d) => ({ d, state: 'ground', r: terrainR(d), carrier: null, v: 0 }));
+  G = {
+    t: 0, score: 0, lives: 3, paused: false, assist: false, over: false,
+    ship: { u: u0, h: tangent([1, 0, 0], u0), hc: tangent([1, 0, 0], u0), alt: 1.2, camAlt: 1.2, speed: 0, bank: 0,
+      climb: 0, dead: 0, invuln: 2, cargo: null },
+    humans,
+    motherships: D.motherships.map((d) => ({ d: unit(d), hp: 3, spawn: 3 + Math.random() * 4, axis: unit(cross(d, [0, 0, 1])) })),
+    raiders: [], bombs: [], lasers: [], particles: [], lost: 0, saved: 0, fireCool: 0, bombCool: 0,
+  };
+  for (const m of G.motherships) for (let k = 0; k < 2; k++) spawnRaider(m);
+}
+
+function spawnRaider(m) {
+  const jitter = unit(add(m.d, [Math.random() * 0.2 - 0.1, Math.random() * 0.2 - 0.1, Math.random() * 0.2 - 0.1]));
+  G.raiders.push({ d: jitter, alt: MOTHERSHIP_ALT - 0.05, state: 'seek', target: null, carrying: null, phase: Math.random() * 6 });
+}
+
+function explode(p, colours, n = 14, speed = 0.12) {
+  for (let i = 0; i < n; i++) {
+    const v = mul(unit([Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5]), speed * (0.4 + Math.random()));
+    G.particles.push({ p, v, t: 0.6 + Math.random() * 0.5, c: colours[i % colours.length] });
+  }
+}
+
+// move direction d towards t by at most ang radians along the great circle
+function towards(d, t, ang) {
+  const c = clamp(dot(d, t), -1, 1), a = Math.acos(c);
+  if (a < 1e-9) return d;
+  const axis = unit(cross(d, t));
+  return unit(rotateAbout(d, axis, Math.min(a, ang)));
+}
+
+function killShip() {
+  const s = G.ship;
+  explode(mul(s.u, s.alt), [WHITE, YELLOW, MAGENTA, RED], 30, 0.2);
+  s.dead = 2.0; G.lives -= 1;
+  if (s.cargo) { s.cargo.state = 'falling'; s.cargo.v = 0; s.cargo.r = s.alt; s.cargo = null; }
+  if (G.lives <= 0) G.over = true;
+}
+
+// ---------------------------------------------------------------------------
+// update (one 1/25 s tick)
+function update() {
+  if (G.paused || G.over) return;
+  G.t += DT;
+  const s = G.ship;
+  G.fireCool -= DT; G.bombCool -= DT;
+
+  if (s.dead > 0) {
+    s.dead -= DT;
+    if (s.dead <= 0) { s.alt = Math.max(1.25, terrainR(s.u) + 0.1); s.camAlt = s.alt; s.invuln = 2; s.speed = 0; s.climb = 0; }
+  } else {
+    s.invuln = Math.max(0, s.invuln - DT);
+    // controls
+    const bankCmd = (keys.has('KeyZ') ? 1 : 0) - (keys.has('KeyX') ? 1 : 0);
+    s.bank += ease(FLIGHT.bankLag) * (bankCmd - s.bank);
+    if (keys.has('Space')) s.speed = Math.min(FLIGHT.maxSpeed, s.speed + FLIGHT.accel * DT);
+    else s.speed *= Math.exp(-FLIGHT.drag * DT);
+    let climbCmd = (keys.has('KeyK') ? FLIGHT.maxClimb : 0) - (keys.has('KeyM') ? FLIGHT.maxDescent : 0);
+    if (G.assist) {
+      // terrain-following assist: climb to clear the predicted path
+      const reach = Math.max(0.05, s.speed * FLIGHT.assistLook), n = 10;
+      let pu = s.u, ph = s.h, ahead = terrainR(s.u);
+      for (let i = 0; i < n; i++) {
+        ph = rotateAbout(ph, pu, s.bank * FLIGHT.maxTurn * FLIGHT.assistLook / n);
+        const dd = reach / n;
+        [pu, ph] = [add(mul(pu, Math.cos(dd)), mul(ph, Math.sin(dd))), add(mul(pu, -Math.sin(dd)), mul(ph, Math.cos(dd)))];
+        ahead = Math.max(ahead, terrainR(unit(pu)));
+      }
+      const need = FLIGHT.assistGain * (ahead + FLIGHT.assistClear - s.alt);
+      climbCmd = Math.max(climbCmd, clamp(need, -FLIGHT.maxDescent, FLIGHT.maxClimb));
+    }
+    s.climb += ease(FLIGHT.climbLag) * (climbCmd - s.climb);
+    s.alt = clamp(s.alt + s.climb * DT, 1.0, FLIGHT.ceiling);
+    // turn and advance along the great circle
+    s.h = rotateAbout(s.h, s.u, s.bank * FLIGHT.maxTurn * DT);
+    const d = s.speed * DT;
+    const un = add(mul(s.u, Math.cos(d)), mul(s.h, Math.sin(d)));
+    s.h = add(mul(s.u, -Math.sin(d)), mul(s.h, Math.cos(d)));
+    s.hc = tangent(s.hc, un);
+    s.u = unit(un); s.h = tangent(s.h, s.u);
+    const ang = Math.atan2(dot(cross(s.hc, s.h), s.u), dot(s.hc, s.h));
+    s.hc = tangent(rotateAbout(s.hc, s.u, ease(FLIGHT.cameraLag) * ang), s.u);
+    // weapons
+    if (keys.has('Semicolon') && G.fireCool <= 0) { fireLaser(); G.fireCool = 0.2; }
+    if (keys.has('KeyL') && G.bombCool <= 0) { dropBomb(); G.bombCool = 0.6; }
+    // terrain collision
+    if (s.alt < terrainR(s.u) && s.invuln <= 0) killShip();
+    // deliver a rescued human by flying low
+    if (s.cargo && s.alt - terrainR(s.u) < 0.06) {
+      const h = s.cargo; h.d = s.u; h.r = terrainR(s.u); h.state = 'ground'; s.cargo = null;
+      G.score += 500; G.saved += 1; explode(mul(h.d, h.r), [YELLOW, GREEN], 8, 0.05);
+    }
+  }
+  s.camAlt += ease(FLIGHT.cameraAltLag) * (s.alt - s.camAlt);
+
+  updateRaiders();
+  updateMotherships();
+  updateHumans();
+  updateBombs();
+  for (const l of G.lasers) l.t -= DT;
+  G.lasers = G.lasers.filter((l) => l.t > 0);
+  for (const p of G.particles) { p.p = add(p.p, mul(p.v, DT)); p.t -= DT; }
+  G.particles = G.particles.filter((p) => p.t > 0);
+}
+
+function fireLaser() {
+  const s = G.ship;
+  const start = mul(s.u, s.alt), dir = s.h; // straight, ignoring curvature
+  let end = add(start, mul(dir, LASER_RANGE));
+  const n = Math.ceil(LASER_RANGE / 0.008);
+  for (let i = 1; i <= n; i++) {
+    const p = add(start, mul(dir, LASER_RANGE * i / n));
+    if (insideTerrain(p)) { end = p; break; }
+  }
+  // the first raider within reach of the beam
+  let best = null, bestT = Infinity;
+  const L = len(sub(end, start));
+  for (const r of G.raiders) {
+    const p = mul(r.d, r.alt), t = dot(sub(p, start), dir);
+    if (t < 0 || t > L) continue;
+    const miss = len(sub(p, add(start, mul(dir, t))));
+    if (miss < LASER_HIT && t < bestT) { best = r; bestT = t; }
+  }
+  if (best) { end = add(start, mul(dir, bestT)); killRaider(best); }
+  G.lasers.push({ a: start, b: end, t: 0.12 });
+}
+
+function killRaider(r) {
+  explode(mul(r.d, r.alt), [GREEN, YELLOW, WHITE], 16);
+  G.score += 150;
+  if (r.carrying) { const h = r.carrying; h.state = 'falling'; h.r = r.alt - 0.02; h.v = 0; h.carrier = null; }
+  G.raiders = G.raiders.filter((x) => x !== r);
+}
+
+function dropBomb() {
+  const s = G.ship;
+  const p = mul(s.u, s.alt);
+  const v = add(mul(s.h, s.speed * s.alt), mul(s.u, s.climb + BOMB_LOFT));
+  G.bombs.push({ p, v, t: 0 });
+}
+
+function updateBombs() {
+  for (const b of G.bombs) {
+    b.v = add(b.v, mul(unit(b.p), -GRAVITY * DT));
+    b.p = add(b.p, mul(b.v, DT));
+    b.t += DT;
+    let hit = false;
+    for (const m of G.motherships) {
+      if (m.hp > 0 && len(sub(b.p, mul(m.d, MOTHERSHIP_ALT))) < 0.09) {
+        m.hp -= 1; hit = true;
+        explode(b.p, [MAGENTA, CYAN, WHITE], 12);
+        if (m.hp <= 0) { explode(mul(m.d, MOTHERSHIP_ALT), [MAGENTA, BLUE, CYAN, RED, WHITE], 60, 0.25); G.score += 1000; }
+      }
+    }
+    for (const r of G.raiders) if (len(sub(b.p, mul(r.d, r.alt))) < 0.035) { killRaider(r); hit = true; break; }
+    if (!hit && insideTerrain(b.p)) {
+      hit = true;
+      explode(b.p, [YELLOW, RED, WHITE], 18, 0.1);
+      for (const r of [...G.raiders]) if (len(sub(b.p, mul(r.d, r.alt))) < 0.07) killRaider(r);
+    }
+    if (hit || b.t > 8) b.dead = true;
+  }
+  G.bombs = G.bombs.filter((b) => !b.dead);
+}
+
+function updateMotherships() {
+  for (const m of G.motherships) {
+    if (m.hp <= 0) continue;
+    m.d = unit(rotateAbout(m.d, m.axis, 0.015 * DT)); // a slow, menacing drift
+    m.spawn -= DT;
+    if (m.spawn <= 0 && G.raiders.length < 12) { spawnRaider(m); m.spawn = 8 + Math.random() * 6; }
+  }
+}
+
+function updateRaiders() {
+  const s = G.ship, shipP = mul(s.u, s.alt);
+  for (const r of G.raiders) {
+    r.phase += DT;
+    const ground = terrainR(r.d);
+    if (r.state === 'seek') {
+      if (!r.target || r.target.state !== 'ground') {
+        const free = G.humans.filter((h) => h.state === 'ground' && !G.raiders.some((o) => o !== r && o.target === h));
+        r.target = free.length ? free.reduce((a, b) => (dot(a.d, r.d) > dot(b.d, r.d) ? a : b)) : null;
+        if (!r.target) r.state = 'hunt';
+      }
+      if (r.target) {
+        const h = r.target;
+        r.d = towards(r.d, h.d, 0.12 * DT);
+        const ang = Math.acos(clamp(dot(r.d, h.d), -1, 1));
+        const want = ang < 0.08 ? h.r + 0.02 : Math.max(ground + 0.08, 1.15);
+        r.alt += clamp(want - r.alt, -0.08 * DT, 0.08 * DT);
+        if (ang < 0.012 && Math.abs(r.alt - (h.r + 0.02)) < 0.02) {
+          r.state = 'abduct'; r.carrying = h; h.state = 'carried'; h.carrier = r;
+        }
+      }
+    } else if (r.state === 'abduct') {
+      r.alt += 0.05 * DT;
+      if (r.alt >= ABDUCT_ALT) {
+        const h = r.carrying; h.state = 'lost'; G.lost += 1; r.carrying = null; r.state = 'hunt';
+      }
+    } else { // hunt: chase the player low over the terrain
+      r.d = towards(r.d, s.u, 0.10 * DT);
+      r.alt += clamp(Math.max(s.alt, ground + 0.05) - r.alt, -0.08 * DT, 0.08 * DT);
+    }
+    r.alt = Math.max(r.alt, ground + 0.02);
+    if (s.dead <= 0 && s.invuln <= 0 && len(sub(mul(r.d, r.alt), shipP)) < 0.035) { killRaider(r); killShip(); }
+  }
+}
+
+function updateHumans() {
+  const s = G.ship;
+  for (const h of G.humans) {
+    if (h.state === 'carried' && h.carrier) { h.d = h.carrier.d; h.r = h.carrier.alt - 0.02; }
+    else if (h.state === 'falling') {
+      h.v += GRAVITY * DT; h.r -= h.v * DT;
+      const ground = terrainR(h.d);
+      if (s.dead <= 0 && !s.cargo && len(sub(mul(h.d, h.r), mul(s.u, s.alt))) < 0.04) {
+        h.state = 'cargo'; s.cargo = h; G.score += 250;
+      } else if (h.r <= ground) {
+        if (h.v > 0.25) { h.state = 'lost'; G.lost += 1; explode(mul(h.d, ground), [YELLOW, MAGENTA], 6, 0.04); }
+        else { h.state = 'ground'; h.r = ground; }
+      }
+    } else if (h.state === 'cargo') { h.d = s.u; h.r = s.alt - 0.025; }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// render
+function render() {
+  fb.fill(0);
+  const s = G.ship;
+  const ref = mul(s.u, s.camAlt);
+  setCamera(add(sub(ref, mul(s.hc, CAM.back)), mul(s.u, CAM.up)),
+    sub(add(ref, mul(s.hc, CAM.ahead)), mul(s.u, CAM.drop)), s.u);
+
+  drawTerrain();
+
+  // sprites, far to near
+  const items = [];
+  for (const m of G.motherships) if (m.hp > 0) items.push({ kind: Math.floor(G.t * 2.5) % 3 === 2 ? 'mothership-off' : 'mothership', p: mul(m.d, MOTHERSHIP_ALT), size: SIZES.mothership });
+  for (const r of G.raiders) items.push({ kind: 'raider', p: mul(r.d, r.alt + 0.006 * Math.sin(r.phase * 3)), size: SIZES.raider });
+  for (const h of G.humans) if (h.state !== 'lost') items.push({ kind: 'human', p: mul(h.d, h.r), size: SIZES.human, human: true });
+  for (const it of items) it.z = dot(sub(it.p, cam.eye), cam.f);
+  items.sort((a, b) => b.z - a.z);
+  for (const it of items) {
+    // humans are anchored at their feet; test visibility a little above them
+    if (it.human) {
+      const pr = project(it.p);
+      if (!pr) continue;
+      const steps = D.sprite_steps.human, hpx = 2 * it.size / pr.z * (H / 2) / (TAN_H / NDC_ASPECT);
+      if (hpx < steps[0] * 0.5) continue;
+      if (blocked(cam.eye, mul(unit(it.p), len(it.p) + 0.006))) continue;
+      let si = 0; steps.forEach((st, i) => { if (Math.abs(st - hpx) < Math.abs(steps[si] - hpx)) si = i; });
+      blit(D.sprites.human[si][nearestRot(uprightAngle(it.p, unit(it.p), pr))], pr.x, pr.y);
+    } else drawObjectSprite(it.kind, it.p, it.size);
+  }
+
+  // bombs, lasers, particles
+  for (const b of G.bombs) { const pr = project(b.p); if (pr) { plot(pr.x, pr.y, WHITE); plot(pr.x, pr.y + 1, YELLOW); } }
+  for (const l of G.lasers) {
+    const a = project(l.a), b = project(l.b);
+    if (a && b) line(a.x, a.y, b.x, b.y, (Math.floor(G.t * 25) & 1) ? WHITE : YELLOW);
+  }
+  for (const p of G.particles) { const pr = project(p.p); if (pr) plot(pr.x, pr.y, p.c); }
+
+  // the ship
+  if (s.dead <= 0 && !(s.invuln > 0 && Math.floor(G.t * 8) % 2)) {
+    const pr = project(mul(s.u, s.alt));
+    if (pr) {
+      const kind = s.climb > 0.25 * FLIGHT.maxClimb ? 'ship-up' : s.climb < -0.25 * FLIGHT.maxDescent ? 'ship-down' : 'ship';
+      const lean = uprightAngle(mul(s.u, s.alt), s.u, pr) - 30 * s.bank;
+      blit(D.sprites[kind][0][nearestRot(lean)], pr.x, pr.y);
+    }
+  }
+
+  drawHud();
+  present();
+}
+
+function drawHud() {
+  for (let i = 0; i < SCANNER_ROWS * W; i++) fb[i] = 0;
+  for (let x = 0; x < W; x++) fb[(SCANNER_ROWS - 1) * W + x] = BLUE;
+  const s = G.ship;
+  // scanner: stereographic disc of the ship's hemisphere, viewed obliquely, with height sticks
+  const cx = W / 2, cy = 47, ax = 56 / PIXEL_ASPECT, by = 13;
+  for (let k = 0; k < 720; k++) { const t = 2 * Math.PI * k / 720; plot(cx + ax * Math.cos(t), cy - by * Math.sin(t), BLUE, 0); }
+  const left = cross(s.u, s.h);
+  const contacts = [];
+  const add_ = (p, c) => {
+    const r0 = len(p), d = mul(p, 1 / r0), ct = dot(d, s.u);
+    if (ct < 0) return;
+    const th = Math.acos(clamp(ct, -1, 1)), tl = dot(d, left), tf = dot(d, s.h), n = Math.hypot(tl, tf);
+    if (n < 1e-9) return;
+    const r = Math.tan(th / 2);
+    contacts.push({ u: -r * tl / n, v: r * tf / n, hgt: r0 - D.R, c });
+  };
+  for (const m of G.motherships) if (m.hp > 0) add_(mul(m.d, MOTHERSHIP_ALT), MAGENTA);
+  for (const r of G.raiders) add_(mul(r.d, r.alt), r.carrying ? ((Math.floor(G.t * 6) & 1) ? YELLOW : GREEN) : GREEN);
+  for (const h of G.humans) if (h.state === 'ground' || h.state === 'falling') add_(mul(h.d, h.r), YELLOW);
+  contacts.sort((a, b) => b.v - a.v);
+  for (const c of contacts) {
+    const x = cx + c.u * ax, y = cy - c.v * by, top = y - c.hgt * 32;
+    const st = top >= y ? 1 : -1;
+    for (let yy = Math.round(y); yy !== Math.round(top) + st; yy += st) plot(x, yy, c.c, 0);
+    plot(x + 1, top, c.c, 0);
+  }
+  plot(cx, cy - 1, WHITE, 0); plot(cx - 1, cy, WHITE, 0); plot(cx + 1, cy, WHITE, 0); plot(cx, cy, WHITE, 0);
+
+  // altimeter
+  const x0 = Math.round(0.84 * W), row = (r) => Math.round(57 - (r - 0.95) / 0.5 * 53);
+  for (let y = 4; y <= 57; y++) plot(x0, y, BLUE, 0);
+  for (let r = 1.0; r <= 1.451; r += 0.1) { const y = row(r); plot(x0 - 1, y, BLUE, 0); if (Math.abs(r - 1) < 1e-6) { plot(x0 - 2, y, BLUE, 0); plot(x0 + 1, y, BLUE, 0); plot(x0 + 2, y, BLUE, 0); } }
+  const tr = terrainR(s.u);
+  for (let y = row(Math.min(tr, 1.45)); y <= 57; y++) plot(x0 + 1, y, RED, 0);
+  const warn = s.alt - tr < 0.02 && s.dead <= 0;
+  const yc = row(Math.min(s.alt, 1.45)), cc = warn && (Math.floor(G.t * 6) & 1) ? RED : WHITE;
+  for (const [dy, dx] of [[0, 2], [-1, 3], [1, 3], [0, 3], [-2, 4], [2, 4]]) plot(x0 + dx, yc + dy, cc, 0);
+
+  // score, lives, status
+  text(String(G.score).padStart(6, '0'), 4, 4, YELLOW);
+  for (let i = 0; i < G.lives; i++) { const x = 6 + i * 6; plot(x, 13, WHITE, 0); plot(x - 1, 14, WHITE, 0); plot(x + 1, 14, WHITE, 0); }
+  const alive = G.humans.filter((h) => h.state !== 'lost').length;
+  text('H' + String(alive).padStart(2, '0'), 4, 20, GREEN);
+  // speed bar
+  for (let i = 0; i < Math.round(20 * s.speed / FLIGHT.maxSpeed); i++) plot(4 + i, 28, CYAN, 0);
+  if (G.assist) text('ASSIST', 4, 54, CYAN);
+  if (G.paused) text('PAUSED', 68, 150, WHITE);
+  if (G.over) { text('GAME OVER', 62, 140, WHITE); text('ENTER', 70, 150, YELLOW); }
+  if (alive === 0 && !G.over) text('PLANET LOST', 58, 140, RED);
+}
+
+// ---------------------------------------------------------------------------
+// input and main loop
+window.addEventListener('keydown', (e) => {
+  if (['Space', 'Semicolon', 'KeyZ', 'KeyX', 'KeyK', 'KeyM', 'KeyL'].includes(e.code)) e.preventDefault();
+  if (e.code === 'KeyP' && !e.repeat) G.paused = !G.paused;
+  if (e.code === 'KeyA' && !e.repeat) G.assist = !G.assist;
+  if (e.code === 'Enter' && !e.repeat) newGame();
+  keys.add(e.code);
+});
+window.addEventListener('keyup', (e) => keys.delete(e.code));
+window.addEventListener('blur', () => keys.clear());
+
+// ?demo: synthesised input for automated checks (thrust, weave, fire, bombs, assist on)
+const DEMO = new URLSearchParams(location.search).has('demo');
+function demoInput() {
+  const t = G.t;
+  keys.clear();
+  keys.add('Space');
+  if (Math.floor(t / 4) % 3 === 1) keys.add('KeyZ');
+  if (Math.floor(t / 4) % 3 === 2) keys.add('KeyX');
+  if (Math.floor(t * 2) % 2 === 0) keys.add('Semicolon');
+  if (Math.floor(t / 3) % 2 === 0 && (t % 3) < 0.1) keys.add('KeyL');
+}
+window.addEventListener('error', (e) => { document.getElementById('status').textContent = `error: ${e.message}`; });
+
+let last = 0, acc = 0;
+function frame(ts) {
+  if (!last) last = ts;
+  acc += Math.min(0.25, (ts - last) / 1000);
+  last = ts;
+  let stepped = false;
+  while (acc >= DT) { if (DEMO) demoInput(); update(); acc -= DT; stepped = true; }
+  if (stepped) render();
+  requestAnimationFrame(frame);
+}
+
+fetch('../out/proto/planetoid.json')
+  .then((r) => { if (!r.ok) throw new Error(`${r.status}: run "uv run phgeom proto-data ../out/planetoid-1.brep.json" in labs/geometry`); return r.json(); })
+  .then((data) => {
+    prepare(data); newGame(); if (DEMO) G.assist = true;
+    // ?selftest: terrain radius at 500 fixed directions, for comparison with Python
+    if (new URLSearchParams(location.search).has('selftest')) {
+      let seed = 12345;
+      const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+      const out = [];
+      for (let i = 0; i < 500; i++) {
+        const z = 2 * rnd() - 1, ph = 2 * Math.PI * rnd(), q = Math.sqrt(1 - z * z);
+        const d = [q * Math.cos(ph), q * Math.sin(ph), z];
+        out.push([d, terrainR(d)]);
+      }
+      document.getElementById('status').textContent = 'SELFTEST ' + JSON.stringify(out);
+      return;
+    }
+    // ?steps=N: simulate N ticks synchronously, then draw (deterministic checks; no animation)
+    const steps = Number(new URLSearchParams(location.search).get('steps'));
+    if (steps > 0) {
+      for (let i = 0; i < steps; i++) { if (DEMO) demoInput(); update(); }
+      render();
+      document.getElementById('status').textContent =
+        `t=${G.t.toFixed(1)}s score=${G.score} lives=${G.lives} raiders=${G.raiders.length} ` +
+        `(${G.raiders.map((r) => r.state).join(',')}) humans: ` +
+        ['ground', 'carried', 'falling', 'cargo', 'lost'].map((k) => `${k}=${G.humans.filter((h) => h.state === k).length}`).join(' ') +
+        ` alt=${G.ship.alt.toFixed(3)}`;
+      return;
+    }
+    requestAnimationFrame(frame);
+  })
+  .catch((e) => { document.getElementById('status').textContent = String(e); console.error(e); });
+
+// for automated tests in a headless browser
+window.__ph = { get state() { return G; }, terrainR, step: () => { update(); render(); } };
