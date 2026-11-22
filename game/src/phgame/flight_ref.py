@@ -1,0 +1,273 @@
+"""The ship's flight and the chase camera, in integers, as the ARM does them.
+
+This follows the browser prototype (labs/prototype/game.js, written up in
+docs/gameplay.md): great-circle flight over the planetoid at a radial
+altitude, banked turns, thrust and reverse decaying to a hover, eased climb
+and descent, and the oblique chase camera with its yaw locked to the
+heading and its pitch set by the ship's clearance and climb rate.
+
+It ticks at the prototype's 25 Hz (the target, at 12.5 fps, runs two ticks
+a frame), so its dynamics are the prototype's tick for tick. Every product
+is of two 16-bit signed numbers (render_ref.m16: the ARM's quarter-squares
+multiply) and every division a shift. It is the reference the ARM code
+(arm/flight.s) is tested against bit for bit; it is tested against the
+prototype itself (tests/oracle/prototype_flight.mjs) to a tolerance.
+
+Units:
+
+* world lengths: 8192 per R (as the renderer's);
+* unit vectors (u, the radial; h, the heading): 1.28 in 32 bits, so a
+  tick's small step keeps its precision (in 1.14 a step of 0.004 rad moves
+  a component by about 65 units: a percent off each tick, accumulating). A
+  product with a 16-bit number splits the vector into 14-bit halves: two
+  16-bit multiplies a component. The camera and the renderer take the high
+  halves, 1.14;
+* altitudes (alt, cam_alt, cam_clear): 1/16 world units, and climb in those
+  per tick;
+* speed: 2^-16 rad/s; bank: 1.14 (-1 to 1); angles: 2^-19 rad (per tick
+  rotations) or 2^-14 rad (the camera's pitch).
+
+The camera: with its yaw locked to the heading, the prototype's look-at from
+behind and above reduces to a forward vector f = h cos p - u sin p, pitched
+down by p, with right r = h x u and up r x f. p comes from a table of the
+ship's clearance (the prototype's pitch for the ground cross, never shallower
+than the base view's), less a term in the smoothed climb rate.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+
+from .render_ref import m16
+
+S = 8192          # world units per R
+ONE = 1 << 14     # 1.14
+SUB = 16          # altitude sub-units per world unit
+TICK_HZ = 25
+
+# keys (one bit each)
+KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN, KEY_THRUST, KEY_REVERSE = 1, 2, 4, 8, 16, 32
+
+# the prototype's flight constants (labs/prototype/game.js FLIGHT, CAM), per tick
+MAX_SPEED = round(0.35 * 65536)                    # rad/s, 2^-16
+ACCEL = round(0.5 / TICK_HZ * 65536)               # per tick
+DRAG = round(math.exp(-1.2 / TICK_HZ) * ONE)       # speed factor per tick, 1.14
+SPEED_TO_ANGLE = round(2 ** 19 / TICK_HZ / 65536 * 65536)  # speed (2^-16 rad/s) * this >> 16 = 2^-19 rad a tick
+TURN = round(math.radians(40) / TICK_HZ * 2 ** 19)  # 2^-19 rad a tick at full bank
+MAX_CLIMB = round(0.25 * S * SUB / TICK_HZ)        # alt units a tick
+MAX_DESCENT = round(0.18 * S * SUB / TICK_HZ)
+ALT_MIN, ALT_MAX = S * SUB, round(1.45 * S * SUB)  # 1.0 R, the ceiling
+
+
+def ease_factor(lag: float) -> int:
+    """The prototype's ease(lag) = 1 - exp(-dt / lag), as 0.16."""
+    return round((1 - math.exp(-1 / TICK_HZ / lag)) * 65536)
+
+
+EASE_BANK, EASE_CLIMB = ease_factor(0.4), ease_factor(0.25)
+EASE_CAM_ALT, EASE_CAM_CLEAR, EASE_CAM_CLIMB = ease_factor(0.5), ease_factor(0.4), ease_factor(0.3)
+
+CAM_BACK, CAM_UP, CAM_AHEAD, CAM_DROP = 0.35, 0.20, 0.30, 0.12
+HFOV_DEG, NDC_ASPECT = 60.0, 320 / 256
+PITCH_PER_CLIMB = math.radians(15) / 0.25          # rad per R/s of climb
+# rad (2^-14) per alt unit a tick of smoothed climb: * this >> 13
+CLIMB_TO_PITCH = round(PITCH_PER_CLIMB * TICK_HZ / (S * SUB) * 2 ** 14 * 2 ** 13)
+CLEAR_STEP = 64                                    # world units between pitch-table entries
+
+
+def _pitch_float(h: float) -> float:
+    """The prototype's view pitch at clearance h (R), before the climb term."""
+    tan_h = math.tan(math.radians(HFOV_DEG) / 2)
+    vhalf = math.atan(tan_h / NDC_ASPECT)
+    back = CAM_BACK + 0.4 * h
+    foot = math.atan((CAM_UP + h) / back)
+    return max(math.atan((CAM_UP + CAM_DROP) / (back + CAM_AHEAD)), foot - 0.80 * vhalf)
+
+
+PITCH_TABLE = [round(_pitch_float(k * CLEAR_STEP / S) * ONE) for k in range(66)]  # 2^-14 rad
+SIN_TABLE = [round(math.sin((k - 32) / 64) * ONE) for k in range(130)]  # at 1/64 rad from -0.5
+COS_TABLE = [round(math.cos((k - 32) / 64) * ONE) for k in range(130)]
+
+
+def table_lerp(table: list[int], index: int, frac: int, frac_bits: int) -> int:
+    a, b = table[index], table[index + 1]
+    return a + (m16(b - a, frac) >> frac_bits)
+
+
+def sin_cos14(p: int) -> tuple[int, int]:
+    """sin and cos (1.14) of p (2^-14 rad, -0.5 to 1.5 rad), from the tables."""
+    q = p + 8192
+    assert 0 <= q < 129 * 256, p
+    i, frac = q >> 8, q & 255
+    return table_lerp(SIN_TABLE, i, frac, 8), table_lerp(COS_TABLE, i, frac, 8)
+
+
+def dot14(a, b) -> int:
+    return (m16(a[0], b[0]) + m16(a[1], b[1]) + m16(a[2], b[2])) >> 14
+
+
+def cross14(a, b) -> tuple[int, int, int]:
+    return ((m16(a[1], b[2]) - m16(a[2], b[1])) >> 14,
+            (m16(a[2], b[0]) - m16(a[0], b[2])) >> 14,
+            (m16(a[0], b[1]) - m16(a[1], b[0])) >> 14)
+
+
+def combine(a, ka: int, b, kb: int) -> tuple[int, int, int]:
+    """a ka + b kb, all 1.14."""
+    return tuple((m16(x, ka) + m16(y, kb)) >> 14 for x, y in zip(a, b))
+
+
+def hi(v) -> tuple[int, int, int]:
+    """A 1.28 vector's 1.14 high halves."""
+    return tuple(c >> 14 for c in v)
+
+
+def scale28(c: int, k: int, shift: int) -> int:
+    """c (1.28) * k (16-bit) >> shift, from c's two 14-bit halves."""
+    return (m16(c >> 14, k) >> (shift - 14)) + (m16(c & 0x3FFF, k) >> shift)
+
+
+def rotate28(a, b, ang: int):
+    """a cos(ang) + b sin(ang), for 1.28 vectors and a small angle (2^-19 rad):
+    a - a ang^2 / 2 + b (ang - ang^3 / 6)."""
+    t = m16(ang, ang) >> 19                                  # ang^2, 2^-19
+    s19 = ang - (m16(m16(ang, t) >> 19, 10923) >> 16)        # sin, 2^-19
+    return tuple(x - scale28(x, t, 20) + scale28(y, s19, 19) for x, y in zip(a, b))
+
+
+def dot28(a, b) -> int:
+    """a . b in 2.28, from the halves (the lows' product, below 2^-28, is dropped)."""
+    hh = sum(m16(x >> 14, y >> 14) for x, y in zip(a, b))
+    hl = sum(m16(x >> 14, y & 0x3FFF) + m16(x & 0x3FFF, y >> 14) for x, y in zip(a, b))
+    return hh + (hl >> 14)
+
+
+def renormalise28(v):
+    """v (1 - e / 2), e = |v|^2 - 1: one Newton step, for |v| near 1."""
+    e = dot28(v, v) - (1 << 28)
+    assert abs(e) < 1 << 15, e
+    return tuple(c - scale28(c, e, 29) for c in v)
+
+
+def ease(x: int, target: int, k: int, pre: int = 0) -> int:
+    """x moved towards target by the fraction k (0.16), rounded; the difference is
+    shifted right by pre first, to fit the multiply."""
+    sh = 16 - pre
+    return x + ((m16((target - x) >> pre, k) + (1 << (sh - 1))) >> sh)
+
+
+@dataclass
+class Ship:
+    u: tuple = (0, 0, 1 << 28)
+    h: tuple = (1 << 28, 0, 0)
+    alt: int = round(1.2 * S * SUB)
+    speed: int = 0
+    bank: int = 0
+    climb: int = 0
+    cam_alt: int = round(1.2 * S * SUB)
+    cam_clear: int = round(0.15 * S * SUB)
+    cam_climb: int = 0
+
+    @classmethod
+    def start(cls, u=(0.3, 0.8, 0.5), alt: float = 1.2) -> "Ship":
+        """The prototype's start: u along (0.3, 0.8, 0.5), heading towards x."""
+        n = math.sqrt(sum(c * c for c in u))
+        uf = [c / n for c in u]
+        hf = [1 - uf[0] * uf[0], -uf[0] * uf[1], -uf[0] * uf[2]]
+        m = math.sqrt(sum(c * c for c in hf))
+        return cls(u=tuple(round(c * (1 << 28)) for c in uf), h=tuple(round(c / m * (1 << 28)) for c in hf),
+                   alt=round(alt * S * SUB), cam_alt=round(alt * S * SUB))
+
+
+def tick(s: Ship, keys: int, ground: int) -> None:
+    """One 1/25 s tick of the prototype's update (the ship's part), in place.
+    ground: the terrain's radius beneath the ship, world units."""
+    bank_cmd = (ONE if keys & KEY_LEFT else 0) - (ONE if keys & KEY_RIGHT else 0)
+    s.bank = ease(s.bank, bank_cmd, EASE_BANK, 1)
+    fwd, rev = keys & KEY_THRUST, keys & KEY_REVERSE
+    if fwd and not rev:
+        s.speed = min(MAX_SPEED, s.speed + ACCEL)
+    elif rev and not fwd:
+        s.speed = max(-MAX_SPEED, s.speed - ACCEL)
+    else:
+        s.speed = m16(s.speed, DRAG) >> 14
+    climb_cmd = (MAX_CLIMB if keys & KEY_UP else 0) - (MAX_DESCENT if keys & KEY_DOWN else 0)
+    s.climb = ease(s.climb, climb_cmd, EASE_CLIMB)
+    s.alt = min(ALT_MAX, max(ALT_MIN, s.alt + s.climb))
+    # turn about u, then advance along the great circle
+    w = tuple(c << 14 for c in cross14(hi(s.u), hi(s.h)))  # u x h (its precision is the turn's)
+    s.h = rotate28(s.h, w, m16(s.bank, TURN) >> 14)
+    ang = m16(s.speed, SPEED_TO_ANGLE) >> 16
+    u, h = s.u, s.h
+    s.u = renormalise28(rotate28(u, h, ang))
+    h = rotate28(h, u, -ang)
+    d = dot28(s.u, h)                                    # h tangent to the new u, unit
+    assert abs(d) < 1 << 15, d
+    s.h = renormalise28(tuple(c - scale28(uc, d, 28) for c, uc in zip(h, s.u)))
+    # the camera's smoothed altitude, clearance and climb rate
+    s.cam_alt = ease(s.cam_alt, s.alt, EASE_CAM_ALT, 2)
+    s.cam_clear = ease(s.cam_clear, s.cam_alt - ground * SUB, EASE_CAM_CLEAR, 2)
+    s.cam_climb = ease(s.cam_climb, s.climb, EASE_CAM_CLIMB)
+
+
+def camera_pose(s: Ship) -> dict:
+    """The chase camera for the ship: {"eye": world units, "basis": rows r, u, f in 1.14},
+    as render_ref.project_edges takes a pose."""
+    clear = max(0, s.cam_clear >> 4)                           # world units
+    clear = min(clear, CLEAR_STEP * (len(PITCH_TABLE) - 2))
+    p = table_lerp(PITCH_TABLE, clear >> 6, clear & 63, 6)
+    p -= m16(s.cam_climb, CLIMB_TO_PITCH) >> 13
+    sp, cp = sin_cos14(p)
+    u, h = hi(s.u), hi(s.h)
+    f = combine(h, cp, u, -sp)
+    r = cross14(h, u)
+    up = cross14(r, f)
+    back = round(CAM_BACK * S) + (m16(clear, round(0.4 * ONE)) >> 14)
+    lift = (s.cam_alt >> 4) + round(CAM_UP * S)
+    eye = tuple((m16(uc, lift) - m16(hc, back)) >> 14 for uc, hc in zip(u, h))
+    return {"eye": list(eye), "basis": [list(r), list(up), list(f)]}
+
+
+# the flight block, as arm/flight.s keeps the ship (word offsets x 4)
+BLOCK = dict(U=0, H=12, ALT=24, SPEED=28, BANK=32, CLIMB=36, CAM_ALT=40, CAM_CLEAR=44, CAM_CLIMB=48,
+             KEYS=52, GROUND=56, W=64, HR=76, UN=88, H2=100)
+BLOCK_BYTES = 128
+
+
+def block_words(s: Ship, keys: int = 0, ground: int = S) -> list[int]:
+    w = [0] * (BLOCK_BYTES // 4)
+    w[0:3], w[3:6] = s.u, s.h
+    for name, v in (("ALT", s.alt), ("SPEED", s.speed), ("BANK", s.bank), ("CLIMB", s.climb),
+                    ("CAM_ALT", s.cam_alt), ("CAM_CLEAR", s.cam_clear), ("CAM_CLIMB", s.cam_climb),
+                    ("KEYS", keys), ("GROUND", ground)):
+        w[BLOCK[name] // 4] = v
+    return w
+
+
+def ship_from_words(w: list[int]) -> Ship:
+    g = lambda name: w[BLOCK[name] // 4]
+    return Ship(u=tuple(w[0:3]), h=tuple(w[3:6]), alt=g("ALT"), speed=g("SPEED"), bank=g("BANK"), climb=g("CLIMB"),
+                cam_alt=g("CAM_ALT"), cam_clear=g("CAM_CLEAR"), cam_climb=g("CAM_CLIMB"))
+
+
+def write_asm_tables(dirpath) -> None:
+    """flight-tables.s for arm/flight.s: the constants and tables above, so the two agree."""
+    from pathlib import Path
+    consts = dict(MAX_SPEED=MAX_SPEED, ACCEL=ACCEL, DRAG=DRAG, SPEED_TO_ANGLE=SPEED_TO_ANGLE, TURN=TURN,
+                  MAX_CLIMB=MAX_CLIMB, MAX_DESCENT=MAX_DESCENT, ALT_MIN=ALT_MIN, ALT_MAX=ALT_MAX,
+                  EASE_BANK=EASE_BANK, EASE_CLIMB=EASE_CLIMB, EASE_CAM_ALT=EASE_CAM_ALT,
+                  EASE_CAM_CLEAR=EASE_CAM_CLEAR, EASE_CAM_CLIMB=EASE_CAM_CLIMB, CLIMB_TO_PITCH=CLIMB_TO_PITCH,
+                  CLEAR_MAX=CLEAR_STEP * (len(PITCH_TABLE) - 2), CAM_BACK=round(CAM_BACK * S),
+                  CAM_BACK_PER_CLEAR=round(0.4 * ONE), CAM_UP=round(CAM_UP * S),
+                  KEY_LEFT=KEY_LEFT, KEY_RIGHT=KEY_RIGHT, KEY_UP=KEY_UP, KEY_DOWN=KEY_DOWN,
+                  KEY_THRUST=KEY_THRUST, KEY_REVERSE=KEY_REVERSE)
+    consts.update({f"FL_{k}": v for k, v in BLOCK.items()})
+    lines = ["@ Generated by phgame.flight_ref.write_asm_tables: do not edit."]
+    lines += [f"        .equ    {k}, {v}" for k, v in consts.items()]
+    for name, table in (("pitch_table", PITCH_TABLE), ("sin_table", SIN_TABLE), ("cos_table", COS_TABLE)):
+        lines.append(f"{name}:")
+        for i in range(0, len(table), 8):
+            lines.append("        .word   " + ", ".join(str(v) for v in table[i:i + 8]))
+    Path(dirpath).mkdir(parents=True, exist_ok=True)
+    (Path(dirpath) / "flight-tables.s").write_text("\n".join(lines) + "\n")

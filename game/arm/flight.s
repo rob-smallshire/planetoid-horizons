@@ -1,0 +1,378 @@
+@ flight.s: the ship's flight and the chase camera, exactly as
+@ phgame.flight_ref (which follows the browser prototype; docs/gameplay.md).
+@
+@ flight_tick: one 1/25 s tick. R12 -> the flight block (flight_ref.BLOCK:
+@ u, h as 1.28 vectors; alt, speed, bank, climb; the camera's smoothed
+@ altitude, clearance and climb; the keys; the terrain's radius beneath the
+@ ship), R11 = the quarter-squares table. Corrupts R0-R9.
+@
+@ camera_pose: R12 -> the flight block, R10 = the renderer's context: writes
+@ the context's eye and basis (render.s CTX_EYE, CTX_BASIS). Corrupts R0-R9.
+@
+@ Products are of 16-bit numbers (qmul); a 1.28 vector times a 16-bit number
+@ is the sum of its 14-bit halves' products (scale28).
+
+        .include "flight-tables.s"
+
+        .equ    CTX_EYE, 4
+        .equ    CTX_BASIS, 16
+
+        .text
+        .global flight_tick, camera_pose
+
+@ rd = ra * rb, both 16-bit signed; t1, t2 scratch; rd may be ra.
+        .macro  qmul rd, ra, rb, t1, t2
+        add     \t1, \ra, \rb
+        sub     \t2, \ra, \rb
+        ldr     \t1, [r11, \t1, lsl #2]
+        ldr     \t2, [r11, \t2, lsl #2]
+        sub     \rd, \t1, \t2
+        .endm
+
+@ rd = rc (1.28) * rk (16-bit) >> sh, from rc's halves; t1-t3 scratch, all distinct.
+        .macro  scale28 rd, rc, rk, sh, t1, t2, t3
+        mov     \t3, \rc, asr #14
+        qmul    \t3, \t3, \rk, \t1, \t2
+        mov     \rd, \t3, asr #\sh - 14
+        mov     \t3, \rc, lsl #18
+        mov     \t3, \t3, lsr #18
+        qmul    \t3, \t3, \rk, \t1, \t2
+        add     \rd, \rd, \t3, asr #\sh
+        .endm
+
+@ x = x + ((((target - x) >> pre) * k + round) >> (16 - pre)); kreg holds k; t1-t3 scratch.
+        .macro  ease x, target, kreg, pre, t1, t2, t3
+        sub     \t3, \target, \x
+        .if     \pre
+        mov     \t3, \t3, asr #\pre
+        .endif
+        qmul    \t3, \t3, \kreg, \t1, \t2
+        add     \t3, \t3, #1 << (15 - \pre)
+        add     \x, \x, \t3, asr #16 - \pre
+        .endm
+
+flight_tick:
+        stmfd   r13!, {r10, r12, r14}
+        ldr     r9, [r12, #FL_KEYS]
+@ bank eases towards +-1
+        mov     r0, #0
+        tst     r9, #KEY_LEFT
+        addne   r0, r0, #1 << 14
+        tst     r9, #KEY_RIGHT
+        subne   r0, r0, #1 << 14
+        ldr     r4, [r12, #FL_BANK]
+        ldr     r5, =EASE_BANK
+        ease    r4, r0, r5, 1, r1, r2, r3
+        str     r4, [r12, #FL_BANK]
+@ speed: thrust, reverse, or decay
+        ldr     r4, [r12, #FL_SPEED]
+        and     r0, r9, #KEY_THRUST | KEY_REVERSE
+        cmp     r0, #KEY_THRUST
+        bne     1f
+        ldr     r1, =ACCEL
+        add     r4, r4, r1
+        ldr     r1, =MAX_SPEED
+        cmp     r4, r1
+        movgt   r4, r1
+        b       3f
+1:      cmp     r0, #KEY_REVERSE
+        bne     2f
+        ldr     r1, =ACCEL
+        sub     r4, r4, r1
+        ldr     r1, =MAX_SPEED
+        cmn     r4, r1
+        rsblt   r4, r1, #0
+        b       3f
+2:      ldr     r1, =DRAG
+        qmul    r4, r4, r1, r2, r3
+        mov     r4, r4, asr #14
+3:      str     r4, [r12, #FL_SPEED]
+@ climb eases towards its command; altitude within the floor and ceiling
+        mov     r0, #0
+        tst     r9, #KEY_UP
+        ldrne   r1, =MAX_CLIMB
+        addne   r0, r0, r1
+        tst     r9, #KEY_DOWN
+        ldrne   r1, =MAX_DESCENT
+        subne   r0, r0, r1
+        ldr     r4, [r12, #FL_CLIMB]
+        ldr     r5, =EASE_CLIMB
+        ease    r4, r0, r5, 0, r1, r2, r3
+        str     r4, [r12, #FL_CLIMB]
+        ldr     r0, [r12, #FL_ALT]
+        add     r0, r0, r4
+        ldr     r1, =ALT_MIN
+        cmp     r0, r1
+        movlt   r0, r1
+        ldr     r1, =ALT_MAX
+        cmp     r0, r1
+        movgt   r0, r1
+        str     r0, [r12, #FL_ALT]
+@ turn: h about u (w = u x h, from the high halves)
+        ldr     r0, [r12, #FL_U]
+        ldr     r1, [r12, #FL_U + 4]
+        ldr     r2, [r12, #FL_U + 8]
+        mov     r0, r0, asr #14
+        mov     r1, r1, asr #14
+        mov     r2, r2, asr #14
+        ldr     r3, [r12, #FL_H]
+        ldr     r4, [r12, #FL_H + 4]
+        ldr     r5, [r12, #FL_H + 8]
+        mov     r3, r3, asr #14
+        mov     r4, r4, asr #14
+        mov     r5, r5, asr #14
+        bl      cross14                 @ (r0 r1 r2) x (r3 r4 r5) -> r6 r7 r8
+        mov     r6, r6, lsl #14
+        mov     r7, r7, lsl #14
+        mov     r8, r8, lsl #14
+        add     r0, r12, #FL_W
+        stmia   r0, {r6, r7, r8}
+        ldr     r0, [r12, #FL_BANK]
+        ldr     r1, =TURN
+        qmul    r2, r0, r1, r3, r4
+        mov     r2, r2, asr #14
+        add     r0, r12, #FL_H
+        add     r1, r12, #FL_W
+        add     r3, r12, #FL_HR
+        bl      rotate28                @ hr = h cos + w sin
+@ advance along the great circle
+        ldr     r0, [r12, #FL_SPEED]
+        ldr     r1, =SPEED_TO_ANGLE
+        qmul    r10, r0, r1, r2, r3
+        mov     r10, r10, asr #16       @ the angle
+        add     r0, r12, #FL_U
+        add     r1, r12, #FL_HR
+        add     r3, r12, #FL_UN
+        mov     r2, r10
+        bl      rotate28                @ un = u cos + hr sin
+        add     r0, r12, #FL_UN
+        bl      renormalise28
+        add     r0, r12, #FL_HR
+        add     r1, r12, #FL_U
+        add     r3, r12, #FL_H2
+        rsb     r2, r10, #0
+        bl      rotate28                @ h2 = hr cos - u sin
+        add     r0, r12, #FL_UN
+        add     r1, r12, #FL_H2
+        bl      dot28                   @ d = un . h2
+        add     r6, r12, #FL_UN
+        add     r7, r12, #FL_H2
+        mov     r10, r0
+        mov     r9, #3
+4:      ldr     r0, [r6], #4            @ h2 - un d
+        scale28 r1, r0, r10, 28, r2, r3, r4
+        ldr     r0, [r7]
+        sub     r0, r0, r1
+        str     r0, [r7], #4
+        subs    r9, r9, #1
+        bne     4b
+        add     r0, r12, #FL_H2
+        bl      renormalise28
+        add     r0, r12, #FL_UN         @ u, h = un, h2
+        ldmia   r0, {r1-r6}
+        add     r0, r12, #FL_U
+        stmia   r0, {r1, r2, r3}
+        add     r0, r12, #FL_H
+        stmia   r0, {r4, r5, r6}
+@ the camera's smoothed altitude, clearance and climb
+        ldr     r4, [r12, #FL_CAM_ALT]
+        ldr     r0, [r12, #FL_ALT]
+        ldr     r5, =EASE_CAM_ALT
+        ease    r4, r0, r5, 2, r1, r2, r3
+        str     r4, [r12, #FL_CAM_ALT]
+        ldr     r0, [r12, #FL_GROUND]
+        sub     r0, r4, r0, lsl #4
+        ldr     r4, [r12, #FL_CAM_CLEAR]
+        ldr     r5, =EASE_CAM_CLEAR
+        ease    r4, r0, r5, 2, r1, r2, r3
+        str     r4, [r12, #FL_CAM_CLEAR]
+        ldr     r4, [r12, #FL_CAM_CLIMB]
+        ldr     r0, [r12, #FL_CLIMB]
+        ldr     r5, =EASE_CAM_CLIMB
+        ease    r4, r0, r5, 0, r1, r2, r3
+        str     r4, [r12, #FL_CAM_CLIMB]
+        ldmfd   r13!, {r10, r12, pc}
+
+@ (R0 R1 R2) x (R3 R4 R5), 1.14 -> R6 R7 R8. Corrupts R9, R14 (and the caller's link).
+cross14:
+        stmfd   r13!, {r10, r12, r14}
+        qmul    r6, r1, r5, r9, r10
+        qmul    r12, r2, r4, r9, r10
+        sub     r6, r6, r12
+        mov     r6, r6, asr #14
+        qmul    r7, r2, r3, r9, r10
+        qmul    r12, r0, r5, r9, r10
+        sub     r7, r7, r12
+        mov     r7, r7, asr #14
+        qmul    r8, r0, r4, r9, r10
+        qmul    r12, r1, r3, r9, r10
+        sub     r8, r8, r12
+        mov     r8, r8, asr #14
+        ldmfd   r13!, {r10, r12, pc}
+
+@ R0 -> a, R1 -> b (1.28), R2 = angle (2^-19 rad), R3 -> out: a cos + b sin,
+@ as flight_ref.rotate28. Keeps R10, R12.
+rotate28:
+        stmfd   r13!, {r4-r12, r14}
+        qmul    r4, r2, r2, r5, r6      @ t = angle^2 >> 19
+        mov     r4, r4, asr #19
+        qmul    r5, r2, r4, r6, r7      @ s19 = angle - ((angle t >> 19) 10923 >> 16)
+        mov     r5, r5, asr #19
+        ldr     r6, =10923
+        qmul    r5, r5, r6, r7, r8
+        sub     r5, r2, r5, asr #16
+        mov     r12, #3
+1:      ldr     r6, [r0], #4            @ x
+        ldr     r7, [r1], #4            @ y
+        scale28 r8, r6, r4, 20, r9, r10, r14
+        sub     r6, r6, r8
+        scale28 r8, r7, r5, 19, r9, r10, r14
+        add     r6, r6, r8
+        str     r6, [r3], #4
+        subs    r12, r12, #1
+        bne     1b
+        ldmfd   r13!, {r4-r12, pc}
+
+@ R0 -> a, R1 -> b (1.28) -> R0 = a . b (2.28), as flight_ref.dot28: the highs'
+@ products, plus the high-low ones >> 14. Corrupts R1-R3.
+dot28:
+        stmfd   r13!, {r4-r10, r12, r14}
+        mov     r4, #0
+        mov     r5, #0
+        mov     r12, #3
+1:      ldr     r6, [r0], #4
+        ldr     r7, [r1], #4
+        mov     r8, r6, asr #14         @ highs
+        mov     r9, r7, asr #14
+        mov     r2, r6, lsl #18         @ lows
+        mov     r2, r2, lsr #18
+        mov     r3, r7, lsl #18
+        mov     r3, r3, lsr #18
+        qmul    r6, r8, r9, r10, r14
+        add     r4, r4, r6
+        qmul    r6, r8, r3, r10, r14
+        add     r5, r5, r6
+        qmul    r6, r2, r9, r10, r14
+        add     r5, r5, r6
+        subs    r12, r12, #1
+        bne     1b
+        add     r0, r4, r5, asr #14
+        ldmfd   r13!, {r4-r10, r12, pc}
+
+@ R0 -> v (1.28): v (1 - e / 2), e = |v|^2 - 1, in place. Corrupts R0-R3.
+renormalise28:
+        stmfd   r13!, {r4-r10, r12, r14}
+        mov     r4, r0
+        mov     r1, r0
+        bl      dot28
+        sub     r5, r0, #1 << 28
+        mov     r12, #3
+1:      ldr     r6, [r4]
+        scale28 r7, r6, r5, 29, r8, r9, r10
+        sub     r6, r6, r7
+        str     r6, [r4], #4
+        subs    r12, r12, #1
+        bne     1b
+        ldmfd   r13!, {r4-r10, r12, pc}
+
+@ table[i] + ((table[i + 1] - table[i]) * frac >> sh): R0 -> table, R1 = i, R2 = frac -> R0.
+@ Corrupts R1-R3.
+        .macro  lerp sh
+        add     r0, r0, r1, lsl #2
+        ldmia   r0, {r0, r1}
+        sub     r1, r1, r0
+        qmul    r1, r1, r2, r3, r14
+        add     r0, r0, r1, asr #\sh
+        .endm
+
+camera_pose:
+        stmfd   r13!, {r10, r12, r14}
+        ldr     r9, [r12, #FL_CAM_CLEAR] @ the clearance, world units, 0 to CLEAR_MAX
+        mov     r9, r9, asr #4
+        cmp     r9, #0
+        movlt   r9, #0
+        ldr     r0, =CLEAR_MAX
+        cmp     r9, r0
+        movgt   r9, r0
+        ldr     r0, =pitch_table        @ the pitch: the clearance's, less the climb's
+        mov     r1, r9, lsr #6
+        and     r2, r9, #63
+        lerp    6
+        mov     r8, r0
+        ldr     r0, [r12, #FL_CAM_CLIMB]
+        ldr     r1, =CLIMB_TO_PITCH
+        qmul    r0, r0, r1, r2, r3
+        sub     r8, r8, r0, asr #13
+        add     r8, r8, #8192           @ its sine and cosine (tables from -0.5 rad, 1/64 apart)
+        ldr     r0, =sin_table
+        mov     r1, r8, lsr #8
+        and     r2, r8, #255
+        lerp    8
+        mov     r6, r0                  @ sin
+        ldr     r0, =cos_table
+        mov     r1, r8, lsr #8
+        and     r2, r8, #255
+        lerp    8
+        mov     r7, r0                  @ cos
+        add     r0, r12, #FL_W          @ (kept: sin, cos, clearance)
+        stmia   r0, {r6, r7, r9}
+        ldr     r0, [r12, #FL_H]        @ h's and u's high halves
+        ldr     r1, [r12, #FL_H + 4]
+        ldr     r2, [r12, #FL_H + 8]
+        mov     r0, r0, asr #14
+        mov     r1, r1, asr #14
+        mov     r2, r2, asr #14
+        ldr     r3, [r12, #FL_U]
+        ldr     r4, [r12, #FL_U + 4]
+        ldr     r5, [r12, #FL_U + 8]
+        mov     r3, r3, asr #14
+        mov     r4, r4, asr #14
+        mov     r5, r5, asr #14
+        add     r6, r12, #FL_HR         @ (kept: h, u)
+        stmia   r6, {r0-r5}
+        bl      cross14                 @ r = h x u
+        add     r0, r10, #CTX_BASIS
+        stmia   r0, {r6, r7, r8}
+        add     r0, r12, #FL_W          @ f = h cos - u sin
+        ldmia   r0, {r6, r7}
+        rsb     r6, r6, #0
+        add     r9, r12, #FL_HR
+        add     r10, r10, #CTX_BASIS + 24
+        .irp    c, 0, 4, 8
+        ldr     r0, [r9, #\c]           @ h
+        qmul    r1, r0, r7, r2, r3
+        ldr     r0, [r9, #12 + \c]      @ u
+        qmul    r4, r0, r6, r2, r3
+        add     r1, r1, r4
+        mov     r1, r1, asr #14
+        str     r1, [r10, #\c]
+        .endr
+        sub     r10, r10, #CTX_BASIS + 24
+        add     r0, r10, #CTX_BASIS     @ up = r x f
+        ldmia   r0, {r0, r1, r2}
+        add     r3, r10, #CTX_BASIS + 24
+        ldmia   r3, {r3, r4, r5}
+        bl      cross14
+        add     r0, r10, #CTX_BASIS + 12
+        stmia   r0, {r6, r7, r8}
+        ldr     r0, [r12, #FL_W + 8]    @ the eye: u (cam_alt + up) - h back
+        ldr     r1, =CAM_BACK_PER_CLEAR
+        qmul    r0, r0, r1, r2, r3
+        ldr     r6, =CAM_BACK
+        add     r6, r6, r0, asr #14     @ back
+        ldr     r7, [r12, #FL_CAM_ALT]
+        ldr     r0, =CAM_UP
+        add     r7, r0, r7, asr #4      @ lift
+        add     r9, r12, #FL_HR
+        .irp    c, 0, 4, 8
+        ldr     r0, [r9, #12 + \c]      @ u
+        qmul    r1, r0, r7, r2, r3
+        ldr     r0, [r9, #\c]           @ h
+        qmul    r4, r0, r6, r2, r3
+        sub     r1, r1, r4
+        mov     r1, r1, asr #14
+        str     r1, [r10, #CTX_EYE + \c]
+        .endr
+        ldmfd   r13!, {r10, r12, pc}
+
+        .ltorg

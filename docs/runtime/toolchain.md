@@ -117,6 +117,8 @@ in Beebium.
 | `orbit-aes.adl` | `frame-aes` looping for ever: a demo | the terrain orbit until Break |
 | `live-aes.adl` | the ARM rendering every frame itself, at the real machine's speed | a second's pause, the orbit once, then `FRAMES=&00FA CS=&nnnn`. Beebium gives CS=&0642 (1602 cs, 15.61 fps; &082F, 11.93 fps, before the culling work) |
 | `live-orbit-aes.adl` | `live-aes` looping for ever: a demo | the live orbit until Break |
+| `fly-aes.adl` | the ship's flight and the chase camera worked out on the ARM, every frame rendered from them | the terrain from behind the (not yet drawn) ship as the prototype's demo flies it, 250 frames, then `FRAMES=&00FA CS=&nnnn`. Beebium gives CS=&0729 (1833 cs, 13.64 fps) |
+| `fly-demo-aes.adl` | `fly-aes` for ever: a demo | flying until Break |
 | `stream-aes.adl` | host code runs from `*RUN` of an `&FFFF2000` file; raw R1 stream, ARM to host, 16 KB; the real host's speed | `HOST EOR=D2 CS=&0012`, `ARM  EOR=D2`, `Finished after ...`. The two EORs must match; CS is the time in hex centiseconds (18 in Beebium) |
 
 ## ARM timing in the emulator
@@ -282,8 +284,8 @@ The culling funnel, per frame on average over the orbit:
   76–90 ms. A profile single-stepping the ARM (every instruction's ticks,
   by label) found where to cut. Stage 1 also keeps each face's front test
   and each bin's horizon test while they must hold: the eye moves at most
-  511 a frame, so |n.eye - offset| >= k 2^23 cannot change sign for k
-  frames; a clock that jumps when the eye moves further ends them all.
+  1023 a frame (the chase camera's worst is about 740), so
+  |n.eye - offset| >= k 2^24 cannot change sign for k frames; a clock that jumps when the eye moves further ends them all.
 * **Live:** `arm/live.s` renders a frame, copies it (lines, then the clear
   for its buffer) to a send buffer, and works out the frame's own dirty
   cells (`arm/dirty.s`, 6–7 ms) while sending, through `pump`, whatever R1
@@ -295,3 +297,36 @@ The culling funnel, per frame on average over the orbit:
 * **Where the time goes:** memory. An N cycle is twice an S cycle, so each
   load costs as much as four ALU instructions. The skyline's sampling is
   about 3.5 µs a sample in each pass.
+
+## Flight and the chase camera on the ARM
+
+`game/arm/flight.s`, `game/src/phgame/flight_ref.py` (the reference),
+`tests/test_flight.py` and `tests/test_arm_flight.py`.
+
+The ship flies as the browser prototype's does ([gameplay.md](../gameplay.md)):
+great circles at a radial altitude, banked turns, thrust and reverse decaying
+to a hover, eased climb, and the chase camera with its yaw locked to the
+heading.
+
+* **Integers.** Unit vectors are 1.28 in 32 bits: in 1.14, a tick's small step
+  (0.004 rad) moved a component by about 65 units, a percent off every tick.
+  A 1.28 vector times a 16-bit number is the sum of its 14-bit halves'
+  products. Easing factors are 0.16, rounded.
+* **Ticks.** 25 Hz as in the prototype; the target runs two a frame at 12.5
+  fps, so the dynamics are the prototype's tick for tick.
+* **The camera.** With its yaw locked, the prototype's look-at reduces to
+  f = h cos p - u sin p, r = h x u, up = r x f. The pitch p is a table of the
+  ship's smoothed clearance, less a term in its smoothed climb rate; its sine
+  and cosine come from tables. Tables and constants are written from
+  `flight_ref` into the build (`flight-tables.s`).
+* **Against the prototype.** `tests/oracle/prototype_flight.mjs` runs the
+  prototype's own `game.js` headless under Node. Over 510 ticks of thrust,
+  turns, climbs and reverse, the integer model stays within 0.0006 of its
+  position, 0.0027 R of its eye and 0.0015 of its view direction.
+* **On the ARM.** Exactly the reference (500 scripted ticks); a tick takes at
+  most 0.38 ms.
+* **Live.** `live.s` with FLY flies the ship by the prototype's demo keys
+  until the host sends real ones, with the terrain beneath it taken as 1.0 R
+  until the ARM looks it up: **13.64 fps**. The chase camera sees more
+  terrain than the recorded orbit did: 78 lines a frame on average at 1.38 R
+  (155 at most), against 57.

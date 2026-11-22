@@ -6,7 +6,9 @@
 @ The build (phgame.live) defines the layout: GEOM (where the geometry blob
 @ must sit, its pointers being absolute), CTX, STACK_TOP, WORK and WORK_END
 @ (the per-frame caches, cleared once), SQUARES, NPOSES, LOOPS (0: for
-@ ever), CTX_BYTES and CTX_LINES (phgame.armgeom.CTX).
+@ ever), CTX_BYTES and CTX_LINES (phgame.armgeom.CTX). With FLY, the frames
+@ follow the ship (flight.s, keys from demo_keys) instead of the recorded
+@ orbit's poses.
 
         .equ    TUBE, 0x1000000
         .equ    R1STATUS, 0x00
@@ -57,7 +59,17 @@ frame:
         ldr     r0, [r10]               @ a new frame stamp
         add     r0, r0, #1
         str     r0, [r10]
-        ldr     r0, =poses
+        .ifdef  FLY
+        stmfd   r13!, {r7, r8}          @ the ship flies two ticks, and the camera follows it
+        ldr     r12, =flight_block
+        bl      demo_keys
+        bl      flight_tick
+        bl      demo_keys
+        bl      flight_tick
+        bl      camera_pose
+        ldmfd   r13!, {r7, r8}
+        .else
+        ldr     r0, =poses              @ the recorded orbit's next pose
         add     r0, r0, r7, lsl #5
         add     r0, r0, r7, lsl #4
         add     r9, r10, #4
@@ -65,6 +77,7 @@ frame:
         stmia   r9!, {r1-r6}
         ldmia   r0, {r1-r6}
         stmia   r9, {r1-r6}
+        .endif
         stmfd   r13!, {r7, r8}
         bl      render_frame
 rendered:
@@ -122,6 +135,34 @@ drained:
         bl      put
         swi     0x11                    @ Exit
 
+        .ifdef  FLY
+@ The prototype's ?demo keys, for flying before the host sends any: thrust,
+@ and in turn 4 s level, 4 s banking left, 4 s banking right. R12 -> the
+@ flight block. Corrupts R0, R1.
+demo_keys:
+        ldr     r0, demo_tick
+        add     r0, r0, #1
+        cmp     r0, #100
+        moveq   r0, #0
+        str     r0, demo_tick
+        ldr     r1, demo_phase
+        addeq   r1, r1, #1
+        cmpeq   r1, #3
+        moveq   r1, #0
+        str     r1, demo_phase
+        mov     r0, #KEY_THRUST
+        cmp     r1, #1
+        orreq   r0, r0, #KEY_LEFT
+        cmp     r1, #2
+        orreq   r0, r0, #KEY_RIGHT
+        str     r0, [r12, #FL_KEYS]
+        mov     pc, r14
+demo_tick:
+        .word   -1                      @ so the first tick is the phase's 0th
+demo_phase:
+        .word   0
+        .endif
+
 @ Send what R1 has room for, from send_ptr to send_end. Keeps all registers.
 pump:
         .ifdef  PUMP_OFF
@@ -170,5 +211,9 @@ geom_blob:
         .incbin "live-geometry.bin"
 poses:
         .incbin "live-poses.bin"
+        .ifdef  FLY
+flight_block:
+        .incbin "live-flight.bin"
+        .endif
 ctx_template:
         .incbin "live-context.bin"

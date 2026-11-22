@@ -20,7 +20,8 @@ CTX = dict(FRAME=0, EYE=4, BASIS=16, FX=52, FY=56, ZNEAR=60, VERTS=64, FACES=68,
            ENTLEFT=200, GPTR=204, RUNA=208, MNEG=216, DMAP=220, FOWN=224, MSTART=228, OFACE=232, OLO=236, OHI=240, ORDER=244, RBASE=248, RBUF=252,
            HORIZON=256, OWNER=896, LIVE=1536, WL=2560, WR=2576, WB=2592, PEYE=2608, CLOCK=2620, VMAX2=2624)
 CTX_BYTES = 2656  # the skyline's two columns, a group's live edges (4 words, 64 at most), the side planes, the cached tests' state
-VMAX = 511  # the eye's longest step a frame for which stage 1's cached front and horizon tests hold (render.s)
+VMAX = 1023  # the eye's longest step a frame for which stage 1's cached front and horizon tests hold
+# (render.s FACE_SH, BIN_SH); the chase camera's worst is about 740 (flight_ref)
 BIN_WORDS = 16  # cx cy cz rl_near rl_side rl_topbottom faces nfaces axis(3) spread least<<14 beyond_horizon_until - -
 FACE_WORDS = 16  # nx ny nz offset<<14 gid group_pointer edges nedges, sphere: cx cy cz rl_side rl_bottom, cached front test: until, front -
 EDGE_WORDS = 8  # v0 v1 f0 f1 drawable - - -

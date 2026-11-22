@@ -42,8 +42,8 @@
         .equ    CTX_PEYE, 2608
         .equ    CTX_CLOCK, 2620        @ +1 a frame, +2^20 after a step longer than VMAX
         .equ    CTX_VMAX2, 2624
-        .equ    FACE_SH, 23             @ a face's n.eye moves under 2^23 a frame (|eye step| <= 511)
-        .equ    BIN_SH, 24              @ a bin's horizon test, under 2^24 (spread <= 16384)
+        .equ    FACE_SH, 24             @ a face's n.eye moves under 2^24 a frame (|eye step| <= 1023)
+        .equ    BIN_SH, 25              @ a bin's horizon test, under 2^25 (spread <= 16384)
         .equ    CTX_RFX, 164
         .equ    CTX_RFY, 168
         .equ    CTX_GLIST, 172

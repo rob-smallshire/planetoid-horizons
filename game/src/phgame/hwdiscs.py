@@ -123,8 +123,28 @@ def live_orbit_aes(out_dirpath: Path = HW_DIRPATH) -> Path:
                     title="LIVE ORBIT", boot_option=BOOT_EXEC)
 
 
+def fly_aes(out_dirpath: Path = HW_DIRPATH, loops: int = 1, filename: str = "fly-aes.adl") -> Path:
+    """The ship flying over the planetoid, the ARM working out its flight and the chase
+    camera (arm/flight.s, after the browser prototype) and rendering every frame; the keys
+    are the prototype's demo (thrust; 4 s level, 4 s banking left, 4 s right) until the
+    host sends real ones. 250 frames, then FRAMES=&00FA CS=&nnnn (loops=0: for ever)."""
+    from .live import build_live
+    h = hostbuild.build(GAME_DIRPATH / "host" / "hframe.asm", out_dirpath / "host", "hframe.bin")
+    a = build_live(out_dirpath / "arm-fly", loops=loops, name="fly", fly=True)
+    return make_adl(out_dirpath / filename,
+                    [boot_file("*RUN HFRAME", "*RUN FLY"),
+                     DiscFile("HFRAME", h.data, h.io_load, h.io_load),
+                     DiscFile("FLY", a.data, a.load_address, a.entry)],
+                    title="FLY AES", boot_option=BOOT_EXEC)
+
+
+def fly_demo_aes(out_dirpath: Path = HW_DIRPATH) -> Path:
+    """fly_aes for ever: a demo. Stop it with Break."""
+    return fly_aes(out_dirpath, loops=0, filename="fly-demo-aes.adl")
+
+
 DISCS = {"hello-aes": hello_aes, "stream-aes": stream_aes, "frame-aes": frame_aes, "orbit-aes": orbit_aes,
-         "live-aes": live_aes, "live-orbit-aes": live_orbit_aes}
+         "live-aes": live_aes, "live-orbit-aes": live_orbit_aes, "fly-aes": fly_aes, "fly-demo-aes": fly_demo_aes}
 
 if __name__ == "__main__":
     for name, make in DISCS.items():
