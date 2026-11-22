@@ -88,5 +88,26 @@ Frame rates: double-buffered (shadow RAM for 20 KB modes) with a 192-row playfie
   A handful of pre-scaled sprite sizes per object (and a few headings for
   the ship) keeps the classic sprite look. The memory for them sits in the
   host, alongside the double buffer.
+* **Sprite rotation.** Sprites should stand normal to the planetoid's
+  gravity, that is, along the local radial direction. Measured over 360
+  frames of the oblique camera, for every visible raider, mothership and
+  human: the local radial direction tilts from screen vertical by 8–10°
+  typically (median), about 30° at p95 and at most 39°. It depends mainly
+  on where the object is across the screen, since radial lines lean inwards
+  towards the planet centre on either side. Pre-rotated versions spread
+  evenly over ±34°:
+
+  | versions | worst-case error p95 | max |
+  |---|---|---|
+  | 1 | 30° | 39° |
+  | 3 | 16° | 17° |
+  | 5 | 8° | 9° |
+  | 7 | 5° | 6° |
+
+  **5 versions** keep the error under 9°. That is under one pixel of lean
+  across a sprite 7 pixels tall, and about 2 pixels on a 15-pixel
+  mothership. **3** may do for the smallest sprites (raiders, humans). The
+  ARM picks the version from the angle of the projected radial vector, which
+  it has anyway from projecting the object.
 * **Not yet costed:** lasers (one line each), explosions (points), the
   scanner (points in a static frame) and the HUD (mostly static).
