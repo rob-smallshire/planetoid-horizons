@@ -242,14 +242,11 @@ def draw_scanner(frame, mode, objs, centres, up_dir, fwd, R):
     ax = SCANNER["half_width"] / mode.pixel_aspect  # rim half-width in this mode's pixels
     by = SCANNER["half_height"]
     left = np.cross(up_dir, fwd)
-    # rim (r = 1, theta = 90 deg) and a dotted ring at theta = 45 deg (r = tan 22.5)
+    # rim (r = 1, theta = 90 deg)
     for k in range(1440):
         t = 2 * math.pi * k / 1440
         x, y = cx + ax * math.cos(t), cy - by * math.sin(t)
         _plot(frame, x, y, mode.rgb("scanner", int(round(x)), int(round(y))))
-        if k % 24 < 8:
-            r45 = math.tan(math.radians(22.5))
-            _plot(frame, cx + r45 * ax * math.cos(t), cy - r45 * by * math.sin(t), mode.solid("scanner"))
     contacts = []
     for o, c0 in zip(objs, centres):
         d = c0 / np.linalg.norm(c0)
