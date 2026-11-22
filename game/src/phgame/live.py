@@ -35,7 +35,7 @@ def arm_dirpath() -> Path:
 
 
 def build_live(out_dirpath: Path, loops: int = 1, name: str = "live", extra_defines: dict | None = None,
-               fly: bool = False, demo: bool = True) -> ArmBinary:
+               fly: bool = False, demo: bool = True, start_alt: float = FLY_START_ALT) -> ArmBinary:
     """The ARM program, rendering the orbit's poses ``loops`` times (0: for ever); with
     ``fly``, as many frames following the ship, flown by demo_keys (``demo``) or by the
     keys the host sends."""
@@ -53,7 +53,7 @@ def build_live(out_dirpath: Path, loops: int = 1, name: str = "live", extra_defi
         F.write_asm_tables(data_dirpath)
         from .radial_ref import Radial, blob_words
         import json
-        (data_dirpath / "live-flight.bin").write_bytes(words(F.block_words(F.Ship.start(alt=FLY_START_ALT))))
+        (data_dirpath / "live-flight.bin").write_bytes(words(F.block_words(F.Ship.start(alt=start_alt))))
         rad = Radial.from_geometry(json.loads(GEOMETRY_FILEPATH.read_text()))
         (data_dirpath / "live-radial.bin").write_bytes(words(blob_words(rad)))
         from . import sprites as SP

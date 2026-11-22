@@ -18,11 +18,14 @@
 \ the next while this one is drawn. Then it clears the runs (the cells the
 \ frame drawn in this buffer last time touched), draws the lines in red, then
 \ the sprites (from sideways RAM bank SPRITE_BANK: *SRLOAD the sprite file
-\ first), waits for vsync (OSBYTE 19) and flips. ACCCON bit 0 (D) picks the
+\ first), waits for a vsync at least FRAME_VSYNCS after the last flip (a
+\ steady 12.5 fps; the MOS counts vsyncs down in &0240), and flips. ACCCON bit 0 (D) picks the
 \ displayed buffer and bit 2 (X) the one the CPU writes. At the end it
 \ prints the frame count and the time (OS clock, hex centiseconds).
 
 MAGIC     = &FE
+VSYNC_COUNT = &0240     \ the MOS decrements it at each vsync
+FRAME_VSYNCS = 4        \ a frame every 4 vsyncs: 12.5 fps, steady
 WRCHV     = &020E
 R1STATUS  = &FEE0
 R1DATA    = &FEE1
@@ -79,10 +82,13 @@ INCLUDE "sprite.asm"
         LDA #1 : JSR line_colour
         LDA #1 : LDX #LO(t0) : LDY #HI(t0) : JSR OSWORD
         LDA ACCCON : AND #&FA : ORA #&04 : STA ACCCON   \ show main, draw shadow
+        LDA VSYNC_COUNT : STA vs_last
 .frame
         BIT R1STATUS : BPL frame
         LDA R1DATA
-        CMP #&FF : BEQ finish
+.frame_got
+        CMP #&FF : BNE frame_more : JMP finish
+.frame_more
         STA f_count
         JSR read_frame
         JSR read_sprites
@@ -114,7 +120,10 @@ INCLUDE "sprite.asm"
         LDX s_i : INX : JMP next_sprite
 .sprites_drawn
         INC f_frames : BNE nc : INC f_frames+1
-.nc     LDA #19 : JSR OSBYTE                             \ wait for vsync
+.nc     LDA VSYNC_COUNT                                  \ wait for a vsync, until FRAME_VSYNCS
+.nc1    CMP VSYNC_COUNT : BEQ nc1                        \ have passed since the last flip
+        LDA vs_last : SEC : SBC VSYNC_COUNT : CMP #FRAME_VSYNCS : BCC nc
+        LDA VSYNC_COUNT : STA vs_last
         LDA ACCCON : EOR #&05 : STA ACCCON               \ flip: show what we drew
         JSR send_keys
         JMP frame
@@ -146,6 +155,7 @@ INCLUDE "sprite.asm"
 .sk2    RTS
 .key_codes                      \ bit 0 up: Z X K M Space C L ; (negative INKEY codes)
         EQUB 256 - 98, 256 - 67, 256 - 71, 256 - 102, 256 - 99, 256 - 83, 256 - 87, 256 - 88
+.vs_last EQUB 0                 \ the vsync count at the last flip
 .k_i    EQUB 0
 .k_mask EQUB 0
 

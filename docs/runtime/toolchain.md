@@ -113,11 +113,11 @@ in Beebium.
 | Disc | Checks | Expected screen |
 |---|---|---|
 | `hello-aes.adl` | the Gotek reads our `.adl`; ADFS loads across the Tube into the ARM; `SWI &0` WriteC; `SWI &11` Exit | banner, `*RUN HELLO`, `Hello from the ARM1`, `Finished after 0.0x sec.`, `A*` |
-| `frame-aes.adl` | the whole terrain pipeline at the real machine's speed | about 20 s of red terrain flying past, then `FRAMES=&00FA CS=&nnnn`. Beebium gives CS=&0679 (1657 cs, 15.09 fps; 13.0 fps with the first host, which cleared every row below the highest line); the real CS is what we want |
+| `frame-aes.adl` | the whole terrain pipeline at the real machine's speed | about 20 s of red terrain flying past, then `FRAMES=&00FA CS=&nnnn`. Beebium gives CS=&07D0 (2000 cs: 12.50 fps, the host's lock; 15.09 fps unlocked); the real CS is what we want |
 | `orbit-aes.adl` | `frame-aes` looping for ever: a demo | the terrain orbit until Break |
-| `live-aes.adl` | the ARM rendering every frame itself, at the real machine's speed | a second's pause, the orbit once, then `FRAMES=&00FA CS=&nnnn`. Beebium gives CS=&065E (1630 cs, 15.34 fps; &082F, 11.93 fps, before the culling work) |
+| `live-aes.adl` | the ARM rendering every frame itself, at the real machine's speed | a second's pause, the orbit once, then `FRAMES=&00FA CS=&nnnn`. Beebium gives CS=&07D2 (2002 cs: 12.49 fps, the lock; 15.34 fps unlocked) |
 | `live-orbit-aes.adl` | `live-aes` looping for ever: a demo | the live orbit until Break |
-| `fly-aes.adl` | the ship's flight and the chase camera worked out on the ARM, every frame rendered from them | the ship (a sprite, from sideways RAM) and the terrain as the prototype's demo flies it at 1.36 R, 250 frames, then `FRAMES=&00FA CS=&nnnn`. Beebium gives CS=&0798 (1944 cs, 12.86 fps) |
+| `fly-aes.adl` | the ship's flight and the chase camera worked out on the ARM, every frame rendered from them | the ship (a sprite, from sideways RAM) and the terrain as the prototype's demo flies it at 1.36 R, 250 frames, then `FRAMES=&00FA CS=&nnnn`. Beebium gives CS=&0804 (2052 cs, 12.18 fps: the ARM overruns 80 ms on some frames at this height) |
 | `fly-demo-aes.adl` | `fly-aes` for ever: a demo | flying until Break |
 | `play-aes.adl` | flying it yourself: the host reads the keys and sends them to the ARM | the ship and the terrain as you fly: Z/X bank, K/M climb/descend, Space thrust, C reverse. No collisions yet. Break to stop |
 | `stream-aes.adl` | host code runs from `*RUN` of an `&FFFF2000` file; raw R1 stream, ARM to host, 16 KB; the real host's speed | `HOST EOR=D2 CS=&0012`, `ARM  EOR=D2`, `Finished after ...`. The two EORs must match; CS is the time in hex centiseconds (18 in Beebium) |
@@ -403,3 +403,31 @@ prototype uses for its altimeter, collisions and occlusion.
 * **The stream.** After the lines: a count, then left, top, sprite number a
   sprite. The ARM adds each sprite's rectangle of cells to the frame's dirty
   cells, so the next clear of that buffer takes it away.
+
+## A steady 12.5 fps, and the headroom
+
+The host flips at a vsync at least four after the last flip (`FRAME_VSYNCS`;
+the MOS counts vsyncs down in &0240), so frames come every 80 ms, or 100 ms
+when one is late. Measured per frame in Beebium while the ship flies the
+demo route (`headroom` measurements: each processor's phases by debugger
+cycle counts):
+
+| | at 1.2 R (the prototype's start) | at 1.36 R (the demo route) |
+|---|---|---|
+| host: read, clear, lines, sprite | 90k cycles (45 ms), at most 108k | 102k (51 ms), at most 114k |
+| host: spare in 160k | **about 70k cycles (35 ms)** | about 58k |
+| ARM: fly and render | 61.3 ms (at most 69.3) | 71.8 ms (at most 80.5) |
+| ARM: dirty cells and sending | 10.4 ms | 12.5 ms |
+| ARM: spare in 80 ms | **about 8 ms** (a frame now and then over) | none: about 84 ms, 12.18 fps |
+
+The terrain's cost grows with altitude, because the camera pulls back with
+the ship's clearance and sees more: about 54 lines a frame at 1.15 R, 58 at
+1.2, 79 at 1.36 and 90 at the 1.45 ceiling (147 at most).
+
+* **Host.** A ship-sized sprite costs 2-3.5k cycles, so about 70k spare is
+  room for some 20 or more sprites a frame.
+* **ARM.** The limit. Game logic (raiders, humans, bombs) is a few hundred
+  microseconds, but sprite occlusion must not march lines of sight through
+  the terrain index as the prototype does (about 0.4 ms a step): testing each
+  sprite against the skyline at its depth in the front-to-back pass costs
+  next to nothing.

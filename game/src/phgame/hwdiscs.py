@@ -123,14 +123,16 @@ def live_orbit_aes(out_dirpath: Path = HW_DIRPATH) -> Path:
                     title="LIVE ORBIT", boot_option=BOOT_EXEC)
 
 
-def fly_aes(out_dirpath: Path = HW_DIRPATH, loops: int = 1, filename: str = "fly-aes.adl") -> Path:
+def fly_aes(out_dirpath: Path = HW_DIRPATH, loops: int = 1, filename: str = "fly-aes.adl",
+            start_alt: float | None = None) -> Path:
     """The ship flying over the planetoid, the ARM working out its flight and the chase
     camera (arm/flight.s, after the browser prototype) and rendering every frame; the keys
     are the prototype's demo (thrust; 4 s level, 4 s banking left, 4 s right) until the
     host sends real ones. 250 frames, then FRAMES=&00FA CS=&nnnn (loops=0: for ever)."""
     from .live import build_live
     h = hostbuild.build(GAME_DIRPATH / "host" / "hframe.asm", out_dirpath / "host", "hframe.bin")
-    a = build_live(out_dirpath / "arm-fly", loops=loops, name="fly", fly=True)
+    from .live import FLY_START_ALT
+    a = build_live(out_dirpath / "arm-fly", loops=loops, name="fly", fly=True, start_alt=start_alt or FLY_START_ALT)
     return make_adl(out_dirpath / filename,
                     [boot_file(SPRITE_LOAD, "*RUN HFRAME", "*RUN FLY"),
                      DiscFile("HFRAME", h.data, h.io_load, h.io_load), sprite_file(),
