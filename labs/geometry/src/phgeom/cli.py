@@ -35,12 +35,11 @@ GALLERY_PLANETOIDS = [
     # planetoid-1's layout with the original, steeper slopes, for comparison
     ("planetoid-1-steep", 1, {"primary": {"aspect": {"kind": "uniform", "min": 0.35, "max": 0.75},
                                            "tall_probability": 0.08, "tall_aspect_factor": 1.9}}),
-    ("planetoid-1-s80", 1, {"secondary": {"count": 80}}),
-    ("planetoid-3-s160", 3, {"primary": {"count": 110}, "secondary": {"count": 160}}),
 ]
-# Refinement does not yet converge reliably with many secondaries (see
-# docs/geometry/construction.md section 6.1), so these are built unrefined.
-GALLERY_UNREFINED = {"planetoid-1-s80", "planetoid-3-s160"}
+# Secondary pyramids were dropped from the game design (docs/decisions.md);
+# the generator still supports them, and the hand-built scenes pierce, graze
+# and ridge still exercise them. Models built unrefined, if any:
+GALLERY_UNREFINED: set[str] = set()
 
 
 def make_scene(name: str, seed: int, primaries: int | None, secondaries: int | None, params_json: str | None) -> Scene:
