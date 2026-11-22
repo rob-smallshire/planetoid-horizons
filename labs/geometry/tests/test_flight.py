@@ -54,3 +54,28 @@ def test_camera_lags_then_catches_up():
 def test_route_is_deterministic():
     a, b = route("figure8"), route("figure8")
     assert len(a) == len(b) and all(np.array_equal(p.u, q.u) for p, q in zip(a, b))
+
+
+def test_autopilot_clears_terrain(tmp_path):
+    import subprocess
+
+    from phgeom.cli import PHBREP_FILEPATH
+    from phgeom.radial_index import RadialIndex
+    from phgeom.scene import generate_planetoid
+    from phgeom.validate import Brep
+
+    if not PHBREP_FILEPATH.exists():
+        pytest.skip("phbrep not built")
+    s = generate_planetoid(5, {"primary": {"count": 40, "tall_probability": 0.3}})
+    sp, bp = tmp_path / "s.scene.json", tmp_path / "s.brep.json"
+    s.save(sp)
+    subprocess.run([str(PHBREP_FILEPATH), str(sp), "-o", str(bp), "--quiet"], check=True)
+    ix = RadialIndex(Brep.load(bp), 16)
+    poses = fly([(6.0, 0.0), (9.0, 1.0), (6.0, -0.6), (6.0, 0.0)], U0, H0, FlightModel(), terrain=ix.radius)
+    clearance = [p.altitude - p.terrain for p in poses]
+    assert min(clearance) > 0  # never inside the terrain, even in tight turns
+    assert any(p.altitude > FlightModel().cruise_altitude + 0.05 for p in poses)  # it did climb
+    assert {p.pitch for p in poses} >= {-1, 0, 1}  # and showed all three pitches
+    # without terrain the altitude is constant
+    flat = fly([(5.0, 0.5)], U0, H0)
+    assert len({round(p.altitude, 12) for p in flat}) == 1

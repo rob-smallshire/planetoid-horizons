@@ -74,7 +74,8 @@ MODES = {
 }
 SCANNER_ROWS = 64  # reserved band at the top
 ROTATIONS_DEG = (-30.0, -15.0, 0.0, 15.0, 30.0)
-SIZE_STEPS = {"raider": (4, 6, 9, 13), "mothership": (8, 12, 17, 24), "human": (4, 6, 8), "ship": (10,)}
+SIZE_STEPS = {"raider": (4, 6, 9, 13), "mothership": (8, 12, 17, 24), "human": (4, 6, 8), "ship": (10,),
+              "ship-up": (12,), "ship-down": (8,)}
 SIZE_SCALE = {"mothership": 1.6}
 SHIP_BANK_LEAN_DEG = 30.0  # on-screen lean of the ship sprite at full bank  # sprites may be drawn larger than the objects' nominal sizes
 
@@ -159,7 +160,28 @@ def _ship(x, y):
     return None
 
 
-DESIGNS = {"raider": _art(RAIDER_ART), "mothership": _art(MOTHERSHIP_ART), "human": (_human, 1.0), "ship": (_ship, 2.3)}
+def _ship_up(x, y):
+    # Nose up: a taller arrowhead, with the magenta belly showing below.
+    if -0.5 <= y <= 0.5 and abs(x) <= 0.95 * (0.5 - y):
+        if y < -0.05 and abs(x) < 0.95 * (0.5 - y) - 0.12:
+            return "magenta"
+        return "white"
+    return None
+
+
+def _ship_down(x, y):
+    # Nose down: a flatter arrowhead seen more from above, canopy showing.
+    if -0.32 <= y <= 0.32 and abs(x) <= 1.6 * (0.32 - y):
+        if abs(x) < 0.18 and 0.0 < y < 0.16:
+            return "cyan"
+        if y < -0.24 and abs(x) < 0.25:
+            return "magenta"
+        return "white"
+    return None
+
+
+DESIGNS = {"raider": _art(RAIDER_ART), "mothership": _art(MOTHERSHIP_ART), "human": (_human, 1.0), "ship": (_ship, 2.3),
+           "ship-up": (_ship_up, 2.0), "ship-down": (_ship_down, 2.4)}
 
 
 @lru_cache(maxsize=None)
@@ -435,8 +457,9 @@ def simulate(brep: Brep, cam: Camera, frames: int, frames_dirpath: Path, seed: i
         up_dir, fwd = pose.u, pose.heading
         cam_fwd = pose.cam_heading
         ship = pose.altitude * R * up_dir
-        eye = ship - cam.back * R * cam_fwd + cam.up * R * up_dir
-        target = ship + cam.ahead * R * cam_fwd - cam.look_drop * R * up_dir
+        ref = (pose.cam_altitude or pose.altitude) * R * up_dir  # camera follows a lagged altitude
+        eye = ref - cam.back * R * cam_fwd + cam.up * R * up_dir
+        target = ref + cam.ahead * R * cam_fwd - cam.look_drop * R * up_dir
         right, cup, cfwd = _look_at(eye, target, up_dir)
 
         def project_ndc(p):
@@ -506,7 +529,8 @@ def simulate(brep: Brep, cam: Camera, frames: int, frames_dirpath: Path, seed: i
                 lean = math.degrees(math.atan2((tx - sx) * mode.pixel_aspect, -(ty - sy)))
             lean -= SHIP_BANK_LEAN_DEG * pose.bank  # banking left leans the top left
             ri = min(range(len(ROTATIONS_DEG)), key=lambda i: abs(ROTATIONS_DEG[i] - lean))
-            blit(frame, sprite("ship", SIZE_STEPS["ship"][0], ri, mk), sx, sy, top_row=SCANNER_ROWS)
+            kind = {1: "ship-up", -1: "ship-down"}.get(pose.pitch, "ship")
+            blit(frame, sprite(kind, SIZE_STEPS[kind][0], ri, mk), sx, sy, top_row=SCANNER_ROWS)
 
             # Scanner band: the stereographic disc of the ship's hemisphere,
             # viewed obliquely like Elite's scanner, with height sticks.

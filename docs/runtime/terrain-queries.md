@@ -78,3 +78,27 @@ The figure-of-eight route at a constant 1.12R passes *through* terrain in
 2.7% of frames, up to 0.2R deep, through the tall peaks (terrain under the
 route reaches 1.32R). The game will need either an altitude at which flight
 is safe or a pilot who climbs. The altimeter makes either visible.
+
+## Altitude control and terrain-following autopilot
+
+`labs/geometry/src/phgeom/flight.py` gives the ship an altitude state with
+an eased vertical speed (lag 0.3 s), limited to a climb of 0.25R/s and a
+descent of 0.12R/s. The autopilot holds the cruise altitude (1.12R) but
+climbs to clear, by 0.04R, the highest terrain on the ship's *predicted*
+path over the next 1.5 s. The prediction uses 10 terrain queries per frame,
+following the current turn rate.
+
+* Looking straight ahead along the heading is not enough. In a tight turn
+  it looks outside the curve and misses the peak the ship is turning into:
+  the first version clipped a peak by 0.003R mid-loop. Following the
+  predicted arc fixed it, with no extra cost.
+* On the figure-of-eight route, minimum clearance is **0.035R** (none
+  inside terrain, against 2.7% of frames inside at constant altitude). The
+  altitude ranges from 1.11R to 1.38R.
+* The ship sprite shows three pitches, chosen from the vertical speed: nose
+  up (taller, magenta belly showing) above 25% of the climb limit, nose
+  down (flatter, canopy showing) below 25% of the descent limit, and level
+  otherwise. Each pitch combines with the five bank leans, giving 15
+  pre-rendered variants.
+* The chase camera follows a lagged altitude (0.5 s), so a climb shows as
+  the ship rising on screen before the camera catches up.

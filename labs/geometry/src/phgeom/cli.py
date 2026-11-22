@@ -302,8 +302,10 @@ def main(argv: list[str] | None = None) -> int:
             flight = None
             if a.flight:
                 from .flight import route
+                from .radial_index import RadialIndex
 
-                flight = route(a.flight, a.seed)
+                # fly the route with the terrain-following autopilot
+                flight = route(a.flight, a.seed, terrain=RadialIndex(brep, 32).radius)
             stats = simulate(brep, CAMERAS[a.camera], a.frames, Path(d), a.seed, mode_keys=keys, flight=flight)
             for mk in keys:
                 sx = 1920 // MODES[mk].width // 2  # 960 pixels wide
