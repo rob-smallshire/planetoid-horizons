@@ -17,13 +17,13 @@ CTX = dict(FRAME=0, EYE=4, BASIS=16, FX=52, FY=56, ZNEAR=60, VERTS=64, FACES=68,
            NEDGES=80, CAM=84, PROJ=88, FRONT=92, SCREEN=96, A=100, B=112, MOVED=124,
            BINS=128, NBINS=132, VISBINS=136, ESTAMP=140, BINPTR=144, BINLEFT=148, VISEND=152, ELIST=156, ELEFT=160,
            RFX=164, RFY=168, GLIST=172, GEND=176, PLOFF=180, LINES=184, LPTR=188, EREC=192, ENT=196,
-           ENTLEFT=200, GPTR=204, RUNA=208, RUNB=216, FOWN=224, MSTART=228, OFACE=232, OLO=236, OHI=240,
+           ENTLEFT=200, GPTR=204, RUNA=208, RUNB=216, FOWN=224, MSTART=228, OFACE=232, OLO=236, OHI=240, ORDER=244,
            HORIZON=256, OWNER=896, LIVE=1536)
 CTX_BYTES = 2048  # the skyline's two columns of 160 words, then a group's live edges (64 at most)
 BIN_WORDS = 16  # cx cy cz rl_near rl_side rl_topbottom faces nfaces edges nedges - ...
 FACE_WORDS = 8  # nx ny nz offset<<14 gid group_pointer - -
 EDGE_WORDS = 8  # v0 v1 f0 f1 drawable - - -
-SCREEN_WORDS = 8  # stamp xa ya iza xb yb izb done_stamp
+SCREEN_WORDS = 16  # stamp xa ya iza xb yb izb tested_stamp raised_stamp - ...
 GROUP_WORDS = 8  # stamp key gid points npoints entries nentries -
 ENTRY_WORDS = 5  # screen_record|drawable frontA faceA frontB faceB
 PLANE_WORDS = 8  # stamp ncx ncy ncz d - - - (per face, the owner test's camera-space plane)
@@ -54,8 +54,9 @@ class Layout:
         visbins = estamp + 4 * ne  # the frame's visible bins, as pointers
         screen = visbins + 4 * nb
         planes = screen + 4 * SCREEN_WORDS * ne
-        glist = planes + 4 * PLANE_WORDS * nf  # the frame's groups, as pointers, then sorted
-        lines = glist + 4 * len(group_ids(g))  # the line count, then x0 y0 x1 y1 bytes per line
+        glist = planes + 4 * PLANE_WORDS * nf  # the frame's new groups, as pointers
+        order = glist + 4 * len(group_ids(g))  # the end, then the frame's groups in order (kept)
+        lines = order + 4 + 4 * len(group_ids(g))  # the line count, then x0 y0 x1 y1 bytes per line
         end = lines + 4 + 4 * MAX_LINES
         verts = self.geom
         faces = verts + 12 * nv
@@ -72,7 +73,7 @@ class Layout:
         assert all(a[1] <= b[0] for a, b in zip(regions, regions[1:])), regions
         assert self.stack_top <= self.ctx
         return dict(cam=cam, proj=proj, front=front, estamp=estamp, visbins=visbins, screen=screen,
-                    planes=planes, glist=glist, lines=lines, end=end,
+                    planes=planes, glist=glist, order=order, lines=lines, end=end,
                     verts=verts, faces=faces, edges=edges, bins=bins, lists=lists, groups=groups, geom_end=geom_end)
 
 
@@ -204,6 +205,7 @@ def context(g: Geometry, pose: dict, frame: int, places: dict[str, int]) -> byte
     put("RFX", g.rfx)
     put("RFY", g.rfy)
     put("GLIST", places["glist"])
+    put("ORDER", places["order"])
     put("PLOFF", places["planes"] - places["faces"])
     put("LINES", places["lines"])
     return words(c)

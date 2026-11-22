@@ -343,6 +343,7 @@ def render_frame(g: Geometry, pose: dict, owner_test: bool = True, stats: FrameS
     horizon = [Y_MAX] * W
     owner = [-1] * W
     done: set[int] = set()
+    raised: set[int] = set()  # raising the skyline with an edge a second time changes nothing
     lines = []
     planes: dict[int, tuple] = {}  # owner face -> camera-space plane, made when first needed
 
@@ -377,6 +378,9 @@ def render_frame(g: Geometry, pose: dict, owner_test: bool = True, stats: FrameS
                 else:
                     k += 1
         for i in g_edges:
+            if i in raised:
+                continue
+            raised.add(i)
             ef = [f for f in g.edges[i]["faces"] if f in gfaces]
             f_own = ef[0] if ef else gfaces[0]
             for x16, y16 in samples(*screen[i]):

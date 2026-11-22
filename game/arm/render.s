@@ -6,7 +6,7 @@
 @ Routines may corrupt R0-R9 and R12 unless they say otherwise.
 @
 @ Output: for each candidate edge that survives the clip, a record of
-@ SCREEN_WORDS words at SCREEN + 32 * edge: the frame's stamp, then
+@ SCREEN_WORDS words at SCREEN + 64 * edge: the frame's stamp, then
 @ xa ya iza xb yb izb (sub-pixels and 1/z, ends in the edge's vertex order).
 
         .equ    CTX_FRAME, 0
@@ -54,6 +54,7 @@
         .equ    CTX_OFACE, 232
         .equ    CTX_OLO, 236
         .equ    CTX_OHI, 240
+        .equ    CTX_ORDER, 244
         .equ    CTX_HORIZON, 256
         .equ    CTX_OWNER, 896
         .equ    CTX_LIVE, 1536
@@ -278,7 +279,7 @@ do_edge:
         bl      project_vertex
 4:      ldr     r0, [r13, #4]
         ldr     r1, [r10, #CTX_SCREEN]
-        add     r1, r1, r0, lsl #5
+        add     r1, r1, r0, lsl #6
         ldr     r2, [r10, #CTX_FRAME]
         stmia   r1, {r2, r5, r6, r7}
         ldr     r0, [r10, #CTX_MOVED]   @ end b
@@ -293,7 +294,7 @@ do_edge:
         bl      project_vertex
 6:      ldr     r0, [r13, #4]
         ldr     r1, [r10, #CTX_SCREEN]
-        add     r1, r1, r0, lsl #5
+        add     r1, r1, r0, lsl #6
         add     r1, r1, #16
         stmia   r1, {r5, r6, r7}
 edge_dropped:
@@ -531,12 +532,41 @@ render_frame:
         bl      skyline
         ldmfd   r13!, {pc}
 
-@ Each listed group's key (the largest squared distance from the eye to its
-@ points), then the list sorted by (key, gid), by insertion.
+@ The frame's groups in order, at CTX_ORDER (a word holding the end, then the
+@ group pointers). Last frame's order, less the groups gone, comes first,
+@ then the frame's new groups (CTX_GLIST, from stage 1); each group's key is
+@ its largest squared distance from the eye to its points, and the list is
+@ sorted by (key, gid) by insertion: little to do when the view moves a little.
 order_groups:
         stmfd   r13!, {r14}
-        ldr     r4, [r10, #CTX_GLIST]
+        ldr     r9, [r10, #CTX_FRAME]
+        ldr     r4, [r10, #CTX_ORDER]
+        ldr     r5, [r4]                @ last frame's end (0: none)
+        add     r6, r4, #4              @ written
+        mov     r7, r6                  @ read
+        cmp     r5, #0
+        moveq   r5, r7
+1:      cmp     r7, r5
+        bhs     2f
+        ldr     r0, [r7], #4
+        ldr     r1, [r0]                @ still in view?
+        cmp     r1, r9
+        bne     1b
+        str     r9, [r0, #28]           @ placed
+        str     r0, [r6], #4
+        b       1b
+2:      ldr     r7, [r10, #CTX_GLIST]   @ then the new ones
         ldr     r5, [r10, #CTX_GEND]
+3:      cmp     r7, r5
+        bhs     4f
+        ldr     r0, [r7], #4
+        ldr     r1, [r0, #28]
+        cmp     r1, r9
+        strne   r0, [r6], #4
+        b       3b
+4:      str     r6, [r4]
+        add     r4, r4, #4
+        mov     r5, r6
         add     r0, r10, #CTX_EYE
         ldmia   r0, {r7, r8, r9}
 1:      cmp     r4, r5
@@ -545,25 +575,23 @@ order_groups:
         ldr     r12, [r6, #12]          @ its points
         ldr     r3, [r6, #16]           @ and their count
         mov     r2, #0
-2:      ldr     r0, [r12], #4           @ d^2 = q(2 dx) + q(2 dy) + q(2 dz)
+2:      ldmia   r12!, {r0, r1, r14}     @ d^2 = q(2 dx) + q(2 dy) + q(2 dz)
         sub     r0, r0, r7
-        ldr     r1, [r11, r0, lsl #3]
-        ldr     r0, [r12], #4
-        sub     r0, r0, r8
         ldr     r0, [r11, r0, lsl #3]
-        add     r1, r1, r0
-        ldr     r0, [r12], #4
-        sub     r0, r0, r9
-        ldr     r0, [r11, r0, lsl #3]
-        add     r1, r1, r0
-        cmp     r1, r2
-        movhi   r2, r1
+        sub     r1, r1, r8
+        ldr     r1, [r11, r1, lsl #3]
+        add     r0, r0, r1
+        sub     r14, r14, r9
+        ldr     r14, [r11, r14, lsl #3]
+        add     r0, r0, r14
+        cmp     r0, r2
+        movhi   r2, r0
         subs    r3, r3, #1
         bne     2b
         str     r2, [r6, #4]
         b       1b
-4:      ldr     r4, [r10, #CTX_GLIST]
-        ldr     r6, [r10, #CTX_GEND]
+4:      ldr     r4, [r10, #CTX_ORDER]
+        ldr     r6, [r4], #4
         add     r5, r4, #4
 5:      cmp     r5, r6
         ldmhsfd r13!, {pc}
@@ -940,11 +968,13 @@ skyline:
         ldr     r0, [r10, #CTX_LINES]
         add     r0, r0, #4
         str     r0, [r10, #CTX_LPTR]
-        ldr     r0, [r10, #CTX_GLIST]
+        ldr     r0, [r10, #CTX_ORDER]
+        add     r0, r0, #4
         str     r0, [r10, #CTX_GPTR]
 group_loop:
         ldr     r0, [r10, #CTX_GPTR]
-        ldr     r1, [r10, #CTX_GEND]
+        ldr     r1, [r10, #CTX_ORDER]
+        ldr     r1, [r1]
         cmp     r0, r1
         bhs     sky_end
         ldr     r4, [r0], #4
@@ -969,7 +999,10 @@ pass1:
         cmp     r8, r9
         bne     pass1
         mov     r8, r7
-1:      stmia   r6!, {r8, r12}
+1:      ldr     r1, [r12, #32]          @ not yet raised: live, for pass 2 (a second
+        cmp     r1, r9                  @ raise could change nothing: the skyline is
+        strne   r9, [r12, #32]          @ already at or above the edge)
+        stmneia r6!, {r8, r12}
         ldr     r1, [r12, #28]          @ not yet tested
         cmp     r1, r9
         beq     pass1
