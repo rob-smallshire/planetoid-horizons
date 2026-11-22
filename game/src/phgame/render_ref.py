@@ -124,7 +124,17 @@ def frustum_sides(g: "Geometry", c) -> tuple[int, ...]:
 
 
 def clip_camera(g: "Geometry", a, b):
-    """Clip a camera-space segment to the view: (a', b', a_moved, b_moved), or None."""
+    """Clip a camera-space segment to the view: (a', b', a_moved, b_moved), or None.
+
+    First the trivial cases from the ends' sides (cached per vertex on the ARM):
+    both outside one plane, nothing left; both inside all, unchanged. Only
+    the rest go plane by plane.
+    """
+    sides_a, sides_b = frustum_sides(g, a), frustum_sides(g, b)
+    if any(x < 0 and y < 0 for x, y in zip(sides_a, sides_b)):
+        return None
+    if min(sides_a + sides_b) >= 0:
+        return a, b, False, False
     moved_a = moved_b = False
     for k in range(5):
         sa, sb = frustum_sides(g, a)[k], frustum_sides(g, b)[k]
@@ -185,9 +195,14 @@ def samples(a, b):
     return out
 
 
-def render_frame(g: Geometry, pose: dict, owner_test: bool = True, stats: FrameStats | None = None):
-    """The frame's lines, as (x0, y0, x1, y1) in pixels."""
-    st = stats or FrameStats()
+def project_edges(g: Geometry, pose: dict, st: FrameStats | None = None):
+    """Stages 1 and 2: front faces, and each visible candidate edge's screen ends.
+
+    Returns (front, screen): front[face] is a bool; screen[edge] is
+    ((xa, ya, iza), (xb, yb, izb)) in sub-pixels and 1/z, ends in the edge's
+    own vertex order.
+    """
+    st = st or FrameStats()
     ex, ey, ez = pose["eye"]
     (rx, ry, rz), (ux, uy, uz), (fx_, fy_, fz_) = pose["basis"]
     sh = 14  # basis is 1.14
@@ -239,6 +254,15 @@ def render_frame(g: Geometry, pose: dict, owner_test: bool = True, stats: FrameS
         a, b, moved_a, moved_b = clipped
         screen[i] = (project(a) if moved_a else project_vertex(va), project(b) if moved_b else project_vertex(vb))
     st.projected_vertices = len(projected)
+
+    return front, screen
+
+
+def render_frame(g: Geometry, pose: dict, owner_test: bool = True, stats: FrameStats | None = None):
+    """The frame's lines, as (x0, y0, x1, y1) in pixels."""
+    st = stats or FrameStats()
+    ex, ey, ez = pose["eye"]
+    front, screen = project_edges(g, pose, st)
 
     # 3. groups in order
     groups: dict[int, list[int]] = {}

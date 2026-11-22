@@ -1,0 +1,12 @@
+@ Bench entry points for the renderer (run with phgame.armtime).
+        .text
+        .global start
+start:
+init_entry:
+        bl      init_squares
+init_done:
+        mov     r0, r0
+project_entry:
+        bl      project_frame
+project_done:
+        mov     r0, r0

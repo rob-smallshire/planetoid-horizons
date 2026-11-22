@@ -20,6 +20,16 @@ class LintError(RuntimeError):
     pass
 
 
+class BuildError(RuntimeError):
+    pass
+
+
+def _run(cmd: list[str]) -> None:
+    out = subprocess.run(cmd, capture_output=True, text=True)
+    if out.returncode:
+        raise BuildError(f"{cmd[0]} failed:\n{out.stdout}{out.stderr}")
+
+
 @dataclass
 class ArmBinary:
     name: str
@@ -43,19 +53,19 @@ def build(source_filepaths: list[Path], out_dirpath: Path, name: str, load_addre
           defines: dict[str, int] | None = None) -> ArmBinary:
     out_dirpath.mkdir(parents=True, exist_ok=True)
     objects = []
-    for src in source_filepaths:
-        obj = out_dirpath / (Path(src).stem + ".o")
+    for k, src in enumerate(source_filepaths):
+        obj = out_dirpath / f"{k:02d}-{Path(src).stem}.o"  # numbered: two sources may share a name
         cmd = [AS, "-mcpu=arm2", "-mfpu=softfpa", "--fatal-warnings", "-o", str(obj), str(src)]
         for inc in include_dirpaths:
             cmd += ["-I", str(inc)]
         for k, v in (defines or {}).items():
             cmd += [f"--defsym={k}={v}"]
-        subprocess.run(cmd, check=True, capture_output=True, text=True)
+        _run(cmd)
         objects.append(obj)
     elf = out_dirpath / f"{name}.elf"
     # one flat image: .text (code and its data), then .data and .bss, from load_address
-    subprocess.run([LD, "-nostdlib", "--no-warn-rwx-segments", "-N", f"-Ttext=0x{load_address:X}",
-                    "-e", "start", "-o", str(elf), *map(str, objects)], check=True, capture_output=True, text=True)
+    _run([LD, "-nostdlib", "--no-warn-rwx-segments", "-N", f"-Ttext=0x{load_address:X}",
+          "-e", "start", "-o", str(elf), *map(str, objects)])
     binary = out_dirpath / f"{name}.bin"
     subprocess.run([OBJCOPY, "-O", "binary", str(elf), str(binary)], check=True)
     symbols = {}
