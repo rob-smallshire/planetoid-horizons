@@ -400,8 +400,9 @@ def project_edges(g: Geometry, pose: dict, st: FrameStats | None = None, use_bin
 
 
 def render_frame(g: Geometry, pose: dict, owner_test: bool = True, stats: FrameStats | None = None,
-                 use_bins: bool = True):
-    """The frame's lines, as (x0, y0, x1, y1) in pixels."""
+                 use_bins: bool = True, skyline: list | None = None):
+    """The frame's lines, as (x0, y0, x1, y1) in pixels. (skyline: given, it is made the
+    finished skyline, Y16 a column.)"""
     st = stats or FrameStats()
     ex, ey, ez = pose["eye"]
     front, screen = project_edges(g, pose, st, use_bins)
@@ -477,6 +478,8 @@ def render_frame(g: Geometry, pose: dict, owner_test: bool = True, stats: FrameS
                     horizon[c] = y16
                     owner[c] = f_own
     st.lines = len(lines)
+    if skyline is not None:
+        skyline[:] = horizon
     return lines
 
 

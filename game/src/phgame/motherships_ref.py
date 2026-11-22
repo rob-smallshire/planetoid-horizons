@@ -1,0 +1,155 @@
+"""The motherships: wireframe octahedra in the sky, in integers, exactly as the ARM draws them
+(arm/motherships.s).
+
+Three, in the prototype's starting directions (the geometry's "motherships"),
+centred at MS_RADIUS: a yellow pyramid pointing up, away from the planetoid,
+on an inverted green one, sharing a square middle; a regular octahedron of
+half-height MS_HALF, its axis the radial, its middle's corners along a fixed
+tangent pair.
+
+They sit above the highest the camera goes (their lowest point, 1.78 R, over
+its 1.735 R), and a sight line is never farther from the centre than its
+farther end, so no mothership is ever in front of terrain: drawing one needs
+only its own back faces hidden (an edge is drawn if either of its faces faces
+the eye), and the terrain in front of it. Each front edge is clipped and
+projected as the terrain's are, and its samples are visible where they are
+above the finished skyline (with the renderer's tolerance): those runs are
+its lines, yellow (the middle square and the upper edges) then green (the
+lower), after the terrain's. (The ARM first skips a mothership whose bounding
+sphere is wholly outside a clip plane: none of its edges would survive.)
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+from .render_ref import TOL, clip_camera, m16, project_point, samples
+
+S = 8192
+MS_RADIUS = round(1.9 * S)
+MS_HALF = round(0.12 * S)
+YELLOW, GREEN = 3, 2
+
+# vertices: 0 the top, 1 the bottom, 2-5 the middle's corners in turn
+# faces: 0-3 upper (top, m_i, m_i+1), 4-7 lower (bottom, m_i+1, m_i)
+FACES = [(0, 2 + i, 2 + (i + 1) % 4) for i in range(4)] + [(1, 2 + (i + 1) % 4, 2 + i) for i in range(4)]
+# edges (a, b, face, face, colour): the middle square and the upper ridges yellow, the lower green
+EDGES = ([(2 + i, 2 + (i + 1) % 4, i, 4 + i, YELLOW) for i in range(4)]
+         + [(0, 2 + i, (i - 1) % 4, i, YELLOW) for i in range(4)]
+         + [(1, 2 + i, 4 + (i - 1) % 4, 4 + i, GREEN) for i in range(4)])
+YELLOW_EDGES = 8
+
+
+@dataclass
+class Mothership:
+    verts: list         # 6 world points
+    faces: list         # 8 (normal 1.14, offset): front if normal . eye > offset
+
+
+def build(doc: dict) -> list[Mothership]:
+    """The motherships, from the geometry's directions (floats, offline, then rounded)."""
+    out = []
+    for d in doc["motherships"]:
+        u = [c / math.sqrt(sum(x * x for x in d)) for c in d]
+        ref = (0.0, 0.0, 1.0) if abs(u[2]) < 0.9 else (1.0, 0.0, 0.0)
+        e1 = cross(u, ref)
+        n1 = math.sqrt(sum(x * x for x in e1))
+        e1 = [c / n1 for c in e1]
+        e2 = cross(u, e1)
+        c = [MS_RADIUS * x for x in u]
+        pts = [[ci + MS_HALF * ui for ci, ui in zip(c, u)], [ci - MS_HALF * ui for ci, ui in zip(c, u)]]
+        for k in range(4):
+            v = [e1, e2, [-x for x in e1], [-x for x in e2]][k]
+            pts.append([ci + MS_HALF * vi for ci, vi in zip(c, v)])
+        verts = [tuple(round(x) for x in p) for p in pts]
+        faces = []
+        for a, b, cc in FACES:
+            n = cross([q - p for p, q in zip(pts[a], pts[b])], [q - p for p, q in zip(pts[a], pts[cc])])
+            mid = [(pts[a][k] + pts[b][k] + pts[cc][k]) / 3 for k in range(3)]
+            if sum(ni * (mi - ci) for ni, mi, ci in zip(n, mid, c)) < 0:
+                n = [-x for x in n]
+            ln = math.sqrt(sum(x * x for x in n))
+            n14 = tuple(round(x / ln * (1 << 14)) for x in n)
+            faces.append((n14, plane_value(n14, verts[a])))
+        out.append(Mothership(verts, faces))
+    return out
+
+
+def cross(a, b):
+    return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+
+
+def plane_value(n, x) -> int:
+    return m16(n[0], x[0]) + m16(n[1], x[1]) + m16(n[2], x[2])
+
+
+def to_camera(pose: dict, p) -> tuple[int, int, int]:
+    d = [a - b for a, b in zip(p, pose["eye"])]
+    return tuple((m16(d[0], row[0]) + m16(d[1], row[1]) + m16(d[2], row[2])) >> 14 for row in pose["basis"])
+
+
+def fronts(ms: Mothership, eye) -> list[bool]:
+    return [plane_value(n, eye) > offset for n, offset in ms.faces]
+
+
+def frame_lines(g, pose: dict, ships: list[Mothership], skyline: list[int]) -> tuple[list, list]:
+    """The motherships' lines for a frame, given the terrain's finished skyline (Y16 a
+    column): (yellow lines, green lines), each (x0, y0, x1, y1) in pixels."""
+    front = [fronts(ms, pose["eye"]) for ms in ships]
+    cam = [[to_camera(pose, v) for v in ms.verts] for ms in ships]
+    out = {YELLOW: [], GREEN: []}
+    for colour in (YELLOW, GREEN):
+        for s in range(len(ships)):
+            for a, b, fa, fb, c in EDGES:
+                if c != colour or not (front[s][fa] or front[s][fb]):
+                    continue
+                clipped = clip_camera(g, cam[s][a], cam[s][b])
+                if clipped is None:
+                    continue
+                ea, eb = project_point(g, clipped[0]), project_point(g, clipped[1])
+                run = None
+                for x16, y16 in samples(ea, eb):
+                    if y16 < skyline[x16 >> 4] + TOL:
+                        run = ((x16, y16) if run is None else run[0], (x16, y16))
+                    elif run is not None:
+                        out[colour].append(line(run))
+                        run = None
+                if run is not None:
+                    out[colour].append(line(run))
+    return out[YELLOW], out[GREEN]
+
+
+def line(run) -> tuple[int, int, int, int]:
+    (xa, ya), (xb, yb) = run
+    return xa >> 4, ya >> 4, xb >> 4, yb >> 4
+
+
+def sent_counts(n_terrain: int, n_yellow: int, n_green: int, most: int = 254) -> tuple[int, int, int]:
+    """The lines a frame sends (at most ``most``, the first kept) and, of them, how many are
+    yellow and green (the last ones)."""
+    sent = min(n_terrain + n_yellow + n_green, most)
+    yellow = max(0, min(n_yellow, sent - n_terrain))
+    green = max(0, sent - n_terrain - n_yellow)
+    return sent, yellow, green
+
+
+def write_asm_tables(dirpath, ships: list[Mothership]) -> None:
+    """motherships-tables.s for arm/motherships.s: the edges (shared), then each mothership's
+    vertices and faces."""
+    from pathlib import Path
+    lines = ["@ Generated by phgame.motherships_ref.write_asm_tables: do not edit.",
+             f"        .equ    NSHIPS, {len(ships)}",
+             f"        .equ    YELLOW_EDGES, {YELLOW_EDGES}",
+             f"        .equ    NEDGES, {len(EDGES)}",
+             "ms_edges:                               @ vertex a, vertex b, face, face"]
+    lines += [f"        .word   {a}, {b}, {fa}, {fb}" for a, b, fa, fb, _ in EDGES]
+    lines += [f"        .equ    MS_HALF, {MS_HALF}",
+              f"        .equ    MS_CULL, {MS_HALF * 4900}  @ the radius times at least the side planes' normals"]
+    lines.append("ms_table:                               @ each: 6 vertices, 8 faces (normal, offset), centre")
+    for ms in ships:
+        lines.append("        .word   " + ", ".join(str(c) for v in ms.verts for c in v))
+        lines.append("        .word   " + ", ".join(str(c) for n, off in ms.faces for c in (*n, off)))
+        lines.append("        .word   " + ", ".join(str((a + b) // 2) for a, b in zip(ms.verts[0], ms.verts[1])))
+    Path(dirpath).mkdir(parents=True, exist_ok=True)
+    (Path(dirpath) / "motherships-tables.s").write_text("\n".join(lines) + "\n")

@@ -27,12 +27,17 @@ def frames(data: bytes):
     return out
 
 
-def expected_pixels(lines, tmp_path):
+def expected_pixels(lines, tmp_path, yellow: int = 0, green: int = 0):
+    """The lines as the host draws them: red, but the last ``yellow + green`` yellow then green."""
     b = hostbuild.build(GAME_DIRPATH / "host" / "line2_bench.asm", tmp_path / "l2", "line2.bin")
     cpu = Host6502(b)
     cpu.mem[0x3000:0x8000] = [0] * 0x5000
     cpu.call(b.symbols["line_colour"], a=1)
-    for line in lines:
+    for k, line in enumerate(lines):
+        if k == len(lines) - yellow - green:
+            cpu.call(b.symbols["line_colour"], a=3)
+        if k == len(lines) - green:
+            cpu.call(b.symbols["line_colour"], a=2)
         cpu.mem[0x80:0x84] = list(line)
         cpu.call(b.symbols["line"])
     return mode2_pixels(cpu.mem)

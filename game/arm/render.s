@@ -106,6 +106,7 @@
 
         .text
         .global render_frame, project_frame, faces_done, order_groups, skyline, project, isqrt
+        .global clip_camera, sky_edge
 
 project_frame:
         stmfd   r13!, {r14}
@@ -1014,6 +1015,27 @@ Z\@:    mov     r3, #0
         .subsection 0
         .endm
 
+@ sky_edge's body: visible above the finished skyline (with TOL), no owner
+@ test; runs as in pass 1, but no raises.
+        .macro  sky_sample maj
+        mov     r0, r4, lsr #4
+        add     r0, r10, r0, lsl #2
+        ldr     r1, [r0, #CTX_HORIZON]
+        add     r1, r1, #TOL
+        cmp     r5, r1
+        bge     KH\@
+        cmp     r3, #0
+        streq   r4, [r10, #CTX_RUNA]    @ a run starts
+        streq   r5, [r10, #CTX_RUNA + 4]
+        orr     r3, r4, r5, lsl #16
+        orr     r3, r3, #0x80000000
+        b       KN\@
+KH\@:  cmp     r3, #0                  @ hidden: the run, if any, ends at the sample before
+        blne    emit_run
+        mov     r3, #0
+KN\@:
+        .endm
+
 @ Pass 2's body: raise the skyline, its owner R3.
         .macro  raise_sample maj
         mov     r0, r4, lsr #4
@@ -1043,6 +1065,16 @@ test_edge:
 raise_edge:
         stmfd   r13!, {r14}
         edge_samples raise_sample, owner_r3
+        ldmfd   r13!, {pc}
+
+@ CTX_EREC -> a screen record (its ends): the edge's samples above the
+@ finished skyline as lines (emit_run), as motherships_ref.frame_lines: a
+@ mothership's edge, which no terrain is ever behind. Corrupts R0-R9, R12.
+sky_edge:
+        stmfd   r13!, {r14}
+        edge_samples sky_sample, zero_r3
+        cmp     r3, #0
+        blne    emit_run
         ldmfd   r13!, {pc}
 
 @ The run from CTX_RUNA to R3's sample (X16 | Y16 << 16, bit 31 set) as a line,
