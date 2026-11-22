@@ -139,6 +139,10 @@ Rules (Defender's loop):
   the point beneath the ship within 80% of the way down the screen. It is
   never less steep than the base oblique view, and it is smoothed over
   0.4 s.
+* Apparent size is a depth cue. A raider at the same depth as your ship is
+  exactly as wide as it (11 MODE 2 pixels; the ship is 11 wide at every
+  pitch), and raider width scales as 1/depth from there. Larger size steps
+  (15 and 19 pixels wide) cover raiders nearer the camera than the ship.
 * The view also pitches with your vertical speed: up to about 15° up at
   the full climb rate and about 11° down at the full descent rate, smoothed
   over 0.3 s. Climbing lets you look up at raiders and motherships; in

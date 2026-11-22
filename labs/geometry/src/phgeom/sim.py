@@ -74,8 +74,10 @@ MODES = {
 }
 SCANNER_ROWS = 64  # reserved band at the top
 ROTATIONS_DEG = (-30.0, -15.0, 0.0, 15.0, 30.0)
-SIZE_STEPS = {"raider": (4, 6, 9, 13), "mothership": (8, 12, 17, 24), "human": (4, 6, 8), "ship": (10,),
-              "ship-up": (12,), "ship-down": (8,)}
+# Raider steps include 13 (11 MODE 2 pixels wide, exactly the ship's width at
+# every pitch) and larger ones for raiders nearer the camera than the ship.
+SIZE_STEPS = {"raider": (4, 6, 9, 13, 17, 22), "mothership": (8, 12, 17, 24), "human": (4, 6, 8), "ship": (10,),
+              "ship-up": (12,), "ship-down": (12,)}
 SIZE_SCALE = {"mothership": 1.6}
 SHIP_BANK_LEAN_DEG = 30.0  # on-screen lean of the ship sprite at full bank  # sprites may be drawn larger than the objects' nominal sizes
 

@@ -64,8 +64,18 @@ const ease = (lag) => 1 - Math.exp(-DT / lag);
 let D;            // the exported data
 let terrain;      // derived terrain structures
 
+// visible width (columns with any pixel) of a pre-rendered sprite
+const spriteWidth = (sp) => {
+  let lo = Infinity, hi = -1;
+  for (const row of sp.px) for (let i = 0; i < row.length; i++) if (row[i] !== '0') { lo = Math.min(lo, i); hi = Math.max(hi, i); }
+  return hi - lo + 1;
+};
+
 function prepare(data) {
   D = data;
+  // widths of each size step (upright), for sizing raiders relative to the ship
+  D.widths = {};
+  for (const k of Object.keys(D.sprites)) D.widths[k] = D.sprites[k].map((rots) => spriteWidth(rots[2]));
   const faces = D.faces.map((f, i) => ({ ...f, group: f.core ? -1 - i : f.pyr }));
   const groups = new Map();
   faces.forEach((f, i) => { if (!groups.has(f.group)) groups.set(f.group, []); groups.get(f.group).push(i); });
@@ -274,14 +284,26 @@ function uprightAngle(p, radial, px) {
   return Math.atan2((tip.x - px.x) * PIXEL_ASPECT, -(tip.y - px.y)) * 180 / Math.PI;
 }
 const nearestRot = (ang) => ROT.reduce((best, r, i) => (Math.abs(r - ang) < Math.abs(ROT[best] - ang) ? i : best), 0);
+// Raiders are the same size as the ship: at the ship's depth a raider is
+// exactly as wide as the ship sprite, and the width scales as 1/depth. Other
+// objects are sized from their world size.
+let shipDepth = 1;
 function drawObjectSprite(kind, p, sizeR, extraLean = 0) {
   const pr = project(p);
   if (!pr || pr.x < -20 || pr.x > W + 20 || pr.y < SCANNER_ROWS - 20 || pr.y > H + 20) return false;
-  const steps = D.sprite_steps[kind.replace('-off', '')];
-  const hpx = 2 * sizeR / pr.z * (H / 2) / (TAN_H / NDC_ASPECT);
-  if (hpx < steps[0] * 0.5) return false;
+  const base = kind.replace('-off', '');
+  const steps = D.sprite_steps[base];
   let si = 0;
-  steps.forEach((s, i) => { if (Math.abs(s - hpx) < Math.abs(steps[si] - hpx)) si = i; });
+  if (base === 'raider') {
+    const target = D.widths.ship[0] * shipDepth / pr.z;
+    const ws = D.widths.raider;
+    if (target < ws[0] * 0.5) return false;
+    ws.forEach((w, i) => { if (Math.abs(w - target) < Math.abs(ws[si] - target)) si = i; });
+  } else {
+    const hpx = 2 * sizeR / pr.z * (H / 2) / (TAN_H / NDC_ASPECT);
+    if (hpx < steps[0] * 0.5) return false;
+    steps.forEach((s, i) => { if (Math.abs(s - hpx) < Math.abs(steps[si] - hpx)) si = i; });
+  }
   if (blocked(cam.eye, p)) return false;
   const ri = nearestRot(uprightAngle(p, unit(p), pr) + extraLean);
   blit(D.sprites[kind][si][ri], pr.x, pr.y);
@@ -606,6 +628,7 @@ function render() {
   setCamera(add(sub(ref, mul(s.hc, back)), mul(s.u, CAM.up)),
     sub(add(ref, mul(s.hc, CAM.ahead)), mul(s.u, drop)), s.u);
 
+  shipDepth = dot(sub(mul(s.u, s.alt), cam.eye), cam.f);
   drawTerrain();
   drawGroundMarker();
 
@@ -782,6 +805,10 @@ fetch('../out/proto/planetoid.json')
       }
       window.__crossStats = { shown, onScreen, oldShown };
       if (new URLSearchParams(location.search).has('fire')) fireLaser();
+      if (new URLSearchParams(location.search).has('raiderbeside')) {
+        const sh = G.ship, side = cross(sh.h, sh.u);
+        G.raiders.push({ d: unit(add(sh.u, mul(side, 0.06 / sh.alt))), alt: sh.alt, state: 'patrol', target: null, carrying: null, phase: Math.PI });
+      }
       render();
       document.getElementById('status').textContent =
         `t=${G.t.toFixed(1)}s score=${G.score} lives=${G.lives} raiders=${G.raiders.length} ` +
