@@ -50,10 +50,15 @@ def test_matches_labs_over_the_orbit(orbit, capsys):
 def test_owner_test_matters(orbit):
     """Without the owner test, edges in front of a lower face's plane go missing."""
     g, labs = orbit
-    pose = g.poses[0]
-    with_owner = rasterise(render_frame(g, pose))
-    without = rasterise(render_frame(g, pose, owner_test=False))
-    assert without < with_owner
+
+    def missing(owner_test):
+        n = 0
+        for k in range(0, len(g.poses), 10):
+            a, b = rasterise(labs[k]), rasterise(render_frame(g, g.poses[k], owner_test=owner_test))
+            n += sum(not near(p, b) for p in a)
+        return n
+
+    assert missing(False) > 5 * missing(True)
 
 
 def test_stats(orbit):
