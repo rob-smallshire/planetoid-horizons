@@ -127,8 +127,29 @@ def _runs(mask: np.ndarray):
     return list(zip(starts, ends))
 
 
+def orbit_poses(cam: Camera, R: float, circles: int, frames_per_circle: int, seed: int):
+    """Chase-camera poses along seeded great circles, as in ``budget.measure``."""
+    rng = Rng(seed)
+    poses = []
+    for _ in range(circles):
+        start = np.array(rng.unit_vector())
+        heading, _ = tangent_frame(start, rng.uniform(0, 2 * math.pi))
+        for k in range(frames_per_circle):
+            s = 2 * math.pi * k / frames_per_circle
+            up_dir = math.cos(s) * start + math.sin(s) * heading
+            fwd = -math.sin(s) * start + math.cos(s) * heading
+            ship = cam.altitude * R * up_dir
+            eye = ship - cam.back * R * fwd + cam.up * R * up_dir
+            target = ship + cam.ahead * R * fwd - cam.look_drop * R * up_dir
+            poses.append((eye, target, up_dir))
+    return poses
+
+
 def evaluate(brep: Brep, cam: Camera, circles: int = 1, frames_per_circle: int = 60, seed: int = 7,
-             record: bool = False, algorithms=None, variants=None) -> list[FrameResult]:
+             record: bool = False, algorithms=None, variants=None, poses=None) -> list[FrameResult]:
+    """Score the algorithms frame by frame. ``poses`` is an optional list of
+    (eye, look-at target, up) camera poses; by default the chase camera flies
+    ``circles`` seeded great circles (``orbit_poses``)."""
     algorithms = list(algorithms or ALGORITHMS)
     variants = dict(VARIANTS, **(variants or {}))
     R = float(brep.raw["scene"]["reference_radius"])
@@ -151,183 +172,175 @@ def evaluate(brep: Brep, cam: Camera, circles: int = 1, frames_per_circle: int =
     TA, TB, TC = P[T[:, 0]], P[T[:, 1]], P[T[:, 2]]
     TN = np.cross(TB - TA, TC - TA)
 
-    rng = Rng(seed)
     results: list[FrameResult] = []
-    for _ in range(circles):
-        start = np.array(rng.unit_vector())
-        heading, _ = tangent_frame(start, rng.uniform(0, 2 * math.pi))
-        for k in range(frames_per_circle):
-            s = 2 * math.pi * k / frames_per_circle
-            up_dir = math.cos(s) * start + math.sin(s) * heading
-            fwd = -math.sin(s) * start + math.cos(s) * heading
-            ship = cam.altitude * R * up_dir
-            eye = ship - cam.back * R * fwd + cam.up * R * up_dir
-            target = ship + cam.ahead * R * fwd - cam.look_drop * R * up_dir
-            basis = _look_at(eye, target, up_dir)
+    if poses is None:
+        poses = orbit_poses(cam, R, circles, frames_per_circle, seed)
+    for eye, target, up_dir in poses:
+        basis = _look_at(eye, target, up_dir)
 
-            front = normals @ eye - offsets > 0
-            # candidate edges: at least one front-facing face
-            cand = [i for i, e in enumerate(brep.edges) if front[e["faces"][0]] or front[e["faces"][1]]]
-            samples: dict[int, EdgeSamples] = {}
-            for i in cand:
-                es = _project_edge(P[brep.edges[i]["v"][0]], P[brep.edges[i]["v"][1]], eye, basis, tan_h, aspect,
-                                   cam.near * R)
-                if es is not None:
-                    samples[i] = es
+        front = normals @ eye - offsets > 0
+        # candidate edges: at least one front-facing face
+        cand = [i for i, e in enumerate(brep.edges) if front[e["faces"][0]] or front[e["faces"][1]]]
+        samples: dict[int, EdgeSamples] = {}
+        for i in cand:
+            es = _project_edge(P[brep.edges[i]["v"][0]], P[brep.edges[i]["v"][1]], eye, basis, tan_h, aspect,
+                               cam.near * R)
+            if es is not None:
+                samples[i] = es
 
-            # exact visibility of drawable samples
-            tri_front = ((TA - eye) * TN).sum(1) < 0
-            ta, te1, te2 = TA[tri_front], (TB - TA)[tri_front], (TC - TA)[tri_front]
-            draw_ids = [i for i in samples if drawable[i]]
-            exact: dict[int, np.ndarray] = {}
-            if draw_ids:
-                allw = np.vstack([samples[i].world for i in draw_ids])
-                occ = _ray_occluded(eye, allw, ta, te1, te2)
-                off = 0
+        # exact visibility of drawable samples
+        tri_front = ((TA - eye) * TN).sum(1) < 0
+        ta, te1, te2 = TA[tri_front], (TB - TA)[tri_front], (TC - TA)[tri_front]
+        draw_ids = [i for i in samples if drawable[i]]
+        exact: dict[int, np.ndarray] = {}
+        if draw_ids:
+            allw = np.vstack([samples[i].world for i in draw_ids])
+            occ = _ray_occluded(eye, allw, ta, te1, te2)
+            off = 0
+            for i in draw_ids:
+                n = len(samples[i].world)
+                exact[i] = ~occ[off:off + n]
+                off += n
+        exact_px = sum(float(v.sum()) * samples[i].step_px for i, v in exact.items())
+
+        tri_occluders = []
+        if any(variants.get(n, ("",))[0] == "conservative-tri" for n in algorithms):
+            fi = np.nonzero(tri_front)[0]
+            for t in fi:
+                vs = T[t]
+                d = float(np.max(np.linalg.norm(P[vs] - eye, axis=1)))
+                pxs = []
+                for a_, b_ in ((vs[0], vs[1]), (vs[1], vs[2]), (vs[2], vs[0])):
+                    es = _project_edge(P[a_], P[b_], eye, basis, tan_h, aspect, cam.near * R, oversample=1.0)
+                    if es is not None:
+                        pxs.append(es.px)
+                if pxs:
+                    tri_occluders.append((d, pxs))
+
+        # front faces in order (nearest vertex distance)
+        ff = np.nonzero(front)[0]
+        dist = {int(f): float(np.min(np.linalg.norm(P[face_verts[f]] - eye, axis=1))) for f in ff}
+
+        def run_algorithm(name):
+            drawn: dict[int, np.ndarray] = {}
+            tested = 0
+            if name == "backface":
                 for i in draw_ids:
-                    n = len(samples[i].world)
-                    exact[i] = ~occ[off:off + n]
-                    off += n
-            exact_px = sum(float(v.sum()) * samples[i].step_px for i, v in exact.items())
-
-            tri_occluders = []
-            if any(variants.get(n, ("",))[0] == "conservative-tri" for n in algorithms):
-                fi = np.nonzero(tri_front)[0]
-                for t in fi:
-                    vs = T[t]
-                    d = float(np.max(np.linalg.norm(P[vs] - eye, axis=1)))
-                    pxs = []
-                    for a_, b_ in ((vs[0], vs[1]), (vs[1], vs[2]), (vs[2], vs[0])):
-                        es = _project_edge(P[a_], P[b_], eye, basis, tan_h, aspect, cam.near * R, oversample=1.0)
-                        if es is not None:
-                            pxs.append(es.px)
-                    if pxs:
-                        tri_occluders.append((d, pxs))
-
-            # front faces in order (nearest vertex distance)
-            ff = np.nonzero(front)[0]
-            dist = {int(f): float(np.min(np.linalg.norm(P[face_verts[f]] - eye, axis=1))) for f in ff}
-
-            def run_algorithm(name):
-                drawn: dict[int, np.ndarray] = {}
-                tested = 0
-                if name == "backface":
-                    for i in draw_ids:
-                        drawn[i] = np.ones(len(samples[i].world), bool)
-                elif variants[name][0].startswith("conservative"):
-                    # An occluder raises the skyline for an edge only once it is
-                    # entirely nearer than the edge (its farthest point nearer than
-                    # the edge's nearest), so it cannot be behind the edge. Ambiguous
-                    # pairs do not occlude: the bias is towards drawing.
-                    grouping, _, tol = variants[name]
-                    horizon = np.full(W, float(H))
-                    if grouping == "conservative-face":
-                        occluders = []  # (farthest distance, list of sample arrays)
-                        for f in ff:
-                            d = float(np.max(np.linalg.norm(P[face_verts[int(f)]] - eye, axis=1)))
-                            occluders.append((d, [samples[e].px for e in face_edges[int(f)] if e in samples]))
-                    else:
-                        occluders = tri_occluders
-                    occluders.sort(key=lambda o: o[0])
-                    order = sorted(draw_ids, key=lambda i: float(np.min(np.linalg.norm(samples[i].world - eye, axis=1))))
-                    k = 0
-                    for i in order:
-                        dmin = float(np.min(np.linalg.norm(samples[i].world - eye, axis=1)))
-                        while k < len(occluders) and occluders[k][0] < dmin:
-                            for px in occluders[k][1]:
-                                xi = np.clip(px[:, 0].astype(int), 0, W - 1)
-                                np.minimum.at(horizon, xi, px[:, 1])
-                                tested += len(xi)
-                            k += 1
-                        es = samples[i]
-                        xi = np.clip(es.px[:, 0].astype(int), 0, W - 1)
-                        drawn[i] = es.px[:, 1] < horizon[xi] + tol
-                        tested += len(xi)
-                else:
-                    grouping, key, tol = variants[name]
-                    horizon = np.full(W, float(H))
-                    gmap = defaultdict(list)
+                    drawn[i] = np.ones(len(samples[i].world), bool)
+            elif variants[name][0].startswith("conservative"):
+                # An occluder raises the skyline for an edge only once it is
+                # entirely nearer than the edge (its farthest point nearer than
+                # the edge's nearest), so it cannot be behind the edge. Ambiguous
+                # pairs do not occlude: the bias is towards drawing.
+                grouping, _, tol = variants[name]
+                horizon = np.full(W, float(H))
+                if grouping == "conservative-face":
+                    occluders = []  # (farthest distance, list of sample arrays)
                     for f in ff:
-                        gmap[int(f) if grouping == "face" else int(group[f])].append(int(f))
+                        d = float(np.max(np.linalg.norm(P[face_verts[int(f)]] - eye, axis=1)))
+                        occluders.append((d, [samples[e].px for e in face_edges[int(f)] if e in samples]))
+                else:
+                    occluders = tri_occluders
+                occluders.sort(key=lambda o: o[0])
+                order = sorted(draw_ids, key=lambda i: float(np.min(np.linalg.norm(samples[i].world - eye, axis=1))))
+                k = 0
+                for i in order:
+                    dmin = float(np.min(np.linalg.norm(samples[i].world - eye, axis=1)))
+                    while k < len(occluders) and occluders[k][0] < dmin:
+                        for px in occluders[k][1]:
+                            xi = np.clip(px[:, 0].astype(int), 0, W - 1)
+                            np.minimum.at(horizon, xi, px[:, 1])
+                            tested += len(xi)
+                        k += 1
+                    es = samples[i]
+                    xi = np.clip(es.px[:, 0].astype(int), 0, W - 1)
+                    drawn[i] = es.px[:, 1] < horizon[xi] + tol
+                    tested += len(xi)
+            else:
+                grouping, key, tol = variants[name]
+                horizon = np.full(W, float(H))
+                gmap = defaultdict(list)
+                for f in ff:
+                    gmap[int(f) if grouping == "face" else int(group[f])].append(int(f))
 
-                    def gkey(g):
-                        vs = sorted({v for f in g for v in face_verts[f]})
-                        if key == "nearest":
-                            return min(dist[f] for f in g)
-                        if key == "centroid":
-                            return float(np.linalg.norm(P[vs].mean(axis=0) - eye))
-                        if key in ("apex", "apex-corefar"):
-                            src = faces[g[0]]["source"]
-                            if src["kind"] != "core":
-                                return float(np.linalg.norm(np.array(brep.raw["pyramids"][src["pyramid"]]["apex"]) - eye))
-                            d = np.linalg.norm(P[vs] - eye, axis=1)
-                            # a plain occludes only what lies beyond its far edge
-                            return float(d.max() if key == "apex-corefar" else np.linalg.norm(P[vs].mean(axis=0) - eye))
-                        if key == "screen":
-                            ys = [samples[e].px[:, 1].max() for f in g for e in face_edges[f] if e in samples]
-                            return -max(ys) if ys else 0.0
-                        raise ValueError(key)
+                def gkey(g):
+                    vs = sorted({v for f in g for v in face_verts[f]})
+                    if key == "nearest":
+                        return min(dist[f] for f in g)
+                    if key == "centroid":
+                        return float(np.linalg.norm(P[vs].mean(axis=0) - eye))
+                    if key in ("apex", "apex-corefar"):
+                        src = faces[g[0]]["source"]
+                        if src["kind"] != "core":
+                            return float(np.linalg.norm(np.array(brep.raw["pyramids"][src["pyramid"]]["apex"]) - eye))
+                        d = np.linalg.norm(P[vs] - eye, axis=1)
+                        # a plain occludes only what lies beyond its far edge
+                        return float(d.max() if key == "apex-corefar" else np.linalg.norm(P[vs].mean(axis=0) - eye))
+                    if key == "screen":
+                        ys = [samples[e].px[:, 1].max() for f in g for e in face_edges[f] if e in samples]
+                        return -max(ys) if ys else 0.0
+                    raise ValueError(key)
 
-                    groups = sorted(gmap.values(), key=gkey)
-                    use_owner = grouping == "solid-owner"
-                    owner = np.full(W, -1)  # face whose outline set each column's skyline
-                    done = set()
-                    for g in groups:
-                        g_edges = sorted({e for f in g for e in face_edges[f] if e in samples})
-                        for i in g_edges:
-                            if i in done:
-                                continue
-                            done.add(i)
-                            if drawable[i]:
-                                es = samples[i]
-                                xi = np.clip(es.px[:, 0].astype(int), 0, W - 1)
-                                vis = es.px[:, 1] < horizon[xi] + tol
-                                if use_owner:
-                                    # A face can only hide a point that lies behind its
-                                    # plane as seen from the eye; if the point is on the
-                                    # eye's side, the skyline was set by something behind it.
-                                    o = owner[xi]
-                                    has = o >= 0
-                                    side = np.full(len(xi), -1.0)
-                                    side[has] = (normals[o[has]] * es.world[has]).sum(1) - offsets[o[has]]
-                                    vis |= has & (side > -1e-9 * R)
-                                drawn[i] = vis
-                                tested += len(xi)
-                        for i in g_edges:
+                groups = sorted(gmap.values(), key=gkey)
+                use_owner = grouping == "solid-owner"
+                owner = np.full(W, -1)  # face whose outline set each column's skyline
+                done = set()
+                for g in groups:
+                    g_edges = sorted({e for f in g for e in face_edges[f] if e in samples})
+                    for i in g_edges:
+                        if i in done:
+                            continue
+                        done.add(i)
+                        if drawable[i]:
                             es = samples[i]
                             xi = np.clip(es.px[:, 0].astype(int), 0, W - 1)
+                            vis = es.px[:, 1] < horizon[xi] + tol
                             if use_owner:
-                                # the faces of this group that own edge i
-                                ef = [f for f in brep.edges[i]["faces"] if f in g]
-                                f_own = ef[0] if ef else g[0]
-                                ys = es.px[:, 1]
-                                for x_, y_ in zip(xi, ys):
-                                    if y_ < horizon[x_]:
-                                        horizon[x_] = y_
-                                        owner[x_] = f_own
-                            else:
-                                np.minimum.at(horizon, xi, es.px[:, 1])
+                                # A face can only hide a point that lies behind its
+                                # plane as seen from the eye; if the point is on the
+                                # eye's side, the skyline was set by something behind it.
+                                o = owner[xi]
+                                has = o >= 0
+                                side = np.full(len(xi), -1.0)
+                                side[has] = (normals[o[has]] * es.world[has]).sum(1) - offsets[o[has]]
+                                vis |= has & (side > -1e-9 * R)
+                            drawn[i] = vis
                             tested += len(xi)
-                sc = Score(tested_samples=tested)
-                rec = {"ok": [], "false_drawn": [], "false_hidden": []} if record else None
-                for i in draw_ids:
-                    d = drawn.get(i, np.zeros(len(samples[i].world), bool))
-                    x = exact[i]
-                    st = samples[i].step_px
-                    sc.correct_px += float((d & x).sum()) * st
-                    sc.false_drawn_px += float((d & ~x).sum()) * st
-                    sc.false_hidden_px += float((~d & x).sum()) * st
-                    sc.runs += len(_runs(d))
-                    if record:
-                        for cls, m in (("ok", d & x), ("false_drawn", d & ~x), ("false_hidden", ~d & x)):
-                            for s0, e0 in _runs(m):
-                                rec[cls].append((samples[i].ndc[s0].tolist(), samples[i].ndc[e0 - 1].tolist()))
-                return sc, rec
+                    for i in g_edges:
+                        es = samples[i]
+                        xi = np.clip(es.px[:, 0].astype(int), 0, W - 1)
+                        if use_owner:
+                            # the faces of this group that own edge i
+                            ef = [f for f in brep.edges[i]["faces"] if f in g]
+                            f_own = ef[0] if ef else g[0]
+                            ys = es.px[:, 1]
+                            for x_, y_ in zip(xi, ys):
+                                if y_ < horizon[x_]:
+                                    horizon[x_] = y_
+                                    owner[x_] = f_own
+                        else:
+                            np.minimum.at(horizon, xi, es.px[:, 1])
+                        tested += len(xi)
+            sc = Score(tested_samples=tested)
+            rec = {"ok": [], "false_drawn": [], "false_hidden": []} if record else None
+            for i in draw_ids:
+                d = drawn.get(i, np.zeros(len(samples[i].world), bool))
+                x = exact[i]
+                st = samples[i].step_px
+                sc.correct_px += float((d & x).sum()) * st
+                sc.false_drawn_px += float((d & ~x).sum()) * st
+                sc.false_hidden_px += float((~d & x).sum()) * st
+                sc.runs += len(_runs(d))
+                if record:
+                    for cls, m in (("ok", d & x), ("false_drawn", d & ~x), ("false_hidden", ~d & x)):
+                        for s0, e0 in _runs(m):
+                            rec[cls].append((samples[i].ndc[s0].tolist(), samples[i].ndc[e0 - 1].tolist()))
+            return sc, rec
 
-            scores, recs = {}, {}
-            for name in algorithms:
-                scores[name], recs[name] = run_algorithm(name)
-            results.append(FrameResult(exact_px, scores, recs if record else None))
+        scores, recs = {}, {}
+        for name in algorithms:
+            scores[name], recs[name] = run_algorithm(name)
+        results.append(FrameResult(exact_px, scores, recs if record else None))
     return results
 
 

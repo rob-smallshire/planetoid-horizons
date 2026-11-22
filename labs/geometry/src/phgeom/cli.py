@@ -193,6 +193,7 @@ def main(argv: list[str] | None = None) -> int:
     si.add_argument("--frames", type=int, default=375)
     si.add_argument("--modes", default="mode2,mode1-rgbk,mode1-cmyk")
     si.add_argument("--seed", type=int, default=7)
+    si.add_argument("--flight", help="fly a scripted route instead of one great circle (e.g. figure8)")
     si.add_argument("-o", "--output", type=Path, default=OUT_DIRPATH)
 
     a = ap.parse_args(argv)
@@ -298,10 +299,16 @@ def main(argv: list[str] | None = None) -> int:
         keys = a.modes.split(",")
         a.output.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory() as d:
-            stats = simulate(brep, CAMERAS[a.camera], a.frames, Path(d), a.seed, mode_keys=keys)
+            flight = None
+            if a.flight:
+                from .flight import route
+
+                flight = route(a.flight, a.seed)
+            stats = simulate(brep, CAMERAS[a.camera], a.frames, Path(d), a.seed, mode_keys=keys, flight=flight)
             for mk in keys:
                 sx = 1920 // MODES[mk].width // 2  # 960 pixels wide
-                out = a.output / f"{brep.raw['name']}-{a.camera}-sim-{mk}.mp4"
+                tag = f"-{a.flight}" if a.flight else ""
+                out = a.output / f"{brep.raw['name']}-{a.camera}-sim{tag}-{mk}.mp4"
                 subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", "25",
                                 "-i", str(Path(d) / mk / "frame%05d.ppm"), "-vf", f"scale=iw*{sx}:ih*3:flags=neighbor",
                                 "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "12", str(out)], check=True)

@@ -24,6 +24,7 @@ from pathlib import Path
 import numpy as np
 
 from .budget import Camera, _look_at, _ray_occluded, write_ppm
+from .flight import Pose, camera_poses
 from .hlr import evaluate
 from .objects import BBC, SIZES, Placed, attack_objects, player_ship, scatter_objects
 from .rng import Rng
@@ -74,7 +75,8 @@ MODES = {
 SCANNER_ROWS = 64  # reserved band at the top
 ROTATIONS_DEG = (-30.0, -15.0, 0.0, 15.0, 30.0)
 SIZE_STEPS = {"raider": (4, 6, 9, 13), "mothership": (8, 12, 17, 24), "human": (4, 6, 8), "ship": (10,)}
-SIZE_SCALE = {"mothership": 1.6}  # sprites may be drawn larger than the objects' nominal sizes
+SIZE_SCALE = {"mothership": 1.6}
+SHIP_BANK_LEAN_DEG = 30.0  # on-screen lean of the ship sprite at full bank  # sprites may be drawn larger than the objects' nominal sizes
 
 C = {k: np.array(v, np.uint8) for k, v in BBC.items()}
 
@@ -209,6 +211,40 @@ def blit(frame: np.ndarray, spr, x: float, y: float, top_row: int = 0) -> None:
                 frame[yy, xx] = img[j, i]
 
 
+def objects_along(brep: Brep, flight: list[Pose], rng: Rng, every_s: float = 7.0, fps: int = 25) -> list[Placed]:
+    """Raider clusters, motherships and humans placed ahead of the route, so
+    there is something to fly past: one group every ``every_s`` seconds,
+    centred where the ship will be about 2 s later."""
+    from .objects import human, mothership, octahedron, _surface_point
+
+    R = float(brep.raw["scene"]["reference_radius"])
+    model = brep.radial_model()
+    out = []
+    step = int(every_s * fps)
+    for k in range(step // 2, len(flight), step):
+        j = min(len(flight) - 1, k + 2 * fps)
+        base, h = flight[j].u, flight[j].heading
+        side = np.cross(base, h)
+
+        def near(spread):
+            d = base + rng.uniform(-spread, spread) * h + rng.uniform(-spread, spread) * side
+            return d / np.linalg.norm(d)
+
+        for _ in range(4):
+            d = near(0.25)
+            f, _ = tangent_frame(d, rng.uniform(0, 2 * math.pi))
+            out.append(Placed.place(octahedron(), "raider", rng.uniform(1.12, 1.28) * R * d, f, d, SIZES["raider"] * R))
+        for _ in range(3):
+            d = near(0.2)
+            f, _ = tangent_frame(d, rng.uniform(0, 2 * math.pi))
+            out.append(Placed.place(human(), "human", _surface_point(model, d), f, d, SIZES["human"] * R))
+        if (k // step) % 2 == 0:
+            d = near(0.3)
+            f, _ = tangent_frame(d, 0.3)
+            out.append(Placed.place(mothership(), "mothership", 1.65 * R * d, f, d, SIZES["mothership"] * R))
+    return out
+
+
 # ---------------------------------------------------------------------------
 # Scanner
 # ---------------------------------------------------------------------------
@@ -301,7 +337,7 @@ def _ellipse(frame, cx, cy, r_rows, mode, logical, top=0, bottom=H):
 
 
 def simulate(brep: Brep, cam: Camera, frames: int, frames_dirpath: Path, seed: int = 7, log=print,
-             mode_keys=("mode2",)) -> dict:
+             mode_keys=("mode2",), flight: list[Pose] | None = None) -> dict:
     """Render ``frames`` frames for each screen mode into
     ``frames_dirpath/<mode>/frameNNNNN.ppm``."""
     R = float(brep.raw["scene"]["reference_radius"])
@@ -311,16 +347,24 @@ def simulate(brep: Brep, cam: Camera, frames: int, frames_dirpath: Path, seed: i
     TN = np.cross(TB - TA, TC - TA)
     tan_h = math.tan(math.radians(cam.hfov_deg) / 2)
 
-    log("  terrain hidden lines (horizon-owner) ...")
-    terrain = evaluate(brep, cam, circles=1, frames_per_circle=frames, seed=seed, record=True,
-                       algorithms=["horizon-owner"])
+    if flight is None:
+        # one great-circle orbit (the original simulation)
+        rng = Rng(seed)
+        start = np.array(rng.unit_vector())
+        heading, _ = tangent_frame(start, rng.uniform(0, 2 * math.pi))
+        flight = []
+        for k in range(frames):
+            s_ = 2 * math.pi * k / frames
+            u = math.cos(s_) * start + math.sin(s_) * heading
+            f = -math.sin(s_) * start + math.cos(s_) * heading
+            flight.append(Pose(u, f, f, 0.0, cam.altitude))
+    frames = len(flight)
 
-    rng = Rng(seed)  # same orbit as hlr.evaluate
-    start = np.array(rng.unit_vector())
-    heading, _ = tangent_frame(start, rng.uniform(0, 2 * math.pi))
+    log("  terrain hidden lines (horizon-owner) ...")
+    terrain = evaluate(brep, cam, record=True, algorithms=["horizon-owner"], poses=camera_poses(flight, cam, R))
+
     objs = scatter_objects(brep, Rng(seed + 1), raiders=24, motherships=4, humans=40)
-    for c in range(6):  # clusters along the flight path
-        objs += attack_objects(brep, Rng(seed * 1000 + c), start, heading, 2 * math.pi * c / 6, raiders=4)
+    objs += objects_along(brep, flight, Rng(seed * 1000))
     centres = [o.world.mean(axis=0) if o.category != "human" else o.world[0] for o in objs]
     phases = Rng(seed + 2)
     bob = [phases.uniform(0, 2 * math.pi) for _ in objs]
@@ -329,12 +373,13 @@ def simulate(brep: Brep, cam: Camera, frames: int, frames_dirpath: Path, seed: i
         (frames_dirpath / mk).mkdir(parents=True, exist_ok=True)
     stats = {"sprites_drawn": 0, "sprites_hidden": 0}
     for k in range(frames):
-        s = 2 * math.pi * k / frames
-        up_dir = math.cos(s) * start + math.sin(s) * heading
-        fwd = -math.sin(s) * start + math.cos(s) * heading
-        ship = cam.altitude * R * up_dir
-        eye = ship - cam.back * R * fwd + cam.up * R * up_dir
-        target = ship + cam.ahead * R * fwd - cam.look_drop * R * up_dir
+        pose = flight[k]
+        s = 2 * math.pi * k / 375  # bob/pulse phase (as in the original 375-frame orbit)
+        up_dir, fwd = pose.u, pose.heading
+        cam_fwd = pose.cam_heading
+        ship = pose.altitude * R * up_dir
+        eye = ship - cam.back * R * cam_fwd + cam.up * R * up_dir
+        target = ship + cam.ahead * R * cam_fwd - cam.look_drop * R * up_dir
         right, cup, cfwd = _look_at(eye, target, up_dir)
 
         def project_ndc(p):
@@ -388,7 +433,14 @@ def simulate(brep: Brep, cam: Camera, frames: int, frames_dirpath: Path, seed: i
                 light_on = (k // 10) % 3 != 2  # slow pulse: on, on, off
                 blit(frame, sprite(cat, height, ri, mk, light_on), x, y, top_row=SCANNER_ROWS)
             sx, sy = to_px(project_ndc(ship))
-            blit(frame, sprite("ship", SIZE_STEPS["ship"][0], 2, mk), sx, sy, top_row=SCANNER_ROWS)
+            tip = project_ndc(ship + 0.01 * R * up_dir)
+            lean = 0.0
+            if tip:
+                tx, ty = to_px(tip)
+                lean = math.degrees(math.atan2((tx - sx) * mode.pixel_aspect, -(ty - sy)))
+            lean -= SHIP_BANK_LEAN_DEG * pose.bank  # banking left leans the top left
+            ri = min(range(len(ROTATIONS_DEG)), key=lambda i: abs(ROTATIONS_DEG[i] - lean))
+            blit(frame, sprite("ship", SIZE_STEPS["ship"][0], ri, mk), sx, sy, top_row=SCANNER_ROWS)
 
             # Scanner band: the stereographic disc of the ship's hemisphere,
             # viewed obliquely like Elite's scanner, with height sticks.
