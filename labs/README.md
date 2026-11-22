@@ -139,6 +139,10 @@ Rules (Defender's loop):
   the point beneath the ship within 80% of the way down the screen. It is
   never less steep than the base oblique view, and it is smoothed over
   0.4 s.
+* The view also pitches with your vertical speed: up to about 15° up at
+  the full climb rate and about 11° down at the full descent rate, smoothed
+  over 0.3 s. Climbing lets you look up at raiders and motherships; in
+  level flight the view returns to normal (`CAM.pitchPerClimb`).
 * Shoot a carrier and its human falls. Catch it (250), then fly low to set
   it down (500). It dies if it falls too fast.
 * Terrain or a raider costs a life. Raider 150, mothership 1000.

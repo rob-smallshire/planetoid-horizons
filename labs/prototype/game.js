@@ -16,7 +16,8 @@ const NDC_ASPECT = 320 / 256;
 const RGB = [[0, 0, 0], [255, 0, 0], [0, 255, 0], [255, 255, 0], [0, 0, 255], [255, 0, 255], [0, 255, 255], [255, 255, 255], [0, 0, 0]];
 const RED = 1, GREEN = 2, YELLOW = 3, BLUE = 4, MAGENTA = 5, CYAN = 6, WHITE = 7;
 
-const CAM = { back: 0.35, up: 0.20, ahead: 0.30, drop: 0.12, hfov: 60, near: 0.01 };
+const CAM = { back: 0.35, up: 0.20, ahead: 0.30, drop: 0.12, hfov: 60, near: 0.01,
+  pitchPerClimb: (15 * Math.PI / 180) / 0.25 };  // radians of view pitch per R/s of climb (15 deg at full climb)
 const TAN_H = Math.tan((CAM.hfov * Math.PI / 180) / 2);
 
 const FLIGHT = {
@@ -320,7 +321,7 @@ function newGame() {
   G = {
     t: 0, score: 0, lives: 3, paused: false, assist: false, over: false,
     ship: { u: u0, h: tangent([1, 0, 0], u0), hc: tangent([1, 0, 0], u0), alt: START_ALT, camAlt: START_ALT, speed: 0, bank: 0,
-      climb: 0, dead: 0, invuln: 2, cargo: null, camClear: 0.15 },
+      climb: 0, dead: 0, invuln: 2, cargo: null, camClear: 0.15, camClimb: 0 },
     humans,
     motherships: D.motherships.map((d) => ({ d: unit(d), hp: 3, spawn: RAIDER.firstSpawn[0] + Math.random() * (RAIDER.firstSpawn[1] - RAIDER.firstSpawn[0]), axis: unit(cross(d, [0, 0, 1])) })),
     raiders: [], bombs: [], lasers: [], particles: [], lost: 0, saved: 0, fireCool: 0, bombCool: 0,
@@ -417,6 +418,7 @@ function update() {
   }
   s.camAlt += ease(FLIGHT.cameraAltLag) * (s.alt - s.camAlt);
   s.camClear += ease(0.4) * ((s.camAlt - terrainR(s.u)) - s.camClear);
+  s.camClimb += ease(0.3) * (s.climb - s.camClimb);
 
   updateRaiders();
   updateMotherships();
@@ -596,7 +598,10 @@ function render() {
   const back = CAM.back + 0.4 * h;
   const vhalf = Math.atan(TAN_H / NDC_ASPECT);
   const footAngle = Math.atan((CAM.up + h) / back);
-  const pitch = Math.max(Math.atan((CAM.up + CAM.drop) / (back + CAM.ahead)), footAngle - 0.80 * vhalf);
+  // The view also pitches with the ship's (smoothed) vertical speed: up while
+  // climbing, down while descending, about 1 degree per 0.017 R/s.
+  const pitch = Math.max(Math.atan((CAM.up + CAM.drop) / (back + CAM.ahead)), footAngle - 0.80 * vhalf)
+    - CAM.pitchPerClimb * s.camClimb;
   const drop = Math.tan(pitch) * (back + CAM.ahead) - CAM.up;
   setCamera(add(sub(ref, mul(s.hc, back)), mul(s.u, CAM.up)),
     sub(add(ref, mul(s.hc, CAM.ahead)), mul(s.u, drop)), s.u);
@@ -763,6 +768,7 @@ fetch('../out/proto/planetoid.json')
       for (let i = 0; i < steps; i++) {
         if (DEMO) demoInput();
         if (new URLSearchParams(location.search).has('reverse')) { keys.clear(); keys.add('KeyC'); }
+        if (new URLSearchParams(location.search).has('climb')) { keys.clear(); keys.add('KeyK'); }
         update();
         if (new URLSearchParams(location.search).has('crossstats')) {
           render();
