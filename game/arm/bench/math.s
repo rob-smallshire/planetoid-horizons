@@ -19,6 +19,18 @@ mul_inline:                             @ the five instructions, inline (no BL/r
         sub     r0, r2, r3
 mul_inline_done:
         mov     r0, r0
+udiv16_entry:
+        bl      udiv16
+udiv16_done:
+        mov     r0, r0
+udiv12_entry:
+        bl      udiv12
+udiv12_done:
+        mov     r0, r0
+udiv5_entry:
+        bl      udiv5
+udiv5_done:
+        mov     r0, r0
 shiftadd_entry:                         @ for comparison: 16-step shift-and-add, R0 * R1 (R1 >= 0)
         mov     r2, #0
         mov     r3, #16

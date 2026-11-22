@@ -52,10 +52,14 @@ def m16(a: int, b: int) -> int:
     return a * b
 
 
-def idiv(n: int, d: int) -> int:
-    """Truncating division (towards zero), as the ARM's routine does it: 32-bit by 16-bit."""
+def idiv(n: int, d: int, bits: int) -> int:
+    """Truncating division (towards zero), as the ARM's udiv<bits> does it.
+
+    The quotient's magnitude must fit ``bits`` bits (arm/udiv.s: 16, 15, 12, 5).
+    """
     assert -(1 << 31) < n < (1 << 31) and 0 < abs(d) <= 32767, (n, d)
     q = abs(n) // abs(d)
+    assert q < (1 << bits), (n, d, bits)
     return q if (n >= 0) == (d > 0) else -q
 
 
@@ -68,7 +72,7 @@ def frac15(num: int, den: int) -> int:
     while den > 32767:
         num >>= 1
         den >>= 1
-    return min(32767, (num << 15) // den)
+    return min(32767, idiv(num << 15, den, 16))
 
 
 @dataclass
@@ -149,7 +153,7 @@ def samples(a, b):
     if abs(dx) >= abs(dy):
         n = abs(dx) // SUB
         sx = SUB if dx >= 0 else -SUB
-        step = idiv(dy * SUB, abs(dx)) if dx else 0           # whole minor step per sample
+        step = idiv(dy * SUB, abs(dx), 5) if dx else 0           # whole minor step per sample
         rem = abs(dy * SUB) - abs(step) * abs(dx) if dx else 0  # and its remainder
         sy = 1 if dy >= 0 else -1
         x, y, err = xa, ya, 0
@@ -164,7 +168,7 @@ def samples(a, b):
     else:
         n = abs(dy) // SUB
         sy = SUB if dy >= 0 else -SUB
-        step = idiv(dx * SUB, abs(dy))
+        step = idiv(dx * SUB, abs(dy), 5)
         rem = abs(dx * SUB) - abs(step) * abs(dy)
         sx = 1 if dx >= 0 else -1
         x, y, err = xa, ya, 0
@@ -210,9 +214,9 @@ def render_frame(g: Geometry, pose: dict, owner_test: bool = True, stats: FrameS
     def project(c):
         x, y, z = c
         z = max(z, g.znear)
-        return (min(X_MAX - 1, max(0, 1280 + idiv(m16(g.fx, x), z))),
-                min(Y_MAX - 1, max(0, 2048 - idiv(m16(g.fy, y), z))),
-                IZ_K // z)
+        return (min(X_MAX - 1, max(0, 1280 + idiv(m16(g.fx, x), z, 12))),
+                min(Y_MAX - 1, max(0, 2048 - idiv(m16(g.fy, y), z, 12))),
+                idiv(IZ_K, z, 15))
 
     projected: dict[int, tuple] = {}  # vertex -> screen point, for unclipped ends
 
@@ -336,7 +340,7 @@ def owner_side(g: Geometry, planes: dict, face: int, pose: dict, ea, eb, x16: in
         m, big_m = abs(x16 - xa), abs(xb - xa)
     else:
         m, big_m = abs(y16 - ya), abs(yb - ya)
-    iz = za + idiv(m16(zb - za, m), big_m) if big_m else za
+    iz = za + idiv(m16(zb - za, m), big_m, 15) if big_m else za
     u = m16(x16 - 1280, g.rfx) >> 12
     v = m16(2048 - y16, g.rfy) >> 12
     return ((m16(ncx, u) + m16(ncy, v) + (ncz << UV_BITS)) >> 5) - m16(d, iz)

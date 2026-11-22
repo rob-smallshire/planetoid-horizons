@@ -21,7 +21,8 @@ def bench(tmp_path_factory):
     from phgame.armbuild import build
     from phgame.armtime import ArmBench
     from phgame.emu import Machine
-    b = build([GAME_DIRPATH / "arm" / "bench" / "math.s", GAME_DIRPATH / "arm" / "qsmul.s"],
+    b = build([GAME_DIRPATH / "arm" / "bench" / "math.s", GAME_DIRPATH / "arm" / "qsmul.s",
+               GAME_DIRPATH / "arm" / "udiv.s"],
               tmp_path_factory.mktemp("math"), "math", 0x20000)
     with Machine() as m:
         m.boot()
@@ -60,3 +61,20 @@ def test_mul16_cost(bench, capsys):
         print(f"\nmul16: {call} ticks called, {inline} inline ({inline * 0.05:.2f} us); "
               f"16-step shift-add {loop} ticks")
     assert inline <= 60
+
+
+@pytest.mark.parametrize("bits", [16, 12, 5])
+def test_udiv_exact(bench, bits, capsys):
+    bench, b = bench
+    rng = random.Random(bits)
+    cases = [(0, 1), (1, 1), ((1 << bits) - 1, 1), (32767 * ((1 << bits) - 1), 32767), (12345, 32767)]
+    for _ in range(60):
+        d = rng.randint(1, 32767)
+        cases.append((rng.randint(0, d * (1 << bits) - 1), d))
+    ticks = []
+    for n, d in cases:
+        t = bench.run(b, f"udiv{bits}_entry", f"udiv{bits}_done", r0=n, r1=d)
+        assert (t.registers["R0"], t.registers["R3"]) == divmod(n, d), (n, d)
+        ticks.append(t.ticks)
+    with capsys.disabled():
+        print(f"\nudiv{bits}: {max(ticks)} ticks ({max(ticks) * 0.05:.1f} us), BL and return included")
