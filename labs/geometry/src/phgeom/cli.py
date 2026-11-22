@@ -9,6 +9,7 @@
     phgeom budget OUT.brep.json ... [--cameras low,oblique,high]   line budget for a chase camera
     phgeom video OUT.brep.json [--camera oblique] [-o orbit.mp4]  looping one-orbit video (needs ffmpeg)
     phgeom hlr OUT.brep.json [--video DIR]   score selection-only hidden-line algorithms against exact
+    phgeom game-budget OUT.brep.json [--video DIR]   whole-scene budget: terrain, ship, raiders, motherships, humans
 
 The exact tool is found at labs/geometry/cgal/build/phbrep, or $PHBREP.
 """
@@ -178,6 +179,13 @@ def main(argv: list[str] | None = None) -> int:
     hl.add_argument("--video-frames", type=int, default=375)
     hl.add_argument("--algorithm", default="horizon-best", help="algorithm for the videos")
 
+    gb = sub.add_parser("game-budget", help="whole-scene line budget with ship, raiders, motherships and humans")
+    gb.add_argument("brep", type=Path)
+    gb.add_argument("--camera", default="oblique")
+    gb.add_argument("--frames", type=int, default=120)
+    gb.add_argument("--video", type=Path, help="render one-orbit attack-scenario videos in MODE 5 and MODE 2 colours")
+    gb.add_argument("--video-frames", type=int, default=375)
+
     a = ap.parse_args(argv)
     if a.cmd == "scene":
         scene = make_scene(a.name, a.seed, a.primaries, a.secondaries, a.params)
@@ -246,6 +254,28 @@ def main(argv: list[str] | None = None) -> int:
                         write_ppm(fn(fr, a.algorithm), Path(d) / f"frame{k:05d}.ppm")
                     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", "25",
                                     "-i", str(Path(d) / "frame%05d.ppm"), "-vf", "scale=iw*3:ih*3:flags=neighbor",
+                                    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "12", str(out)], check=True)
+                print(out)
+        return 0
+    if a.cmd == "game-budget":
+        from .budget import CAMERAS, write_ppm
+        from .objects import measure_scene, render_scene_frame, scene_report
+
+        brep = Brep.load(a.brep)
+        res = {s: measure_scene(brep, CAMERAS[a.camera], s, frames=a.frames) for s in ("patrol", "attack")}
+        print(scene_report(res))
+        if a.video:
+            import tempfile
+
+            a.video.mkdir(parents=True, exist_ok=True)
+            _, rec = measure_scene(brep, CAMERAS[a.camera], "attack", frames=a.video_frames, record=True)
+            for mode, sx in (("MODE 5", 6), ("MODE 2", 6)):
+                out = a.video / f"{brep.raw['name']}-{a.camera}-attack-{mode.replace(' ', '').lower()}.mp4"
+                with tempfile.TemporaryDirectory() as d:
+                    for k, fr in enumerate(rec):
+                        write_ppm(render_scene_frame(fr, mode), Path(d) / f"frame{k:05d}.ppm")
+                    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", "25",
+                                    "-i", str(Path(d) / "frame%05d.ppm"), "-vf", f"scale=iw*{sx}:ih*3:flags=neighbor",
                                     "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "12", str(out)], check=True)
                 print(out)
         return 0

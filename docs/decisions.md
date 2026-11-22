@@ -2,6 +2,21 @@
 
 A log of decisions taken, newest first, with the evidence behind them.
 
+## 2026-11-22: target a B+, a Master, or a Model B with shadow RAM; objects as sprites
+
+* **Host machine:** a BBC B+ or Master, or a Model B with shadow RAM (for
+  example the Integra-B). Very few ARM Evaluation Systems exist, so the game
+  will mostly be played in emulation, and there is no reason to pair one
+  with a plain Model B. Shadow RAM makes double-buffered 20 KB modes
+  (MODE 1, MODE 2) possible.
+* **Objects as sprites:** the ship, raiders, motherships and humans are
+  sprites, and only the landscape is wireframe, as in the original
+  Planetoid. This is also cheaper: small wireframe objects are dominated by
+  per-line setup.
+* **Mode:** MODE 5 gives 12.5 fps with sprites; MODE 2 gives 8.3 fps and
+  might reach 10 with a partial clear. Still to choose. See
+  `docs/runtime/game-budget.md`.
+
 ## 2026-11-22: hidden lines on the ARM by back-face culling, a floating horizon and an owner check
 
 * The reference hidden-line method is **horizon-owner**
