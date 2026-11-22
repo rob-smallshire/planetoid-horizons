@@ -139,6 +139,13 @@ Rules (Defender's loop):
   the point beneath the ship within 80% of the way down the screen. It is
   never less steep than the base oblique view, and it is smoothed over
   0.4 s.
+* The camera's yaw is locked to the ship's heading, so the laser always runs
+  straight up the screen and the ship shows its bank as roll (5 rotations ×
+  3 pitches = 15 ship sprites). An earlier lagged camera let the heading
+  swing ahead of the view, and because the camera looks almost along the
+  beam, even small yaw differences threw it far sideways on screen (74°
+  median in turns at 0.6 s lag, still 28° at 0.1 s), which no leaning
+  sprite could match.
 * Apparent size is a depth cue. A raider at the same depth as your ship is
   exactly as wide as it (11 MODE 2 pixels; the ship is 11 wide at every
   pitch), and raider width scales as 1/depth from there. Larger size steps

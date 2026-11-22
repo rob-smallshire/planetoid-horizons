@@ -24,7 +24,12 @@ const FLIGHT = {
   maxSpeed: 0.35, accel: 0.5, drag: 1.2,           // rad/s, rad/s^2, 1/s (decay to hover)
   maxTurn: 40 * Math.PI / 180, bankLag: 0.4,      // rad/s at full bank
   maxClimb: 0.25, maxDescent: 0.18, climbLag: 0.25, // R/s
-  ceiling: 1.45, cameraLag: 0.6, cameraAltLag: 0.5,
+  // The camera's yaw is locked to the heading (no lag): the laser then always
+  // runs straight up the screen to its vanishing point, and the ship shows its
+  // bank as roll. (With a lagged camera the heading swings ahead of the view;
+  // because the camera looks almost along the beam, even a few degrees of
+  // yaw throw the beam far sideways on screen: ~74 deg at 0.6 s lag.)
+  ceiling: 1.45, cameraLag: Number(new URLSearchParams(location.search).get('camlag') ?? 0) || 0, cameraAltLag: 0.5,
   assistLook: 1.5, assistClear: 0.04, assistGain: 3.0,
 };
 const SIZES = { raider: 0.012, mothership: 0.07 * 1.6, human: 0.010 };
@@ -456,18 +461,22 @@ function update() {
   G.particles = G.particles.filter((p) => p.t > 0);
 }
 
-function fireLaser() {
-  // A straight beam (it does not follow the curvature), aimed along the chord
-  // to the point at the ship's own altitude at the beam's full range, so it
-  // ends level with raiders flying at your height. A truly level beam would
-  // climb away from the falling-away planet: by mid-range it is ~0.1 R above
-  // anything at your altitude. Range is measured as arc length at your altitude.
-  const s = G.ship;
+// The laser: a straight beam (it does not follow the curvature), aimed along
+// the chord to the point at the ship's own altitude at the beam's full range,
+// so it ends level with raiders flying at your height. A truly level beam
+// would climb away from the falling-away planet: by mid-range it is ~0.1 R
+// above anything at your altitude. Range is arc length at your altitude.
+function laserChord(s) {
   const start = mul(s.u, s.alt);
   const phi = LASER_RANGE / s.alt;
   const target = mul(add(mul(s.u, Math.cos(phi)), mul(s.h, Math.sin(phi))), s.alt);
   const chord = len(sub(target, start));
-  const dir = mul(sub(target, start), 1 / chord);
+  return { start, target, chord, dir: mul(sub(target, start), 1 / chord) };
+}
+
+function fireLaser() {
+  const s = G.ship;
+  const { start, target, chord, dir } = laserChord(s);
   let end = target;
   const n = Math.ceil(chord / 0.008);
   for (let i = 1; i <= n; i++) {
@@ -669,13 +678,25 @@ function render() {
     const pr = project(mul(s.u, s.alt));
     if (pr) {
       const kind = s.climb > 0.25 * FLIGHT.maxClimb ? 'ship-up' : s.climb < -0.25 * FLIGHT.maxDescent ? 'ship-down' : 'ship';
+      // bank shown as roll (the nose stays on the heading, where the laser goes)
       const lean = uprightAngle(mul(s.u, s.alt), s.u, pr) - 30 * s.bank;
+      G.noseAngles = G.noseAngles || [];
+      G.noseAngles.push(shipNoseAngle(s, pr));
       blit(D.sprites[kind][0][nearestRot(lean)], pr.x, pr.y);
     }
   }
 
   drawHud();
   present();
+}
+
+function shipNoseAngle(s, pr) {
+  const { start, dir } = laserChord(s);
+  const tip = project(add(start, mul(dir, 0.05)));
+  if (!tip) return 0;
+  // only the sideways swing matters: the beam may run up or down the screen
+  // (down when the climbing view pitches up past the beam's dip)
+  return Math.atan2((tip.x - pr.x) * PIXEL_ASPECT, Math.abs(tip.y - pr.y)) * 180 / Math.PI;
 }
 
 function drawHud() {
@@ -797,6 +818,7 @@ fetch('../out/proto/planetoid.json')
         if (new URLSearchParams(location.search).has('reverse')) { keys.clear(); keys.add('KeyC'); }
         if (new URLSearchParams(location.search).has('climb')) { keys.clear(); keys.add('KeyK'); }
         update();
+        if (new URLSearchParams(location.search).has('nose')) render();
         if (new URLSearchParams(location.search).has('crossstats')) {
           render();
           const s = G.ship, foot = mul(s.u, terrainR(s.u)), f = project(foot);
@@ -821,6 +843,8 @@ fetch('../out/proto/planetoid.json')
         ` alt=${G.ship.alt.toFixed(3)} clear=${G.ship.camClear.toFixed(3)} terrain=${terrainR(G.ship.u).toFixed(3)}` +
         ` cross=${window.__crossStats ? window.__crossStats.shown + '/' + window.__crossStats.onScreen + ' (skyline test: ' + window.__crossStats.oldShown + ')' : ''}` +
         ` speed=${G.ship.speed.toFixed(3)} along=${dot(sub(G.ship.u, window.__u0), window.__h0).toFixed(3)}` +
+        ` noseDbg=${(() => { const sh = G.ship, pr = project(mul(sh.u, sh.alt)), c = laserChord(sh), tp = project(add(c.start, mul(c.dir, 0.05))); return pr && tp ? [pr.x.toFixed(2), pr.y.toFixed(2), tp.x.toFixed(2), tp.y.toFixed(2)].join(',') : '-'; })()}` +
+        ` nose=${G.noseAngles ? (() => { const a = G.noseAngles.map(Math.abs).sort((x, y) => x - y); return 'p50 ' + a[a.length >> 1].toFixed(1) + ' p95 ' + a[Math.floor(a.length * 0.95)].toFixed(1) + ' max ' + a[a.length - 1].toFixed(1); })() : '-'}` +
         ` laser=${G.lasers.length ? len(sub(G.lasers[0].b, G.lasers[0].a)).toFixed(3) : '-'}` +
         ` footY=${(project(mul(G.ship.u, terrainR(G.ship.u))) || { y: NaN }).y.toFixed(1)} shipY=${(project(mul(G.ship.u, G.ship.alt)) || { y: NaN }).y.toFixed(1)}`;
       return;
