@@ -15,12 +15,19 @@ from .render_ref import Geometry
 # context block offsets (bytes); arm/render.s has the same .equ values
 CTX = dict(FRAME=0, EYE=4, BASIS=16, FX=52, FY=56, ZNEAR=60, VERTS=64, FACES=68, EDGES=72, NFACES=76,
            NEDGES=80, CAM=84, PROJ=88, FRONT=92, SCREEN=96, A=100, B=112, MOVED=124,
-           BINS=128, NBINS=132, VISBINS=136, ESTAMP=140, BINPTR=144, BINLEFT=148, VISEND=152, ELIST=156, ELEFT=160)
-CTX_BYTES = 192
+           BINS=128, NBINS=132, VISBINS=136, ESTAMP=140, BINPTR=144, BINLEFT=148, VISEND=152, ELIST=156, ELEFT=160,
+           RFX=164, RFY=168, GLIST=172, GEND=176, PLOFF=180, LINES=184, LPTR=188, EREC=192, ENT=196,
+           ENTLEFT=200, GPTR=204, RUNA=208, RUNB=216, FOWN=224,
+           HORIZON=256, OWNER=896)
+CTX_BYTES = 1536  # the skyline's two columns of 160 words end the block
 BIN_WORDS = 16  # cx cy cz rl_near rl_side rl_topbottom faces nfaces edges nedges - ...
-FACE_WORDS = 8  # nx ny nz offset<<14 group vlist elist counts
+FACE_WORDS = 8  # nx ny nz offset<<14 gid group_pointer - -
 EDGE_WORDS = 8  # v0 v1 f0 f1 drawable - - -
-SCREEN_WORDS = 8  # stamp xa ya iza xb yb izb -
+SCREEN_WORDS = 8  # stamp xa ya iza xb yb izb done_stamp
+GROUP_WORDS = 8  # stamp key gid points npoints entries nentries -
+ENTRY_WORDS = 5  # screen_record|drawable frontA faceA frontB faceB
+PLANE_WORDS = 8  # stamp ncx ncy ncz d - - - (per face, the owner test's camera-space plane)
+MAX_LINES = 1024
 
 
 def words(values) -> bytes:
@@ -45,15 +52,30 @@ class Layout:
         estamp = front + 4 * nf  # per edge: the frame's stamp once it has been looked at
         visbins = estamp + 4 * ne  # the frame's visible bins, as pointers
         screen = visbins + 4 * nb
-        end = screen + 4 * SCREEN_WORDS * ne
+        planes = screen + 4 * SCREEN_WORDS * ne
+        glist = planes + 4 * PLANE_WORDS * nf  # the frame's groups, as pointers, then sorted
+        lines = glist + 4 * len(group_ids(g))  # the line count, then x0 y0 x1 y1 bytes per line
+        end = lines + 4 + 4 * MAX_LINES
         verts = self.geom
         faces = verts + 12 * nv
         edges = faces + 4 * FACE_WORDS * nf
         bins = edges + 4 * EDGE_WORDS * ne
         lists = bins + 4 * BIN_WORDS * nb
-        assert end <= self.geom and lists + 8 * (nf + ne) < self.squares - 0x40000
-        return dict(cam=cam, proj=proj, front=front, estamp=estamp, visbins=visbins, screen=screen, end=end,
-                    verts=verts, faces=faces, edges=edges, bins=bins, lists=lists)
+        groups = lists + 4 * sum(len(b["faces"]) + len(b["edges"]) for b in g.bins)
+        assert end <= self.geom and groups + 4 * GROUP_WORDS * len(group_ids(g)) < self.squares - 0x40000
+        return dict(cam=cam, proj=proj, front=front, estamp=estamp, visbins=visbins, screen=screen,
+                    planes=planes, glist=glist, lines=lines, end=end,
+                    verts=verts, faces=faces, edges=edges, bins=bins, lists=lists, groups=groups)
+
+
+def face_group(g: Geometry, fi: int) -> int:
+    """The face's group id, as render_ref.render_frame numbers them."""
+    f = g.faces[fi]
+    return f["pyramid"] if not f["core"] else len(g.pyramids) + fi
+
+
+def group_ids(g: Geometry) -> list[int]:
+    return sorted({face_group(g, fi) for fi in range(len(g.faces))})
 
 
 def geometry_blob(g: Geometry, places: dict[str, int]) -> bytes:
@@ -62,10 +84,11 @@ def geometry_blob(g: Geometry, places: dict[str, int]) -> bytes:
     out = bytearray()
     for v in g.vertices:
         out += words(v)
-    npyr = len(g.pyramids)
+    gids = group_ids(g)
+    group_at = {gid: places["groups"] + 4 * GROUP_WORDS * k for k, gid in enumerate(gids)}
     for fi, f in enumerate(g.faces):
-        gid = f["pyramid"] if not f["core"] else npyr + fi
-        out += words([*f["normal"], f["offset"] << 14, gid, 0, 0, 0])
+        gid = face_group(g, fi)
+        out += words([*f["normal"], f["offset"] << 14, gid, group_at[gid], 0, 0])
     for e in g.edges:
         out += words([*e["v"], *e["faces"], int(e["drawable"]), 0, 0, 0])
     lists = []
@@ -78,7 +101,52 @@ def geometry_blob(g: Geometry, places: dict[str, int]) -> bytes:
         out += words([*b["centre"], *b["rl"], fptr, len(b["faces"]), eptr, len(b["edges"])] + [0] * 6)
     assert len(out) == places["lists"] - places["verts"]
     out += words(lists)
+    assert len(out) == places["groups"] - places["verts"]
+    out += group_tables(g, places, gids)
     return bytes(out)
+
+
+def group_tables(g: Geometry, places: dict[str, int], gids: list[int]) -> bytes:
+    """The group records (GROUP_WORDS each, in gid order), then a word that is never a
+    frame's stamp, then each group's key points (x y z) and edge entries.
+
+    A group's key is the largest squared distance from the eye to its points:
+    a pyramid's apex, or a core facet's vertices. Its entries are the edges of
+    all its faces, ascending, each with the one or two of the edge's faces that
+    are in the group, in the edge's order (ENTRY_WORDS).
+    """
+    members: dict[int, list[int]] = {}
+    for fi in range(len(g.faces)):
+        members.setdefault(face_group(g, fi), []).append(fi)
+    npyr = len(g.pyramids)
+    base = places["groups"]
+    never = base + 4 * GROUP_WORDS * len(gids)
+    cursor = never + 4
+    records, tail = [], [-1]
+    for gid in gids:
+        faces = members[gid]
+        points = [g.pyramids[gid]["apex"]] if gid < npyr else [g.vertices[v] for v in g.faces[faces[0]]["vertices"]]
+        points_at = cursor
+        for p in points:
+            tail += p
+        cursor += 12 * len(points)
+        entries_at = cursor
+        edges = sorted({e for fi in faces for e in g.faces[fi]["edges"]})
+        for e in edges:
+            ef = [f for f in g.edges[e]["faces"] if f in faces]
+            assert ef and all(e in g.faces[f]["edges"] for f in ef)
+            fa = ef[0]
+            fb = ef[1] if len(ef) > 1 else None
+            rec = places["screen"] + 4 * SCREEN_WORDS * e
+            tail += [rec | int(g.edges[e]["drawable"]),
+                     places["front"] + 4 * fa, places["faces"] + 4 * FACE_WORDS * fa,
+                     never if fb is None else places["front"] + 4 * fb,
+                     0 if fb is None else places["faces"] + 4 * FACE_WORDS * fb]
+        cursor += 4 * ENTRY_WORDS * len(edges)
+        records += [0, 0, gid, points_at, len(points), entries_at, len(edges), 0]
+    out = words(records) + words(tail)
+    assert len(out) == cursor - base
+    return out
 
 
 def context(g: Geometry, pose: dict, frame: int, places: dict[str, int]) -> bytes:
@@ -107,4 +175,9 @@ def context(g: Geometry, pose: dict, frame: int, places: dict[str, int]) -> byte
     put("NBINS", len(g.bins))
     put("VISBINS", places["visbins"])
     put("ESTAMP", places["estamp"])
+    put("RFX", g.rfx)
+    put("RFY", g.rfy)
+    put("GLIST", places["glist"])
+    put("PLOFF", places["planes"] - places["faces"])
+    put("LINES", places["lines"])
     return words(c)

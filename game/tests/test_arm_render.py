@@ -7,12 +7,13 @@ from pathlib import Path
 import pytest
 
 from phgame.armgeom import SCREEN_WORDS, Layout, context, geometry_blob
-from phgame.render_ref import FrameStats, Geometry, project_edges
+from phgame.render_ref import FrameStats, Geometry, project_edges, render_frame
 
 pytestmark = [pytest.mark.emulator,
               pytest.mark.skipif(not os.environ.get("BEEBIUM_AES_SERVER"), reason="BEEBIUM_AES_SERVER not set")]
 GAME_DIRPATH = Path(__file__).resolve().parents[1]
 FRAMES = [0, 37, 100, 163, 249]
+_stamps = iter(range(1, 1 << 30))  # each run a new frame stamp: the per-frame caches are stamped
 
 
 @pytest.fixture(scope="module")
@@ -37,28 +38,49 @@ def rig(tmp_path_factory):
         bench.close()
 
 
-def run_frame(rig, k):
+def run_frame(rig, k, entry="project"):
+    """Run a frame on the ARM -> (its stamp, the timing)."""
     bench, b, g, lay, places = rig
-    bench.poke(lay.ctx, context(g, g.poses[k], k + 1, places))
-    t = bench.run(b, "project_entry", "project_done", timeout=120, r10=lay.ctx, r11=lay.squares, r13=lay.stack_top)
-    return t
+    stamp = next(_stamps)
+    bench.poke(lay.ctx, context(g, g.poses[k], stamp, places))
+    t = bench.run(b, f"{entry}_entry", f"{entry}_done", timeout=120, r10=lay.ctx, r11=lay.squares, r13=lay.stack_top)
+    return stamp, t
 
 
 @pytest.mark.parametrize("k", FRAMES)
 def test_project_stage(rig, k, capsys):
     bench, b, g, lay, places = rig
-    t = run_frame(rig, k)
+    stamp, t = run_frame(rig, k)
     st = FrameStats()
     front, screen = project_edges(g, g.poses[k], st)
     stamps = struct.unpack(f"<{len(g.faces)}i", bench.peek(places["front"], 4 * len(g.faces)))
-    assert [s == k + 1 for s in stamps] == front
+    assert [s == stamp for s in stamps] == front
     raw = bench.peek(places["screen"], 4 * SCREEN_WORDS * len(g.edges))
     got = {}
     for e in range(len(g.edges)):
         rec = struct.unpack_from(f"<{SCREEN_WORDS}i", raw, 4 * SCREEN_WORDS * e)
-        if rec[0] == k + 1:
+        if rec[0] == stamp:
             got[e] = (tuple(rec[1:4]), tuple(rec[4:7]))
     assert got == screen
     with capsys.disabled():
         print(f"\nframe {k}: {st.bins} bins, {st.front_faces} front faces, {st.candidate_edges} candidates, {len(screen)} on screen, "
               f"{st.projected_vertices} vertices projected: {t.seconds * 1000:.1f} ms on the ARM")
+
+
+def arm_lines(bench, places) -> list[tuple]:
+    (n,) = struct.unpack("<i", bench.peek(places["lines"], 4))
+    raw = bench.peek(places["lines"] + 4, 4 * n)
+    return [tuple(raw[4 * i:4 * i + 4]) for i in range(n)]
+
+
+@pytest.mark.parametrize("k", FRAMES)
+def test_render_frame(rig, k, capsys):
+    """The whole frame: the ARM's lines are the reference's, in the same order."""
+    bench, b, g, lay, places = rig
+    _, t = run_frame(rig, k, "render")
+    st = FrameStats()
+    want = render_frame(g, g.poses[k], stats=st)
+    assert arm_lines(bench, places) == want
+    with capsys.disabled():
+        print(f"\nframe {k}: {st.groups} groups, {st.samples} samples, {st.owner_tests} owner tests, "
+              f"{st.lines} lines: {t.seconds * 1000:.1f} ms on the ARM")

@@ -10,3 +10,7 @@ project_entry:
         bl      project_frame
 project_done:
         mov     r0, r0
+render_entry:
+        bl      render_frame
+render_done:
+        mov     r0, r0
