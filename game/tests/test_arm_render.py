@@ -31,8 +31,8 @@ def rig(tmp_path_factory):
         bench = ArmBench(m)
         bench.load(b)
         bench.run(b, "init_entry", "init_done", timeout=120, r11=lay.squares, r13=lay.stack_top)
-        bench.poke(lay.geom, geometry_blob(g))
-        bench.poke(places["cam"], bytes(places["screen"] + 4 * SCREEN_WORDS * len(g.edges) - places["cam"]))
+        bench.poke(lay.geom, geometry_blob(g, places))
+        bench.poke(places["cam"], bytes(places["end"] - places["cam"]))
         yield bench, b, g, lay, places
         bench.close()
 
@@ -50,7 +50,8 @@ def test_project_stage(rig, k, capsys):
     t = run_frame(rig, k)
     st = FrameStats()
     front, screen = project_edges(g, g.poses[k], st)
-    assert list(bench.peek(places["front"], len(g.faces))) == [int(f) for f in front]
+    stamps = struct.unpack(f"<{len(g.faces)}i", bench.peek(places["front"], 4 * len(g.faces)))
+    assert [s == k + 1 for s in stamps] == front
     raw = bench.peek(places["screen"], 4 * SCREEN_WORDS * len(g.edges))
     got = {}
     for e in range(len(g.edges)):
@@ -59,5 +60,5 @@ def test_project_stage(rig, k, capsys):
             got[e] = (tuple(rec[1:4]), tuple(rec[4:7]))
     assert got == screen
     with capsys.disabled():
-        print(f"\nframe {k}: {st.front_faces} front faces, {st.candidate_edges} candidates, {len(screen)} on screen, "
+        print(f"\nframe {k}: {st.bins} bins, {st.front_faces} front faces, {st.candidate_edges} candidates, {len(screen)} on screen, "
               f"{st.projected_vertices} vertices projected: {t.seconds * 1000:.1f} ms on the ARM")

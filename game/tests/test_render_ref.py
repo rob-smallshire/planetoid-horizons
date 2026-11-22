@@ -67,3 +67,21 @@ def test_stats(orbit):
     render_frame(g, g.poses[100], stats=st)
     assert 0 < st.front_faces < len(g.faces)
     assert st.samples > 0 and st.lines > 0
+
+
+def test_bins_change_nothing(orbit):
+    """Culling by spatial bin is conservative: the lines are identical with and without it."""
+    g, _ = orbit
+    for k in range(0, len(g.poses), 5):
+        assert render_frame(g, g.poses[k]) == render_frame(g, g.poses[k], use_bins=False), k
+
+
+def test_bins_cull(orbit, capsys):
+    g, _ = orbit
+    st_all, st_bins = FrameStats(), FrameStats()
+    render_frame(g, g.poses[37], stats=st_bins)
+    render_frame(g, g.poses[37], stats=st_all, use_bins=False)
+    with capsys.disabled():
+        print(f"\nframe 37: {st_bins.bins} of {len(g.bins)} bins; candidates {st_bins.candidate_edges} "
+              f"(without bins {st_all.candidate_edges}); vertices projected {st_bins.projected_vertices}")
+    assert st_bins.candidate_edges < st_all.candidate_edges

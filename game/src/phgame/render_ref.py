@@ -89,6 +89,7 @@ class Geometry:
     znear: int
     rfx: int = 0  # 2^24 / fx: (X16 - 1280) * rfx >> 12 = u' in 1.12
     rfy: int = 0
+    bins: list = None  # spatial bins (make_bins): faces, edges and a bounding sphere each
 
     @classmethod
     def load(cls, filepath: Path) -> "Geometry":
@@ -97,12 +98,48 @@ class Geometry:
         fx = round(SUB * (W / 2) / tan_h)
         fy = round(SUB * (H / 2) * ASPECT / tan_h)
         znear = round(d["camera"]["near"] * d["scale"])
-        return cls(d["scale"], d["unit"], d["vertices"], d["faces"], d["edges"], d["pyramids"], d["poses"],
-                   fx, fy, znear, round((1 << 24) / fx), round((1 << 24) / fy))
+        g = cls(d["scale"], d["unit"], d["vertices"], d["faces"], d["edges"], d["pyramids"], d["poses"],
+                fx, fy, znear, round((1 << 24) / fx), round((1 << 24) / fy))
+        g.bins = make_bins(g)
+        return g
+
+
+BIN_CELLS = 4  # per cube face edge: 6 * 4 * 4 = 96 bins
+BIN_MARGIN = 16  # world units added to each radius, for the transform's rounding
+
+
+def make_bins(g: "Geometry", n: int = BIN_CELLS) -> list[dict]:
+    """Faces by cube-map cell of their centroid's direction; each edge in its first face's bin.
+
+    Each bin's sphere holds all its faces' vertices. ``rl`` is the radius times the
+    length of each frustum plane's normal (near, left/right, top/bottom), rounded up,
+    so a centre whose side is below -rl has every vertex outside that plane.
+    """
+    cells: dict[tuple, list[int]] = {}
+    for fi, f in enumerate(g.faces):
+        vs = [g.vertices[v] for v in f["vertices"]]
+        c = [sum(v[k] for v in vs) / len(vs) for k in range(3)]
+        axis = max(range(3), key=lambda k: abs(c[k]))
+        sign = c[axis] > 0
+        u_, v_ = [c[k] / abs(c[axis]) for k in range(3) if k != axis]
+        cell = (axis, sign, min(n - 1, int((u_ + 1) / 2 * n)), min(n - 1, int((v_ + 1) / 2 * n)))
+        cells.setdefault(cell, []).append(fi)
+    bins = []
+    for cell in sorted(cells):
+        faces = cells[cell]
+        vids = sorted({v for fi in faces for v in g.faces[fi]["vertices"]})
+        centre = [round(sum(g.vertices[v][k] for v in vids) / len(vids)) for k in range(3)]
+        r = max(math.dist(centre, g.vertices[v]) for v in vids) + BIN_MARGIN
+        # each edge in one bin, its first face's: an edge in view has both faces' bins in view
+        edges = sorted({e for fi in faces for e in g.faces[fi]["edges"] if g.edges[e]["faces"][0] == fi})
+        rl = (math.ceil(r), math.ceil(r * math.hypot(g.fx, 1280)), math.ceil(r * math.hypot(g.fy, 2048)))
+        bins.append(dict(faces=faces, edges=edges, centre=centre, rl=rl))
+    return bins
 
 
 @dataclass
 class FrameStats:
+    bins: int = 0
     front_faces: int = 0
     candidate_edges: int = 0
     projected_vertices: int = 0
@@ -195,7 +232,7 @@ def samples(a, b):
     return out
 
 
-def project_edges(g: Geometry, pose: dict, st: FrameStats | None = None):
+def project_edges(g: Geometry, pose: dict, st: FrameStats | None = None, use_bins: bool = True):
     """Stages 1 and 2: front faces, and each visible candidate edge's screen ends.
 
     Returns (front, screen): front[face] is a bool; screen[edge] is
@@ -207,9 +244,31 @@ def project_edges(g: Geometry, pose: dict, st: FrameStats | None = None):
     (rx, ry, rz), (ux, uy, uz), (fx_, fy_, fz_) = pose["basis"]
     sh = 14  # basis is 1.14
 
-    # 1. back-face cull
-    front = [m16(f["normal"][0], ex) + m16(f["normal"][1], ey) + m16(f["normal"][2], ez) > f["offset"] << sh
-             for f in g.faces]
+    def to_cam_point(p):
+        dx, dy, dz = p[0] - ex, p[1] - ey, p[2] - ez
+        return ((m16(dx, rx) + m16(dy, ry) + m16(dz, rz)) >> sh,
+                (m16(dx, ux) + m16(dy, uy) + m16(dz, uz)) >> sh,
+                (m16(dx, fx_) + m16(dy, fy_) + m16(dz, fz_)) >> sh)
+
+    # 0. spatial bins against the frustum (or every face and edge, use_bins=False)
+    if use_bins:
+        visible = []
+        for b in g.bins:
+            sides = frustum_sides(g, to_cam_point(b["centre"]))
+            rl = b["rl"]
+            if all(sd >= -lim for sd, lim in zip(sides, (rl[0], rl[1], rl[1], rl[2], rl[2]))):
+                visible.append(b)
+        face_ids = [fi for b in visible for fi in b["faces"]]
+        edge_ids = [e for b in visible for e in b["edges"]]
+        st.bins = len(visible)
+    else:
+        face_ids, edge_ids = range(len(g.faces)), range(len(g.edges))
+
+    # 1. back-face cull (faces in culled bins count as not front)
+    front = [False] * len(g.faces)
+    for fi in face_ids:
+        f = g.faces[fi]
+        front[fi] = m16(f["normal"][0], ex) + m16(f["normal"][1], ey) + m16(f["normal"][2], ez) > f["offset"] << sh
     st.front_faces = sum(front)
 
     # 2. candidate edges, camera space, near clip, projection, screen clip
@@ -218,12 +277,7 @@ def project_edges(g: Geometry, pose: dict, st: FrameStats | None = None):
     def to_cam(v):
         c = cam.get(v)
         if c is None:
-            px, py, pz = g.vertices[v]
-            dx, dy, dz = px - ex, py - ey, pz - ez
-            c = ((m16(dx, rx) + m16(dy, ry) + m16(dz, rz)) >> sh,
-                 (m16(dx, ux) + m16(dy, uy) + m16(dz, uz)) >> sh,
-                 (m16(dx, fx_) + m16(dy, fy_) + m16(dz, fz_)) >> sh)
-            cam[v] = c
+            c = cam[v] = to_cam_point(g.vertices[v])
         return c
 
     def project(c):
@@ -242,7 +296,8 @@ def project_edges(g: Geometry, pose: dict, st: FrameStats | None = None):
         return p
 
     screen: dict[int, tuple] = {}  # edge -> ((xa, ya, iza), (xb, yb, izb))
-    for i, e in enumerate(g.edges):
+    for i in edge_ids:
+        e = g.edges[i]
         f0, f1 = e["faces"]
         if not (front[f0] or front[f1]):
             continue
@@ -258,11 +313,12 @@ def project_edges(g: Geometry, pose: dict, st: FrameStats | None = None):
     return front, screen
 
 
-def render_frame(g: Geometry, pose: dict, owner_test: bool = True, stats: FrameStats | None = None):
+def render_frame(g: Geometry, pose: dict, owner_test: bool = True, stats: FrameStats | None = None,
+                 use_bins: bool = True):
     """The frame's lines, as (x0, y0, x1, y1) in pixels."""
     st = stats or FrameStats()
     ex, ey, ez = pose["eye"]
-    front, screen = project_edges(g, pose, st)
+    front, screen = project_edges(g, pose, st, use_bins)
 
     # 3. groups in order
     groups: dict[int, list[int]] = {}
