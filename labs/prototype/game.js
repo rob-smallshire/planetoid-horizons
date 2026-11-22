@@ -32,6 +32,10 @@ const GRAVITY = 0.45;          // R/s^2, towards the centre
 const LASER_RANGE = 0.8, LASER_HIT = 0.03;
 const BOMB_LOFT = 0.6;         // R/s, upward at release
 const MOTHERSHIP_ALT = 1.65, ABDUCT_ALT = 1.55;
+// Released humans drift down slowly (not under the bombs' gravity), giving
+// time to catch them. Dropped from more than safeDrop above the ground, a
+// human dies on landing unless caught first.
+const HUMAN = { fallAccel: 0.1, fallTerminal: 0.06, safeDrop: 0.12 };  // R/s^2, R/s, R
 const RAIDER = {
   seekSpeed: 0.08,    // rad/s over the surface towards a human
   cruise: 1.15,       // R, height while travelling
@@ -375,7 +379,7 @@ function killShip() {
   const s = G.ship;
   explode(mul(s.u, s.alt), [WHITE, YELLOW, MAGENTA, RED], 30, 0.2);
   s.dead = 2.0; G.lives -= 1;
-  if (s.cargo) { s.cargo.state = 'falling'; s.cargo.v = 0; s.cargo.r = s.alt; s.cargo = null; }
+  if (s.cargo) { s.cargo.state = 'falling'; s.cargo.v = 0; s.cargo.r = s.alt; s.cargo.dropFrom = s.alt; s.cargo = null; }
   if (G.lives <= 0) G.over = true;
 }
 
@@ -486,7 +490,7 @@ function fireLaser() {
 function killRaider(r) {
   explode(mul(r.d, r.alt), [GREEN, YELLOW, WHITE], 16);
   G.score += 150;
-  if (r.carrying) { const h = r.carrying; h.state = 'falling'; h.r = r.alt - 0.02; h.v = 0; h.carrier = null; }
+  if (r.carrying) { const h = r.carrying; h.state = 'falling'; h.r = r.alt - 0.02; h.v = 0; h.dropFrom = h.r; h.carrier = null; }
   G.raiders = G.raiders.filter((x) => x !== r);
 }
 
@@ -595,12 +599,12 @@ function updateHumans() {
   for (const h of G.humans) {
     if (h.state === 'carried' && h.carrier) { h.d = h.carrier.d; h.r = h.carrier.alt - 0.02; }
     else if (h.state === 'falling') {
-      h.v += GRAVITY * DT; h.r -= h.v * DT;
+      h.v = Math.min(HUMAN.fallTerminal, h.v + HUMAN.fallAccel * DT); h.r -= h.v * DT;
       const ground = terrainR(h.d);
       if (s.dead <= 0 && !s.cargo && len(sub(mul(h.d, h.r), mul(s.u, s.alt))) < 0.04) {
         h.state = 'cargo'; s.cargo = h; G.score += 250;
       } else if (h.r <= ground) {
-        if (h.v > 0.25) { h.state = 'lost'; G.lost += 1; explode(mul(h.d, ground), [YELLOW, MAGENTA], 6, 0.04); }
+        if ((h.dropFrom ?? h.r) - ground > HUMAN.safeDrop) { h.state = 'lost'; G.lost += 1; explode(mul(h.d, ground), [YELLOW, MAGENTA], 6, 0.04); }
         else { h.state = 'ground'; h.r = ground; }
       }
     } else if (h.state === 'cargo') { h.d = s.u; h.r = s.alt - 0.025; }

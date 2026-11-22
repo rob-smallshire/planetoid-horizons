@@ -147,8 +147,10 @@ Rules (Defender's loop):
   the full climb rate and about 11° down at the full descent rate, smoothed
   over 0.3 s. Climbing lets you look up at raiders and motherships; in
   level flight the view returns to normal (`CAM.pitchPerClimb`).
-* Shoot a carrier and its human falls. Catch it (250), then fly low to set
-  it down (500). It dies if it falls too fast.
+* Shoot a carrier and its human drifts down slowly, at up to 0.06R/s: about
+  4 s from 0.2R up, about 11 s from 0.65R. Catch it (250), then fly low to
+  set it down (500). A human dropped from more than 0.12R above the ground
+  dies on landing unless caught (`HUMAN` in `game.js`).
 * Terrain or a raider costs a life. Raider 150, mothership 1000.
 
 Testing hooks:
