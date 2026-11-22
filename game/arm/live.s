@@ -42,6 +42,11 @@ start:
         stmia   r1!, {r2-r9}
         subs    r12, r12, #1
         bne     2b
+        .ifdef  FLY
+        ldr     r0, =radial_blob        @ the ship looks up the ground beneath it
+        ldr     r1, =flight_block
+        str     r0, [r1, #FL_RADIAL]
+        .endif
         mov     r12, #TUBE
         adr     r4, vdu_setup           @ MODE 2, cursor off, then take R1
         mov     r5, #vdu_setup_end - vdu_setup
@@ -214,6 +219,8 @@ poses:
         .ifdef  FLY
 flight_block:
         .incbin "live-flight.bin"
+radial_blob:                            @ the terrain index (radial.s)
+        .incbin "live-radial.bin"
         .endif
 ctx_template:
         .incbin "live-context.bin"

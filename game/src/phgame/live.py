@@ -17,11 +17,10 @@ from .render_ref import Geometry
 GAME_DIRPATH = Path(__file__).resolve().parents[2]
 GEOMETRY_FILEPATH = GAME_DIRPATH / "data" / "planetoid-1.geometry.json"
 LOAD_ADDRESS = 0x8000
-LAYOUT = Layout(ctx=0x60000, stack_top=0x5FF00, work=0x61000, geom=0xA000, squares=0x200000)
+LAYOUT = Layout(ctx=0xA0000, stack_top=0x9FF00, work=0xA1000, geom=0xA000, squares=0x200000)
 
 
-FLY_START_ALT = 1.3  # R: above the mountains (nothing stops the ship flying into them yet)
-FLY_GROUND = 8192    # world units: the terrain beneath the ship, until the ARM looks it up
+FLY_START_ALT = 1.36  # R: the demo route clears every mountain by 0.045 R (nothing stops the ship yet)
 
 
 def demo_keys(tick: int) -> int:
@@ -51,10 +50,14 @@ def build_live(out_dirpath: Path, loops: int = 1, name: str = "live", extra_defi
     if fly:
         from . import flight_ref as F
         F.write_asm_tables(data_dirpath)
-        (data_dirpath / "live-flight.bin").write_bytes(words(F.block_words(F.Ship.start(alt=FLY_START_ALT), 0, FLY_GROUND)))
-        sources.append(arm_dirpath() / "flight.s")
-        extra_defines = {**(extra_defines or {}), "FLY": 1, "FL_KEYS": F.BLOCK["KEYS"], "KEY_THRUST": F.KEY_THRUST,
-                         "KEY_LEFT": F.KEY_LEFT, "KEY_RIGHT": F.KEY_RIGHT}
+        from .radial_ref import Radial, blob_words
+        import json
+        (data_dirpath / "live-flight.bin").write_bytes(words(F.block_words(F.Ship.start(alt=FLY_START_ALT))))
+        rad = Radial.from_geometry(json.loads(GEOMETRY_FILEPATH.read_text()))
+        (data_dirpath / "live-radial.bin").write_bytes(words(blob_words(rad)))
+        sources += [arm_dirpath() / "flight.s", arm_dirpath() / "radial.s"]
+        extra_defines = {**(extra_defines or {}), "FLY": 1, "FL_KEYS": F.BLOCK["KEYS"], "FL_RADIAL": F.BLOCK["RADIAL"],
+                         "KEY_THRUST": F.KEY_THRUST, "KEY_LEFT": F.KEY_LEFT, "KEY_RIGHT": F.KEY_RIGHT}
     defines = dict(GEOM=LAYOUT.geom, CTX=LAYOUT.ctx, STACK_TOP=LAYOUT.stack_top, SQUARES=LAYOUT.squares,
                    WORK=LAYOUT.work, WORK_END=(places["end"] + 31) & ~31, NPOSES=len(g.poses), LOOPS=loops,
                    CTX_LINES=CTX["LINES"], CTX_BYTES=CTX_BYTES, **(extra_defines or {}))

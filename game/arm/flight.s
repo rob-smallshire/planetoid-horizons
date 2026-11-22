@@ -4,7 +4,8 @@
 @ flight_tick: one 1/25 s tick. R12 -> the flight block (flight_ref.BLOCK:
 @ u, h as 1.28 vectors; alt, speed, bank, climb; the camera's smoothed
 @ altitude, clearance and climb; the keys; the terrain's radius beneath the
-@ ship), R11 = the quarter-squares table. Corrupts R0-R9.
+@ ship, looked up after the move (radial.s) when FL_RADIAL points to the
+@ index), R11 = the quarter-squares table. Corrupts R0-R9.
 @
 @ camera_pose: R12 -> the flight block, R10 = the renderer's context: writes
 @ the context's eye and basis (render.s CTX_EYE, CTX_BASIS). Corrupts R0-R9.
@@ -174,6 +175,21 @@ flight_tick:
         stmia   r0, {r1, r2, r3}
         add     r0, r12, #FL_H
         stmia   r0, {r4, r5, r6}
+@ the ground beneath the ship, from the terrain index if there is one
+        ldr     r1, [r12, #FL_RADIAL]
+        cmp     r1, #0
+        beq     5f
+        ldr     r2, [r12, #FL_U]
+        ldr     r3, [r12, #FL_U + 4]
+        ldr     r4, [r12, #FL_U + 8]
+        mov     r2, r2, asr #14
+        mov     r3, r3, asr #14
+        mov     r4, r4, asr #14
+        add     r0, r12, #FL_W
+        stmia   r0, {r2, r3, r4}
+        bl      terrain_radius
+        str     r0, [r12, #FL_GROUND]
+5:
 @ the camera's smoothed altitude, clearance and climb
         ldr     r4, [r12, #FL_CAM_ALT]
         ldr     r0, [r12, #FL_ALT]

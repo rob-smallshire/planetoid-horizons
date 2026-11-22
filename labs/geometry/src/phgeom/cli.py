@@ -127,6 +127,30 @@ def gallery(rays: int, do_refine: bool = True) -> int:
     return 0 if all_ok else 2
 
 
+def _game_radial(brep, U: int, cells_per_face: int = 32, margin: float = 2e-3, samples: int = 500) -> dict:
+    """The exact terrain-radius index (radial_index) for the game, in fixed point (1.14): core
+    gauges, and per pyramid its 4 walls (unit) and 4 gauges; the cells' candidate lists, with
+    a margin for the target's rounded directions; and sample directions with their exact
+    radii (R), to test the game's queries against."""
+    import numpy as np
+
+    from .radial_index import RadialIndex
+    from .rng import Rng
+    ix = RadialIndex(brep, cells_per_face, margin=margin)
+    q = lambda v: [int(round(float(x) * U)) for x in v]
+    pyramids = [{"walls": [q(w / np.linalg.norm(w)) for w in walls], "m": [q(m) for m in ms]}
+                for walls, ms in zip(ix.pyr_walls, ix.pyr_m)]
+    rng = Rng(11)
+    sample_list = []
+    for _ in range(samples):
+        d = np.array(rng.unit_vector())
+        sample_list.append([[float(x) for x in d], float(ix.radius(d))])
+    return {"N": ix.N, "margin": margin, "core_m": [q(m) for m in ix.core_m], "pyramids": pyramids,
+            "cells_core": [ix.cells_core[f][i][j] for f in range(6) for i in range(ix.N) for j in range(ix.N)],
+            "cells_pyr": [ix.cells_pyr[f][i][j] for f in range(6) for i in range(ix.N) for j in range(ix.N)],
+            "samples": sample_list}
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="phgeom", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -326,6 +350,7 @@ def main(argv: list[str] | None = None) -> int:
             "faces": faces, "edges": edges,
             "pyramids": [{"apex": [int(round(c * S)) for c in p["apex"]]} for p in brep.raw["pyramids"]],
             "poses": poses,
+            "radial": _game_radial(brep, U),
         }
         a.output.parent.mkdir(parents=True, exist_ok=True)
         a.output.write_text(json.dumps(doc, separators=(",", ":")))

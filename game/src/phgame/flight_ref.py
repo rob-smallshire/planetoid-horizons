@@ -180,9 +180,11 @@ class Ship:
                    alt=round(alt * S * SUB), cam_alt=round(alt * S * SUB))
 
 
-def tick(s: Ship, keys: int, ground: int) -> None:
+def tick(s: Ship, keys: int, ground) -> int:
     """One 1/25 s tick of the prototype's update (the ship's part), in place.
-    ground: the terrain's radius beneath the ship, world units."""
+    ground: the terrain's radius beneath the ship, world units; or a function of the
+    direction (1.14), looked up once the ship has moved (as radial_ref.radius).
+    Returns the ground used."""
     bank_cmd = (ONE if keys & KEY_LEFT else 0) - (ONE if keys & KEY_RIGHT else 0)
     s.bank = ease(s.bank, bank_cmd, EASE_BANK, 1)
     fwd, rev = keys & KEY_THRUST, keys & KEY_REVERSE
@@ -205,10 +207,13 @@ def tick(s: Ship, keys: int, ground: int) -> None:
     d = dot28(s.u, h)                                    # h tangent to the new u, unit
     assert abs(d) < 1 << 15, d
     s.h = renormalise28(tuple(c - scale28(uc, d, 28) for c, uc in zip(h, s.u)))
+    if callable(ground):
+        ground = ground(hi(s.u))
     # the camera's smoothed altitude, clearance and climb rate
     s.cam_alt = ease(s.cam_alt, s.alt, EASE_CAM_ALT, 2)
     s.cam_clear = ease(s.cam_clear, s.cam_alt - ground * SUB, EASE_CAM_CLEAR, 2)
     s.cam_climb = ease(s.cam_climb, s.climb, EASE_CAM_CLIMB)
+    return ground
 
 
 def camera_pose(s: Ship) -> dict:
@@ -231,12 +236,15 @@ def camera_pose(s: Ship) -> dict:
 
 # the flight block, as arm/flight.s keeps the ship (word offsets x 4)
 BLOCK = dict(U=0, H=12, ALT=24, SPEED=28, BANK=32, CLIMB=36, CAM_ALT=40, CAM_CLEAR=44, CAM_CLIMB=48,
-             KEYS=52, GROUND=56, W=64, HR=76, UN=88, H2=100)
+             KEYS=52, GROUND=56, W=64, HR=76, UN=88, H2=100, RADIAL=112)
 BLOCK_BYTES = 128
 
 
-def block_words(s: Ship, keys: int = 0, ground: int = S) -> list[int]:
+def block_words(s: Ship, keys: int = 0, ground: int = S, radial: int = 0) -> list[int]:
+    """The flight block; radial: the address of the terrain index (radial.s), so that each
+    tick looks up the ground beneath the ship (0: ground stays as given)."""
     w = [0] * (BLOCK_BYTES // 4)
+    w[BLOCK["RADIAL"] // 4] = radial
     w[0:3], w[3:6] = s.u, s.h
     for name, v in (("ALT", s.alt), ("SPEED", s.speed), ("BANK", s.bank), ("CLIMB", s.climb),
                     ("CAM_ALT", s.cam_alt), ("CAM_CLEAR", s.cam_clear), ("CAM_CLIMB", s.cam_climb),

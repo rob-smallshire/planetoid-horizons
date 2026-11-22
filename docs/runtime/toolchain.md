@@ -117,7 +117,7 @@ in Beebium.
 | `orbit-aes.adl` | `frame-aes` looping for ever: a demo | the terrain orbit until Break |
 | `live-aes.adl` | the ARM rendering every frame itself, at the real machine's speed | a second's pause, the orbit once, then `FRAMES=&00FA CS=&nnnn`. Beebium gives CS=&0642 (1602 cs, 15.61 fps; &082F, 11.93 fps, before the culling work) |
 | `live-orbit-aes.adl` | `live-aes` looping for ever: a demo | the live orbit until Break |
-| `fly-aes.adl` | the ship's flight and the chase camera worked out on the ARM, every frame rendered from them | the terrain from behind the (not yet drawn) ship as the prototype's demo flies it, 250 frames, then `FRAMES=&00FA CS=&nnnn`. Beebium gives CS=&0729 (1833 cs, 13.64 fps) |
+| `fly-aes.adl` | the ship's flight and the chase camera worked out on the ARM, every frame rendered from them | the terrain from behind the (not yet drawn) ship as the prototype's demo flies it at 1.36 R, 250 frames, then `FRAMES=&00FA CS=&nnnn`. Beebium gives CS=&0780 (1920 cs, 13.02 fps) |
 | `fly-demo-aes.adl` | `fly-aes` for ever: a demo | flying until Break |
 | `stream-aes.adl` | host code runs from `*RUN` of an `&FFFF2000` file; raw R1 stream, ARM to host, 16 KB; the real host's speed | `HOST EOR=D2 CS=&0012`, `ARM  EOR=D2`, `Finished after ...`. The two EORs must match; CS is the time in hex centiseconds (18 in Beebium) |
 
@@ -326,7 +326,37 @@ heading.
 * **On the ARM.** Exactly the reference (500 scripted ticks); a tick takes at
   most 0.38 ms.
 * **Live.** `live.s` with FLY flies the ship by the prototype's demo keys
-  until the host sends real ones, with the terrain beneath it taken as 1.0 R
-  until the ARM looks it up: **13.64 fps**. The chase camera sees more
+  until the host sends real ones, at 1.36 R (the route clears every mountain
+  by 0.045 R; nothing stops the ship yet): **13.02 fps**. The chase camera sees more
   terrain than the recorded orbit did: 78 lines a frame on average at 1.38 R
   (155 at most), against 57.
+
+## The terrain's height on the ARM
+
+`game/arm/radial.s`, `game/src/phgame/radial_ref.py` (the reference) and
+`tests/test_arm_radial.py`.
+
+The planetoid is star-shaped and a union of convex solids (the core, and a
+solid per pyramid), so along a unit direction d its radius is 1 / g(d): g is
+the smallest gauge of the solids that apply, a gauge being the largest m . d
+over a solid's planes (m = n / h), and a pyramid applying only inside its
+four walls. This is labs' exact radial index (`radial_index.py`), the one the
+prototype uses for its altimeter, collisions and occlusion.
+
+* **Export.** `phgeom game-geometry` writes the index into the game's geometry:
+  gauges and walls in 1.14, and for each of 32 x 32 cells a cube face, the
+  core facets and pyramids whose footprints might reach it. The lists are
+  widened by a margin of 2e-3 rad, because a query's direction is rounded to
+  1.14 and may land in a neighbouring cell. It also writes 500 sample
+  directions with their exact radii.
+* **A query.** The cell (the face of the largest coordinate, then one division
+  for each of i and j), about 7 core dot products and 2 pyramids' walls and
+  gauges, and a division: at most 0.38 ms on the ARM.
+* **Accuracy.** Within 1.7 world units (8192 a radius) of the exact radius over
+  46,000 directions, 6,000 of them on cell boundaries; and within 0.0002 R of
+  the prototype's own heights along its flight.
+* **On the ARM** exactly the reference. The index is position-independent
+  (offsets from its start): 263 KB, mostly the cells' lists, a word an entry
+  (the ARM1 has no halfword loads).
+* **Used** by each flight tick for the ground beneath the ship (the camera's
+  clearance, and next the altimeter and collisions).

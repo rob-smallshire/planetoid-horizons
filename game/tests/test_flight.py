@@ -44,8 +44,13 @@ def test_follows_the_prototype(capsys):
         worst["alt"] = max(worst["alt"], abs(s.alt / (F.S * F.SUB) - o["alt"]))
         worst["eye"] = max(worst["eye"], math.dist([c / F.S for c in pose["eye"]], o["eye"]))
         worst["f"] = max(worst["f"], math.dist([c / F.ONE for c in pose["basis"][2]], o["f"]))
+    # and the game's terrain index gives the prototype's ground at the prototype's position
+    from phgame.radial_ref import Radial, radius
+    rad = Radial.from_geometry(json.loads((GAME_DIRPATH / "data" / "planetoid-1.geometry.json").read_text()))
+    worst["ground"] = max(abs(radius(rad, [round(c * F.ONE) for c in o["u"]]) / F.S - o["ground"]) for o in out)
     with capsys.disabled():
         print(f"\nflight vs prototype over {len(SCRIPT)} ticks: " + ", ".join(f"{k} {v:.4f}" for k, v in worst.items()))
+    assert worst["ground"] < 0.0005
     assert worst["u"] < 0.002 and worst["alt"] < 0.004 and worst["eye"] < 0.005 and worst["f"] < 0.004
 
 

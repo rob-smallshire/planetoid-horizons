@@ -68,7 +68,9 @@ class Counts:
 
 
 class RadialIndex:
-    def __init__(self, brep: Brep, cells_per_face: int = 32):
+    def __init__(self, brep: Brep, cells_per_face: int = 32, margin: float = 1e-9):
+        """margin (radians) widens each cell's candidate test: a query whose direction is
+        rounded (the target's 1.14 fixed point) may land in a neighbouring cell."""
         self.N = cells_per_face
         sc = brep.raw["scene"]
         core_pts = np.array(sc["core_points"], float)
@@ -106,8 +108,8 @@ class RadialIndex:
                 for j in range(self.N):
                     corners = [_cell_dir(f, u, v) for u in (edges[i], edges[i + 1]) for v in (edges[j], edges[j + 1])]
                     centre, rad = _cap(np.array(corners))
-                    rc.append([int(x) for x in np.nonzero(np.arccos(np.clip(cc @ centre, -1, 1)) <= cr + rad + 1e-9)[0]])
-                    rp.append([int(x) for x in np.nonzero(np.arccos(np.clip(pc @ centre, -1, 1)) <= pr + rad + 1e-9)[0]])
+                    rc.append([int(x) for x in np.nonzero(np.arccos(np.clip(cc @ centre, -1, 1)) <= cr + rad + margin)[0]])
+                    rp.append([int(x) for x in np.nonzero(np.arccos(np.clip(pc @ centre, -1, 1)) <= pr + rad + margin)[0]])
                 fc.append(rc)
                 fp.append(rp)
             self.cells_core.append(fc)

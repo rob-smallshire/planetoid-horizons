@@ -46,16 +46,20 @@ def test_live_orbit(tmp_path):
 
 
 def test_flying(tmp_path):
-    """The ship flown by the demo keys: the last frame is the reference's, rendering the pose
-    phgame.flight_ref flies to, pixel for pixel."""
+    """The ship flown by the demo keys, the camera's clearance from the terrain beneath it
+    (radial.s): the last frame is the reference's, rendering the pose phgame.flight_ref
+    flies to, pixel for pixel."""
     from phgame import flight_ref as F
     from phgame.emu import Machine
     from phgame.hwdiscs import fly_aes
-    from phgame.live import FLY_GROUND, FLY_START_ALT, GEOMETRY_FILEPATH, demo_keys
+    import json
+    from phgame.live import FLY_START_ALT, GEOMETRY_FILEPATH, demo_keys
+    from phgame.radial_ref import Radial, radius
     g = Geometry.load(GEOMETRY_FILEPATH)
+    rad = Radial.from_geometry(json.loads(GEOMETRY_FILEPATH.read_text()))
     s = F.Ship.start(alt=FLY_START_ALT)
     for tick in range(2 * 250):
-        F.tick(s, demo_keys(tick), FLY_GROUND)
+        F.tick(s, demo_keys(tick), lambda d: radius(rad, d))
     want_lines = render_frame(g, F.camera_pose(s))
     disc_filepath = fly_aes(tmp_path)
     h = hostbuild.build(GAME_DIRPATH / "host" / "hframe.asm", tmp_path / "h2", "hframe.bin")
