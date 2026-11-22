@@ -43,7 +43,9 @@ class ScreenMode:
         self.name, self.width, self.native, self.colours, self.note = name, width, native, colours, note
         self.pixel_aspect = (4 / 3) * (H / width)  # pixel width in row heights on a 4:3 display
 
-    def rgb(self, logical: str, i: int, j: int) -> np.ndarray:
+    def rgb(self, logical: str, i: int, j: int, light_on: bool = True) -> np.ndarray:
+        if logical == "light" and not light_on:
+            return C["black"]
         c = self.colours[logical]
         if isinstance(c, tuple):
             c = c[(i + j) & 1]
@@ -56,21 +58,23 @@ class ScreenMode:
 
 _ALL = ("red", "green", "blue", "yellow", "magenta", "cyan", "white")
 MODES = {
-    "mode2": ScreenMode("MODE 2", 160, _ALL, {**{c: c for c in _ALL}, "terrain": "red", "scanner": "blue"}),
+    "mode2": ScreenMode("MODE 2", 160, _ALL, {**{c: c for c in _ALL}, "terrain": "red", "scanner": "blue",
+                                               "light": "red"}),
     "mode1-rgbk": ScreenMode("MODE 1, RGBK", 320, ("red", "green", "blue"), {
         "red": "red", "green": "green", "blue": "blue",
         "yellow": ("red", "green"), "magenta": ("red", "blue"), "cyan": ("green", "blue"),
-        "white": ("red", "green"), "terrain": "red", "scanner": "blue"},
+        "white": ("red", "green"), "terrain": "red", "scanner": "blue", "light": "red"},
         "white is approximated by a red/green dither"),
     "mode1-cmyk": ScreenMode("MODE 1, CMYK", 320, ("cyan", "magenta", "yellow"), {
         "cyan": "cyan", "magenta": "magenta", "yellow": "yellow",
         "red": ("yellow", "magenta"), "green": ("cyan", "yellow"), "blue": ("cyan", "magenta"),
-        "white": "yellow", "terrain": "magenta", "scanner": ("cyan", "magenta")},
+        "white": "yellow", "terrain": "magenta", "scanner": ("cyan", "magenta"), "light": ("yellow", "magenta")},
         "terrain in native magenta (a dithered single-pixel line would shimmer); white shown as yellow"),
 }
 SCANNER_ROWS = 64  # reserved band at the top
 ROTATIONS_DEG = (-30.0, -15.0, 0.0, 15.0, 30.0)
-SIZE_STEPS = {"raider": (4, 6, 9, 13), "mothership": (6, 9, 13, 18), "human": (4, 6, 8), "ship": (10,)}
+SIZE_STEPS = {"raider": (4, 6, 9, 13), "mothership": (8, 12, 17, 24), "human": (4, 6, 8), "ship": (10,)}
+SIZE_SCALE = {"mothership": 1.6}  # sprites may be drawn larger than the objects' nominal sizes
 
 C = {k: np.array(v, np.uint8) for k, v in BBC.items()}
 
@@ -80,26 +84,59 @@ C = {k: np.array(v, np.uint8) for k, v in BBC.items()}
 # ---------------------------------------------------------------------------
 
 
-def _raider(x, y):
-    d = abs(x) / 0.5 + abs(y) / 0.5
-    if d <= 0.45:
-        return "yellow"
-    if d <= 1.0:
-        return "green"
-    return None
+# Pixel-art designs on a square physical grid (one cell = one row height). They
+# are sampled through the size step and rotation, so they work at every size.
+# Keys: G green, Y yellow, M magenta, B blue, C cyan, W white, R light
+# (a logical colour whose palette entry pulses: free on the BBC via VDU 19).
+
+RAIDER_ART = [
+    "......YYYY......",
+    "....YYYYYYYY....",
+    "...YYWYYYYWYY...",
+    "..GGGGGGGGGGGG..",
+    ".GGMGGGGGGGGMGG.",
+    "GGGGGGGGGGGGGGGG",
+    ".GG..GG..GG..GG.",
+    "GG...G....G...GG",
+    "G...GG....GG...G",
+]
+
+MOTHERSHIP_ART = [
+    "MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM",
+    "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+    ".BBBMBBBBBMBBBBBMBBBBBMBBBBBMBBBBBMBBBBBMBBBBBB.",
+    "..BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB..",
+    "...BBBRRBBBBRRBBBBRRBBBBRRBBBBRRBBBBRRBBBBRRB...",
+    "....BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB....",
+    ".....MMBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBMM.....",
+    "......BBBBBMBBBBBBBBBBBBBBBBBBBBBBBBMBBBBB......",
+    "..M.....BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB.....M..",
+    "..M.......BBBBBBBBBBBBRRRRBBBBBBBBBBBB.......M..",
+    "..M.........BBBBBBBBBBBBBBBBBBBBBBBB.........M..",
+    "..M..M........BBBBBBBBBBBBBBBBBBBB........M..M..",
+    ".....M..........BBBBBBBBBBBBBBBB..........M.....",
+    ".....M............MMBBBBBBBBMM............M.....",
+    "....................BBBBBBBB....................",
+    "......................CCCC......................",
+    ".....................CCCCCC.....................",
+    "......................CCCC......................",
+    ".......................CC.......................",
+]
+
+_ART_COLOURS = {"G": "green", "Y": "yellow", "M": "magenta", "B": "blue", "C": "cyan", "W": "white", "R": "light"}
 
 
-def _mothership(x, y):
-    # Inverted Thargoid: a wide rim, a narrower dome above and a smaller keel below.
-    if -0.12 <= y <= 0.12 and abs(x) <= 1.25 - abs(y):
-        if abs(y) < 0.05 and (abs(x) % 0.42) < 0.12 and abs(x) < 1.0:
-            return "yellow"
-        return "magenta"
-    if 0.12 < y <= 0.5 and abs(x) <= 0.65 - 0.9 * (y - 0.12):
-        return "cyan"
-    if -0.45 <= y < -0.12 and abs(x) <= 0.8 + 1.6 * (y + 0.12):
-        return "magenta"
-    return None
+def _art(rows):
+    nrows, ncols = len(rows), len(rows[0])
+
+    def fn(x, y):
+        c = int(math.floor(x * nrows + ncols / 2))
+        r = int(math.floor((0.5 - y) * nrows))
+        if 0 <= r < nrows and 0 <= c < ncols:
+            return _ART_COLOURS.get(rows[r][c])
+        return None
+
+    return fn, ncols / nrows
 
 
 def _human(x, y):
@@ -120,11 +157,12 @@ def _ship(x, y):
     return None
 
 
-DESIGNS = {"raider": (_raider, 1.1), "mothership": (_mothership, 2.6), "human": (_human, 1.0), "ship": (_ship, 2.3)}
+DESIGNS = {"raider": _art(RAIDER_ART), "mothership": _art(MOTHERSHIP_ART), "human": (_human, 1.0), "ship": (_ship, 2.3)}
 
 
 @lru_cache(maxsize=None)
-def sprite(kind: str, height: int, rot_index: int, mode_key: str = "mode2") -> tuple[np.ndarray, np.ndarray, int, int]:
+def sprite(kind: str, height: int, rot_index: int, mode_key: str = "mode2",
+           light_on: bool = True) -> tuple[np.ndarray, np.ndarray, int, int]:
     """A pre-rendered sprite: RGB, mask, and the anchor pixel (column, row).
     Anchor is the centre, except for humans (their feet)."""
     fn, width_in_heights = DESIGNS[kind]
@@ -146,7 +184,8 @@ def sprite(kind: str, height: int, rot_index: int, mode_key: str = "mode2") -> t
             x, y = c * px - s * py, s * px + c * py
             col = fn(x, y)
             if col:
-                img[j, i] = mode.rgb(col, i, j)
+                img[j, i] = mode.rgb(col, i, j, light_on)
+                # a light that is "off" is black but still opaque (it hides the terrain)
                 mask[j, i] = True
     if kind == "human":
         # anchor at the feet: the lowest masked row of the stalk
@@ -269,7 +308,7 @@ def simulate(brep: Brep, cam: Camera, frames: int, frames_dirpath: Path, seed: i
             for (z, cat, c, radial, pn), v in zip(cands, vis):
                 if not v:
                     continue
-                h_px = 2 * SIZES[cat] * R / z * (H / 2) / (tan_h / NDC_ASPECT)
+                h_px = 2 * SIZES[cat] * SIZE_SCALE.get(cat, 1.0) * R / z * (H / 2) / (tan_h / NDC_ASPECT)
                 steps = SIZE_STEPS[cat]
                 if h_px < steps[0] * 0.5:
                     continue  # too far: a dot on the scanner only
@@ -281,7 +320,8 @@ def simulate(brep: Brep, cam: Camera, frames: int, frames_dirpath: Path, seed: i
                     tx, ty = to_px(tip)
                     ang = math.degrees(math.atan2((tx - x) * mode.pixel_aspect, -(ty - y)))
                 ri = min(range(len(ROTATIONS_DEG)), key=lambda i: abs(ROTATIONS_DEG[i] - ang))
-                blit(frame, sprite(cat, height, ri, mk), x, y, top_row=SCANNER_ROWS)
+                light_on = (k // 10) % 3 != 2  # slow pulse: on, on, off
+                blit(frame, sprite(cat, height, ri, mk, light_on), x, y, top_row=SCANNER_ROWS)
             sx, sy = to_px(project_ndc(ship))
             blit(frame, sprite("ship", SIZE_STEPS["ship"][0], 2, mk), sx, sy, top_row=SCANNER_ROWS)
 
