@@ -194,3 +194,23 @@ The ARM streams one recorded orbit of planetoid-1's terrain
   * Erasing by redrawing the previous lines with STA #0 touches only the
     bytes that were drawn.
   * A playfield shorter than 256 rows would also help.
+
+## Multiplying on the ARM1
+
+`game/arm/qsmul.s` and `tests/test_arm_math.py`. The ARM1 has no MUL, but
+the AES has 4 MB, so it uses quarter squares:
+
+    a·b = q(a+b) − q(a−b),   q(n) = ⌊n²/4⌋
+
+This is exact, because a+b and a−b have the same parity. A 512 KB table
+covers |n| ≤ 65534, so operands are signed 16-bit (|a|, |b| ≤ 32767) and the
+product is a full 32 bits.
+
+* **The table:** built by the ARM at start-up in 165 ms, using
+  q(n+1) = q(n) + ⌊(n+1)/2⌋.
+* **A multiply inline:** 2 ALU instructions, 2 scaled-register loads and a
+  subtract, **33 ticks (1.65 µs)**. A 16-step shift-and-add takes 402
+  ticks.
+* **Budget:** at 13 fps the ARM has 77 ms a frame, about 46,000 such
+  multiplies. Transforming and projecting a few hundred visible vertices
+  takes a small part of that.
