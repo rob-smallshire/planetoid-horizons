@@ -210,6 +210,74 @@ def blit(frame: np.ndarray, spr, x: float, y: float, top_row: int = 0) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Scanner
+# ---------------------------------------------------------------------------
+#
+# Each contact's direction d is mapped to the disc by stereographic projection
+# of the hemisphere centred on the ship's radial direction: r = tan(theta/2),
+# with theta the angle between d and the ship's direction, so the 90 degree
+# boundary is the rim (r = 1); bearing from the ship's left/forward axes.
+# The disc is drawn obliquely as an ellipse, and each contact's height above
+# the planetoid datum (|p| - R) as a vertical stick, as in Elite's scanner.
+
+SCANNER = {
+    "centre_row": 47.0,  # ellipse centre
+    "half_width": 56.0,  # rim half-width, in row heights (about twice the old circle)
+    "half_height": 13.0,  # rim half-height in rows: the oblique foreshortening
+    "rows_per_R": 32.0,  # stick length per unit of height above the datum
+}
+SCANNER_COLOURS = {"raider": "green", "mothership": "magenta", "human": "yellow"}
+
+
+def _plot(frame, x, y, colour, top=0, bottom=None):
+    bottom = SCANNER_ROWS - 1 if bottom is None else bottom
+    xi, yi = int(round(x)), int(round(y))
+    if 0 <= xi < frame.shape[1] and top <= yi < bottom:
+        frame[yi, xi] = colour
+
+
+def draw_scanner(frame, mode, objs, centres, up_dir, fwd, R):
+    W = frame.shape[1]
+    cx, cy = W / 2, SCANNER["centre_row"]
+    ax = SCANNER["half_width"] / mode.pixel_aspect  # rim half-width in this mode's pixels
+    by = SCANNER["half_height"]
+    left = np.cross(up_dir, fwd)
+    # rim (r = 1, theta = 90 deg) and a dotted ring at theta = 45 deg (r = tan 22.5)
+    for k in range(1440):
+        t = 2 * math.pi * k / 1440
+        x, y = cx + ax * math.cos(t), cy - by * math.sin(t)
+        _plot(frame, x, y, mode.rgb("scanner", int(round(x)), int(round(y))))
+        if k % 24 < 8:
+            r45 = math.tan(math.radians(22.5))
+            _plot(frame, cx + r45 * ax * math.cos(t), cy - r45 * by * math.sin(t), mode.solid("scanner"))
+    contacts = []
+    for o, c0 in zip(objs, centres):
+        d = c0 / np.linalg.norm(c0)
+        cos_t = float(d @ up_dir)
+        if cos_t < 0:
+            continue  # far hemisphere: not shown
+        theta = math.acos(min(1.0, cos_t))
+        tl, tf = float(d @ left), float(d @ fwd)
+        n = math.hypot(tl, tf)
+        if n < 1e-12:
+            continue
+        r = math.tan(theta / 2)
+        u, v = -r * tl / n, r * tf / n  # u: right, v: forward
+        height = float(np.linalg.norm(c0)) - R
+        contacts.append((v, u, height, SCANNER_COLOURS[o.category]))
+    for v, u, height, col in sorted(contacts, reverse=True):  # far side first
+        x, y = cx + u * ax, cy - v * by
+        top = y - height * SCANNER["rows_per_R"]
+        step = 1 if top >= y else -1
+        for yy in range(int(round(y)), int(round(top)) + step, step):
+            _plot(frame, x, yy, mode.solid(col))
+        _plot(frame, x + 1, top, mode.solid(col))  # the blip
+    # the player's ship at the centre: a small upward chevron
+    for dx, dy in ((0, -1), (-1, 0), (1, 0), (0, 0)):
+        _plot(frame, cx + dx, cy + dy, mode.solid("white"))
+
+
+# ---------------------------------------------------------------------------
 # Simulation
 # ---------------------------------------------------------------------------
 
@@ -325,29 +393,11 @@ def simulate(brep: Brep, cam: Camera, frames: int, frames_dirpath: Path, seed: i
             sx, sy = to_px(project_ndc(ship))
             blit(frame, sprite("ship", SIZE_STEPS["ship"][0], 2, mk), sx, sy, top_row=SCANNER_ROWS)
 
-            # Scanner band.
+            # Scanner band: the stereographic disc of the ship's hemisphere,
+            # viewed obliquely like Elite's scanner, with height sticks.
             frame[:SCANNER_ROWS] = 0
             for x in range(W):
                 frame[SCANNER_ROWS - 1, x] = mode.rgb("scanner", x, SCANNER_ROWS - 1)
-            scx, scy, sr = W / 2, SCANNER_ROWS / 2 - 1, SCANNER_ROWS / 2 - 4
-            _ellipse(frame, scx, scy, sr, mode, "scanner", 0, SCANNER_ROWS - 1)
-            side = np.cross(up_dir, fwd)
-            for o, c0 in zip(objs, centres):
-                d = c0 / np.linalg.norm(c0)
-                cos_t = float(d @ up_dir)
-                if cos_t < 0:
-                    continue  # far hemisphere: not shown
-                theta = math.acos(min(1.0, cos_t))
-                tx, ty = float(d @ side), float(d @ fwd)
-                nrm = math.hypot(tx, ty)
-                if nrm < 1e-12:
-                    continue
-                r = math.tan(theta / 2)  # stereographic: 1 at 90 degrees
-                xi = int(round(scx - r * sr * (tx / nrm) / mode.pixel_aspect))
-                yi = int(round(scy - r * sr * (ty / nrm)))
-                col = {"raider": "green", "mothership": "magenta", "human": "yellow"}[o.category]
-                if 0 <= xi < W and 0 <= yi < SCANNER_ROWS - 1:
-                    frame[yi, xi] = mode.solid(col)
-            frame[int(round(scy)), int(round(scx))] = mode.solid("white")
+            draw_scanner(frame, mode, objs, centres, up_dir, fwd, R)
             write_ppm(frame, frames_dirpath / mk / f"frame{k:05d}.ppm")
     return stats
