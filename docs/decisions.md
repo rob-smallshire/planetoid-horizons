@@ -2,6 +2,26 @@
 
 A log of decisions taken, newest first, with the evidence behind them.
 
+## 2026-11-22: aesthetic target is Acornsoft's Planetoid; MODE 2
+
+* **Reference:** the Planetoid screenshot at
+  http://www.bbcmicro.co.uk/game.php?id=11 (linked, not copied into the
+  repository). It shows a MODE 2 screen:
+  * a single red landscape line, with MODE 2's chunky staircase of wide
+    pixels;
+  * green raiders with yellow detail;
+  * humans as tiny three-colour sprites (green, yellow and magenta);
+  * a white and magenta ship;
+  * the scanner in the top quarter of the screen above a horizontal blue
+    line, with cyan, green and white contact dots and a yellow score above.
+* **Mode:** MODE 2. MODE 5 (three colours plus black) cannot carry
+  multi-colour sprites alongside the landscape. MODE 2 is affordable with
+  shadow RAM, which is already required. It measures 8.3 fps, limited by
+  the 20 KB clear rather than by drawing, so a partial clear (terrain rows
+  only, with sky sprites erased individually) is the next optimisation.
+* **Layout:** the scanner and HUD occupy the reserved sky region, as in the
+  original.
+
 ## 2026-11-22: target a B+, a Master, or a Model B with shadow RAM; objects as sprites
 
 * **Host machine:** a BBC B+ or Master, or a Model B with shadow RAM (for

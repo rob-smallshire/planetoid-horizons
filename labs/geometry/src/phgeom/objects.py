@@ -401,7 +401,9 @@ BBC = {"black": (0, 0, 0), "red": (255, 0, 0), "green": (0, 255, 0), "yellow": (
 # MODE 5: black plus three logical colours, chosen from the eight physical ones.
 PALETTES = {
     "MODE 5": {"terrain": "red", "ship": "white", "raider": "yellow", "mothership": "white", "human": "yellow"},
-    "MODE 2": {"terrain": "red", "ship": "white", "raider": "green", "mothership": "magenta", "human": "cyan"},
+    # after Acornsoft's Planetoid (docs/decisions.md): red landscape, green raiders,
+    # white ship; humans and motherships here a single colour (the real sprites are multi-colour)
+    "MODE 2": {"terrain": "red", "ship": "white", "raider": "green", "mothership": "magenta", "human": "yellow"},
 }
 
 
