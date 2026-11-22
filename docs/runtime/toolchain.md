@@ -113,3 +113,29 @@ in Beebium.
 | Disc | Checks | Expected screen |
 |---|---|---|
 | `hello-aes.adl` | the Gotek reads our `.adl`; ADFS loads across the Tube into the ARM; `SWI &0` WriteC; `SWI &11` Exit | banner, `*RUN HELLO`, `Hello from the ARM1`, `Finished after 0.0x sec.`, `A*` |
+
+## ARM timing in the emulator
+
+`phgame.armtime.ArmBench` pokes a routine into the ARM's RAM, sets its
+registers, and counts ticks (50 ns) from a start label to an end label.
+It does not use the Executive. `Debugger.measure` is not used, because
+AESulator's debugger never reports its first leg, a run to the PC it is
+already stopped at.
+
+The measurements, from `arm/bench/calibrate.s` and checked by
+`tests/test_arm_timing.py`, match AESulator's documented model:
+
+| Item | Ticks |
+|---|---|
+| S (sequential) cycle | 3 |
+| N (non-sequential) cycle | 6 |
+| I (internal) cycle | 3 |
+| Data processing | 1S |
+| Taken branch | 2S + 1N = 12 |
+| LDR | 1S + 1N + 1I = 12 |
+| Refresh | 9 ticks in every 192 (+4.7%) |
+| Extra for a Tube register access | +6 |
+
+Straight-line ALU code runs at about 6.4 million instructions per second.
+The ARM's side of the Tube costs 0.6 µs a byte at most, so the host's 6502
+sets the speed of every transfer.
