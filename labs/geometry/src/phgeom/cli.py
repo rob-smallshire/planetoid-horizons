@@ -176,6 +176,7 @@ def main(argv: list[str] | None = None) -> int:
     hl.add_argument("--frames", type=int, default=60, help="frames per great circle")
     hl.add_argument("--video", type=Path, help="also render one-orbit videos of the best algorithm into DIR")
     hl.add_argument("--video-frames", type=int, default=375)
+    hl.add_argument("--algorithm", default="horizon-best", help="algorithm for the videos")
 
     a = ap.parse_args(argv)
     if a.cmd == "scene":
@@ -237,12 +238,12 @@ def main(argv: list[str] | None = None) -> int:
             from .hlr import diagnostic_image, drawn_image, player_image
 
             a.video.mkdir(parents=True, exist_ok=True)
-            res = evaluate(brep, CAMERAS[a.camera], 1, a.video_frames, record=True, algorithms=["horizon-best"])
+            res = evaluate(brep, CAMERAS[a.camera], 1, a.video_frames, record=True, algorithms=[a.algorithm])
             for kind, fn in (("player", player_image), ("diagnostic", diagnostic_image), ("drawn", drawn_image)):
-                out = a.video / f"{brep.raw['name']}-{a.camera}-hlr-{kind}.mp4"
+                out = a.video / f"{brep.raw['name']}-{a.camera}-{a.algorithm}-{kind}.mp4"
                 with tempfile.TemporaryDirectory() as d:
                     for k, fr in enumerate(res):
-                        write_ppm(fn(fr, "horizon-best"), Path(d) / f"frame{k:05d}.ppm")
+                        write_ppm(fn(fr, a.algorithm), Path(d) / f"frame{k:05d}.ppm")
                     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", "25",
                                     "-i", str(Path(d) / "frame%05d.ppm"), "-vf", "scale=iw*3:ih*3:flags=neighbor",
                                     "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "12", str(out)], check=True)

@@ -54,6 +54,8 @@ VARIANTS: dict[str, tuple[str, str, float]] = {
     # best found so far: pyramids by apex distance, core plains by their far
     # edge, half a pixel of tolerance
     "horizon-best": ("solid", "apex-corefar", 0.5),
+    "conservative-face": ("conservative-face", "", 0.5),
+    "conservative-tri": ("conservative-tri", "", 0.5),
 }
 
 
@@ -186,6 +188,20 @@ def evaluate(brep: Brep, cam: Camera, circles: int = 1, frames_per_circle: int =
                     off += n
             exact_px = sum(float(v.sum()) * samples[i].step_px for i, v in exact.items())
 
+            tri_occluders = []
+            if any(variants.get(n, ("",))[0] == "conservative-tri" for n in algorithms):
+                fi = np.nonzero(tri_front)[0]
+                for t in fi:
+                    vs = T[t]
+                    d = float(np.max(np.linalg.norm(P[vs] - eye, axis=1)))
+                    pxs = []
+                    for a_, b_ in ((vs[0], vs[1]), (vs[1], vs[2]), (vs[2], vs[0])):
+                        es = _project_edge(P[a_], P[b_], eye, basis, tan_h, aspect, cam.near * R, oversample=1.0)
+                        if es is not None:
+                            pxs.append(es.px)
+                    if pxs:
+                        tri_occluders.append((d, pxs))
+
             # front faces in order (nearest vertex distance)
             ff = np.nonzero(front)[0]
             dist = {int(f): float(np.min(np.linalg.norm(P[face_verts[f]] - eye, axis=1))) for f in ff}
@@ -196,6 +212,35 @@ def evaluate(brep: Brep, cam: Camera, circles: int = 1, frames_per_circle: int =
                 if name == "backface":
                     for i in draw_ids:
                         drawn[i] = np.ones(len(samples[i].world), bool)
+                elif variants[name][0].startswith("conservative"):
+                    # An occluder raises the skyline for an edge only once it is
+                    # entirely nearer than the edge (its farthest point nearer than
+                    # the edge's nearest), so it cannot be behind the edge. Ambiguous
+                    # pairs do not occlude: the bias is towards drawing.
+                    grouping, _, tol = variants[name]
+                    horizon = np.full(W, float(H))
+                    if grouping == "conservative-face":
+                        occluders = []  # (farthest distance, list of sample arrays)
+                        for f in ff:
+                            d = float(np.max(np.linalg.norm(P[face_verts[int(f)]] - eye, axis=1)))
+                            occluders.append((d, [samples[e].px for e in face_edges[int(f)] if e in samples]))
+                    else:
+                        occluders = tri_occluders
+                    occluders.sort(key=lambda o: o[0])
+                    order = sorted(draw_ids, key=lambda i: float(np.min(np.linalg.norm(samples[i].world - eye, axis=1))))
+                    k = 0
+                    for i in order:
+                        dmin = float(np.min(np.linalg.norm(samples[i].world - eye, axis=1)))
+                        while k < len(occluders) and occluders[k][0] < dmin:
+                            for px in occluders[k][1]:
+                                xi = np.clip(px[:, 0].astype(int), 0, W - 1)
+                                np.minimum.at(horizon, xi, px[:, 1])
+                                tested += len(xi)
+                            k += 1
+                        es = samples[i]
+                        xi = np.clip(es.px[:, 0].astype(int), 0, W - 1)
+                        drawn[i] = es.px[:, 1] < horizon[xi] + tol
+                        tested += len(xi)
                 else:
                     grouping, key, tol = variants[name]
                     horizon = np.full(W, float(H))

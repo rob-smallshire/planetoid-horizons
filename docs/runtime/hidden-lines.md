@@ -80,6 +80,46 @@ cycles, or about 18 ms at 8 MHz, against a 100 ms frame at 10 fps. Add the
 transform of visible vertices, back-face tests and a sort of about 20–40
 groups. The method uses only additions and comparisons in its inner loop.
 
+## Conservative ordering: no missing segments
+
+Judged in motion, wrongly drawn pixels are unobtrusive, but missing
+segments look glitchy. Nearly all missing segments come from ordering: a
+surface that is actually behind an edge has already raised the skyline.
+The conservative variant removes that possibility. An occluder raises the
+skyline for an edge only once it is *entirely nearer* than the edge, that
+is, when the occluder's farthest point is nearer than the edge's nearest
+point, so it cannot be behind it. Occluders whose distance ranges overlap
+the edge's simply do not occlude it, and the edge is drawn.
+
+On the ARM this is a merge of two sorted lists: edges by nearest distance,
+occluders by farthest distance, with one pointer. The skyline work is
+unchanged.
+
+* **conservative-face**: occluders are the B-rep faces.
+* **conservative-tri**: occluders are the render triangles. They are
+  smaller, so their distance ranges are tighter and more of them qualify.
+
+| model | algorithm | wrongly drawn | wrongly hidden | skyline samples/frame |
+|---|---|---|---|---|
+| planetoid-1 | horizon-best | 3.2% | 3.0% | 14501 |
+| planetoid-1 | conservative-face | 11.1% | 0.0% | 15144 |
+| planetoid-1 | conservative-tri | 9.2% | 0.0% | 14919 |
+| planetoid-2 | horizon-best | 3.7% | 2.7% | 14832 |
+| planetoid-2 | conservative-tri | 9.8% | 0.0% | 14768 |
+| planetoid-1-steep | horizon-best | 1.4% | 1.4% | 15589 |
+| planetoid-1-steep | conservative-tri | 8.8% | 0.0% | 16977 |
+
+(2 orbits, 60 frames, oblique camera.) Missing segments are eliminated at
+no extra cost; the price is about three times as many wrongly drawn pixels.
+Ways to claw that back, all offline and so free at runtime:
+
+* Subdivide the large occluders (core facets and big pyramid faces) into
+  smaller pieces whose distance ranges separate better; only their outlines
+  feed the skyline.
+* Use a per-occluder bound tighter than distance from the eye, such as a
+  plane test (an edge entirely behind an occluder's plane, as seen from the
+  eye, may be occluded by it).
+
 ## Options if the residual errors are visible in motion
 
 1. Split interpenetrating pyramids into pieces that can be ordered (offline,
