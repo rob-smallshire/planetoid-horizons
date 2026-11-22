@@ -109,5 +109,27 @@ Frame rates: double-buffered (shadow RAM for 20 KB modes) with a 192-row playfie
   mothership. **3** may do for the smallest sprites (raiders, humans). The
   ARM picks the version from the angle of the projected radial vector, which
   it has anyway from projecting the object.
+* **Sprite occlusion.** Sprites are sorted into the same front-to-back
+  order as the terrain solids. When a sprite's turn comes, the skyline holds
+  exactly the terrain nearer than it, and the owner-plane check of
+  `hidden-lines.md` guards against ordering errors. Sprites do not occlude
+  terrain: they are drawn last, masked, on top of the lines.
+
+  Measured over 360 oblique frames, using exact ray casts to each object's
+  vertices, edge midpoints and centre, for objects inside the view frustum:
+
+  | object | fully visible | partly hidden | fully hidden by terrain |
+  |---|---|---|---|
+  | raider | 55.9% | 1.7% | 42.4% |
+  | mothership | 58.5% | 3.8% | 37.7% (mostly behind the limb) |
+  | human | 25.8% | 6.0% | 68.1% |
+
+  Occlusion is essential: without it, 40–70% of in-view objects would show
+  through the terrain. Partial occlusion is rare, so start with a
+  whole-sprite test (base and top points against the skyline, with the
+  owner check), which is right for 94–98% of objects. If popping shows in
+  motion, add per-column clipping: the ARM sends the number of visible rows
+  per byte-column with the sprite command, and the 6502 stops each column
+  early, which makes the draw cheaper rather than dearer.
 * **Not yet costed:** lasers (one line each), explosions (points), the
   scanner (points in a static frame) and the HUD (mostly static).
