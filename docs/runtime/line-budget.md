@@ -132,3 +132,30 @@ uv run phgeom budget ../out/planetoid-1.brep.json ../out/planetoid-1-steep.brep.
    about 2.6 KB/s, which is negligible.
 4. **Distance culling.** There is none yet. A view distance or level of
    detail would cut the high camera's cost substantially.
+
+## MODE 2, measured (22 November 2026)
+
+`game/host/line2.asm` adapts NJ's `linedraw4` to MODE 2:
+* 2 pixels a byte;
+* 640-byte character rows;
+* OR plotting, with the colour patched into the plot masks.
+
+`game/tests/test_line2.py` runs it in py65 (65C02 timings). It checks every
+pixel of edge cases and 300 random lines:
+* one pixel per major-axis step, endpoints included;
+* each within half a pixel of the ideal line;
+* 8-connected;
+* the right colour, and nothing set elsewhere.
+
+Fitted over 400 random lines, in host cycles (JSR and RTS included):
+
+| | setup | per major step | per minor step |
+|---|---|---|---|
+| shallow (dx ≥ dy) | 233 | 23.3 per dx | 25.0 per dy |
+| steep | 249 | 28.6 per dy | 15.7 per dx |
+
+On the same lines the total is 0.93 times the derived model the game
+budget used for MODE 2 (shallow 20.5·dx + 39·dy, steep 30·dy + 15·dx,
+setup 300). So the budget's MODE 2 drawing figures hold. A y step is
+cheaper than the model assumed and a pixel slightly dearer, because a run
+is written once per byte and a MODE 2 byte holds only 2 pixels.

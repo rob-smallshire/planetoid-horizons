@@ -77,4 +77,4 @@ ORG &2000
 .t1     EQUD 0 : EQUB 0
 .end
 
-SAVE "hstream.bin", install, end
+SAVE install, end
