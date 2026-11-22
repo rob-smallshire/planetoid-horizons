@@ -1,0 +1,100 @@
+# Toolchain and test harness for the target machine
+
+Status: in progress, 22 November 2026. The game code lives in `game/`.
+
+## The target
+
+* **Host:** BBC Master 128. It runs MOS 3.20, with shadow RAM (LYNNE) for a
+  double-buffered 20 KB MODE 2 screen, ADFS for loading, and the 6502 for
+  drawing, sound and input.
+* **Coprocessor:** the Acorn ARM Evaluation System (AES): an ARM1 at
+  6.67 MHz (the 20 MHz crystal divided by three) with 4 MB of RAM, on the
+  external Tube. It has no multiply instruction and no coprocessor
+  interface. A sequential cycle is 150 ns and a non-sequential one 300 ns,
+  and memory refresh steals about 5%. Its control program, the Executive,
+  is in ROM and is reached at the `A*` prompt.
+* **Real hardware** is available only at a distance: disc images go out,
+  and results come back as screen photos or saved files. So every hardware
+  disc is self-checking (it prints a compact report), and the same disc runs
+  in the emulator for comparison.
+
+## Tools
+
+| Tool | Where | Use |
+|---|---|---|
+| Beebium 0.22.1 | `/Applications/Beebium.app`, source `~/Code/beebium` | Emulator with a Master 128 (`master-128`) and a Python client (`beebium` on PyPI) |
+| AESulator 2.0.0 | `~/Code/AESulator` | The AES as a Beebium coprocessor plugin, with cycle-calibrated timing and a debugger reached through the Python client |
+| Beebium 0.22.1 + AESulator | `~/Code/beebium-aes` (a local clone at tag v0.22.1, built by AESulator's `tools/plugin-build.sh`) | The servers with the AES plugin. AESulator is documented against 0.20.1; this is the first build against 0.22.1 |
+| Executive ROM | `~/Code/b-em/roms/tube/ARMeval_100.rom` | Executive 1.00 (6 June 1986), SHA-1 `74af1e9f…`. AESulator boots it and has a facts file for it. Not in the repository |
+| GNU binutils 2.45 | `arm-none-eabi-as -mcpu=arm2` | Assembler and linker for ARM2. It rejects ARM3's SWP but accepts MUL, which the ARM1 lacks, hence the linter |
+| ARM1 linter | `game/src/phgame/arm1lint.py` | Decodes every instruction word and rejects what the ARM1 lacks; warns on its known bugs |
+| oaknut 13.6 | `oaknut-adfs` on PyPI | Builds ADFS L (`.adl`) discs for the Master |
+| beebasm, py65 | `~/Code/beebasm`, PyPI | 6502 assembly and fast 6502 unit tests |
+| Stratagem | `~/Code/stratagem` | Precedent for the host and parasite split, with measured Tube costs (`docs/tube-prototypes.md`) |
+| Second Processor Elite | `~/Code/elite-source-code-6502-second-processor` | Precedent for streaming drawing commands: polylines over OSWRCH (`elite-z.asm`: `BEGINLIN`, `ADDBYT`, `LOIN`) |
+| NJ's 3D renderer | `~/Code/bbc-micro-3d` | Line-drawing technique (MODE 4 and 5) and cycle counts. There is no licence file, so it is a reference only |
+
+## The Beebium preset
+
+`game/presets/planetoid-master-128-aes.json` describes a Master 128 with
+`acorn-aes-coprocessor` on the external Tube (`rom`: the Executive above;
+`ram`: 4 MB). The server that runs it must have the plugin: either the one
+built in `~/Code/beebium-aes`, or another 0.22.1 server given its plugin
+directory with `--extension-dir`. The Beebium app can also be pointed at the
+built servers in *Settings > Configure Beebium*.
+
+## ARM1 rules the linter enforces
+
+**Errors:**
+
+* MUL and MLA (ARM2); long multiplies (ARMv3M);
+* SWP (ARM3);
+* coprocessor instructions;
+* MRS, MSR, BX and halfword or signed transfers, decoded as TST, TEQ, CMP
+  or CMN without the S bit, or as halfword forms;
+* LDM of the user registers from a privileged mode;
+* the NV condition.
+
+**Warnings:**
+
+* the undefined-instruction class;
+* the ARM1's known bugs: a flag-setting logical operation whose carry
+  comes from RRX, or from ROR by a register; LDM^ with writeback.
+
+## Running ARM programs under the Executive
+
+Learned from "Hello AES" (`game/arm/hello.s`) in the emulator. These still
+need confirming on the real board.
+
+* A file whose load and exec addresses are in the ARM's space (here
+  `&8000`) is loaded across the Tube by the host's ADFS when you `*RUN` it.
+  The Master boots with no ADFS directory selected, so `*MOUNT 0` comes
+  first, or a `!BOOT` on a real disc.
+* `*RUN` enters the program in **user mode**. R13 is not a usable stack,
+  so set up your own. R14 points into the Executive, but `MOV PC, R14`
+  starts the program again instead of returning to the prompt.
+* End a program with **`SWI &11` (Exit)**. It prints "Finished after n.nn
+  sec." and returns to `A*`.
+* `SWI &0` is WriteC (the character in R0). The other Executive SWIs used
+  by AESulator's tests are &6 Byte, &7 Word, &9 Args, &A BGet, &B BPut and
+  &D Open.
+
+## The test harness
+
+`game/src/phgame/`:
+
+* `armbuild` assembles, links and lints a program.
+* `disc` writes an ADFS L disc.
+* `emu.Machine` launches the preset. It boots to `A*`, types commands, reads
+  the MODE 7 screen and gives access to AESulator's debugger: breakpoints,
+  registers and the ARM's RAM.
+
+Run the tests with:
+
+    cd game
+    BEEBIUM_AES_SERVER=~/Code/beebium-aes/build/src/server/beebium-server uv run pytest
+
+Without `BEEBIUM_AES_SERVER` the emulator tests skip, and the linter and
+build tests still run. Beebium resolves a relative path given alongside
+`--preset` (such as `--floppy`) against the preset's directory, so the
+harness always passes absolute paths.

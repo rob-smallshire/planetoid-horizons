@@ -1,0 +1,103 @@
+"""Test harness: a BBC Master 128 with the ARM Evaluation System, in Beebium.
+
+The server must have AESulator's plugin (``BEEBIUM_AES_SERVER``: the path of
+a ``beebium-server`` built with it, see docs/runtime/toolchain.md). The
+machine is described by ``presets/planetoid-master-128-aes.json``.
+
+Two ways in:
+
+* **The Executive:** boot to the ``A*`` prompt, type commands (``*RUN`` a
+  program from the disc) and read the MODE 7 screen.
+* **The debugger** (``aes``): read and write the ARM's RAM and registers
+  directly, set breakpoints, and count crystal ticks (50 ns each). This is
+  how ARM routines are unit-tested: poke a binary, set registers, run to a
+  breakpoint, read results and time.
+"""
+
+from __future__ import annotations
+
+import os
+from contextlib import contextmanager
+from pathlib import Path
+
+from beebium.client import Beebium
+from beebium.client.screen import read_mode7_cells
+
+GAME_DIRPATH = Path(__file__).resolve().parents[2]
+PRESET_FILEPATH = GAME_DIRPATH / "presets" / "planetoid-master-128-aes.json"
+TICK_S = 50e-9  # one tick of the AES's 20 MHz crystal
+PROMPT = "A*"
+
+os.environ.setdefault("BEEBIUM_NO_PACING", "1")  # run as fast as the host allows; emulated time is what counts
+
+
+def server_filepath() -> str:
+    path = os.environ.get("BEEBIUM_AES_SERVER", "")
+    if not path or not Path(path).exists():
+        raise RuntimeError("set BEEBIUM_AES_SERVER to a beebium-server built with the AES plugin")
+    return path
+
+
+class Machine:
+    """A launched Master 128 + AES."""
+
+    def __init__(self, disc_filepath: Path | None = None, start_stopped: bool = False, extra_args=()):
+        self.args = list(extra_args)
+        if disc_filepath:
+            # absolute: alongside --preset, relative paths resolve from the preset's directory
+            self.args += ["--floppy", f"0:{Path(disc_filepath).resolve()}"]
+        self.start_stopped = start_stopped
+        self.bbc: Beebium | None = None
+
+    def __enter__(self) -> "Machine":
+        self.bbc = Beebium.launch(server=server_filepath(), variant="master-128", preset=str(PRESET_FILEPATH),
+                                  extra_args=self.args, startup_timeout=30.0, start_stopped=self.start_stopped)
+        return self
+
+    def __exit__(self, *exc):
+        if self.bbc is not None:
+            self.bbc.close()
+
+    # -- the screen and the Executive ------------------------------------------------
+    def rows(self) -> list[str]:
+        return [row.rstrip(b" ").decode("latin-1") for row in read_mode7_cells(self.bbc)]
+
+    def screen(self) -> str:
+        return "\n".join(self.rows())
+
+    def at_prompt(self) -> bool:
+        rows = [r for r in self.rows() if r.strip()]
+        return bool(rows) and rows[-1].strip().endswith(PROMPT)
+
+    def run_until(self, done, seconds: float, chunk: float = 0.02) -> bool:
+        return self.bbc.run_until_or_timeout(done, emulated_seconds=seconds, chunk_seconds=chunk)
+
+    def settle(self, seconds: float = 0.2) -> None:
+        self.run_until(lambda: False, seconds)
+
+    def boot(self, seconds: float = 20.0) -> "Machine":
+        if not self.run_until(self.at_prompt, seconds):
+            raise TimeoutError(f"no {PROMPT} prompt:\n{self.screen()}")
+        self.settle()
+        return self
+
+    def type(self, text: str) -> None:
+        self.bbc.keyboard.type(text)
+
+    def command(self, line: str, seconds: float = 30.0) -> str:
+        """Type a line at the prompt and run to the next prompt; return the screen."""
+        self.type(line + "\r")
+        idle = lambda: self.bbc.keyboard.typing_status().idle
+        if not self.run_until(lambda: idle() and self.at_prompt(), seconds):
+            raise TimeoutError(f"{line!r} did not return to the prompt:\n{self.screen()}")
+        self.settle()
+        return self.screen()
+
+    # -- the ARM, through AESulator's debugger -----------------------------------------
+    @contextmanager
+    def aes(self):
+        with self.bbc.coprocessor() as aes:
+            yield aes
+
+    def host_peek(self, address: int, length: int) -> bytes:
+        return bytes(self.bbc.memory.address.peek[address:address + length])
