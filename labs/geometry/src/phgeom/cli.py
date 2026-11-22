@@ -12,6 +12,7 @@
     phgeom game-budget OUT.brep.json [--video DIR]   whole-scene budget: terrain, ship, raiders, motherships, humans
     phgeom sim OUT.brep.json [--modes mode2,mode1-rgbk,mode1-cmyk]   game-screen videos with sprites and scanner
     phgeom proto-data OUT.brep.json          data for the browser prototype (labs/prototype)
+    phgeom line-lists OUT.brep.json          per-frame MODE 2 terrain line lists for the target
 
 The exact tool is found at labs/geometry/cgal/build/phbrep, or $PHBREP.
 """
@@ -197,6 +198,13 @@ def main(argv: list[str] | None = None) -> int:
     si.add_argument("--flight", help="fly a scripted route instead of one great circle (e.g. figure8)")
     si.add_argument("-o", "--output", type=Path, default=OUT_DIRPATH)
 
+    ll = sub.add_parser("line-lists", help="per-frame terrain line lists in MODE 2 pixels, for the game's experiments")
+    ll.add_argument("brep", type=Path)
+    ll.add_argument("--camera", default="oblique")
+    ll.add_argument("--frames", type=int, default=250, help="frames in one orbit (it loops)")
+    ll.add_argument("--algorithm", default="horizon-owner")
+    ll.add_argument("-o", "--output", type=Path, default=OUT_DIRPATH / "lines" / "terrain-mode2.bin")
+
     pd = sub.add_parser("proto-data", help="export data for the browser gameplay prototype (labs/prototype)")
     pd.add_argument("brep", type=Path)
     pd.add_argument("-o", "--output", type=Path, default=OUT_DIRPATH / "proto" / "planetoid.json")
@@ -271,6 +279,33 @@ def main(argv: list[str] | None = None) -> int:
                                     "-i", str(Path(d) / "frame%05d.ppm"), "-vf", "scale=iw*3:ih*3:flags=neighbor",
                                     "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "12", str(out)], check=True)
                 print(out)
+        return 0
+    if a.cmd == "line-lists":
+        from .budget import CAMERAS
+        from .hlr import evaluate
+
+        brep = Brep.load(a.brep)
+        res = evaluate(brep, CAMERAS[a.camera], 1, a.frames, record=True, algorithms=[a.algorithm])
+        out = bytearray()
+        counts = []
+        for fr in res:
+            lines = []
+            for p0, p1 in fr.runs[a.algorithm]["ok"] + fr.runs[a.algorithm]["false_drawn"]:
+                q = []
+                for x, y in (p0, p1):
+                    q += [min(159, max(0, int(round((x + 1) * 80 - 0.5)))),
+                          min(255, max(0, int(round((1 - y) * 128 - 0.5))))]
+                lines.append(q)
+            if len(lines) > 254:
+                print(f"warning: {len(lines)} lines in a frame, kept 254")
+                lines = lines[:254]
+            counts.append(len(lines))
+            out.append(len(lines))
+            for q in lines:
+                out += bytes(q)
+        a.output.parent.mkdir(parents=True, exist_ok=True)
+        a.output.write_bytes(bytes(out))
+        print(f"{a.output}: {len(res)} frames, {len(out)} bytes; lines a frame: mean {sum(counts) / len(counts):.1f}, max {max(counts)}")
         return 0
     if a.cmd == "game-budget":
         from .budget import CAMERAS, write_ppm
