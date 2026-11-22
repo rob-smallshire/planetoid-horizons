@@ -84,10 +84,6 @@ frame:
         bl      flight_tick
         .endif
         bl      camera_pose
-        ldr     r9, =sprites            @ the ship's sprite
-        mov     r0, #0
-        str     r0, [r9]
-        bl      ship_sprite
         ldmfd   r13!, {r7, r8}
         .else
         ldr     r0, =poses              @ the recorded orbit's next pose
@@ -102,6 +98,17 @@ frame:
         stmfd   r13!, {r7, r8}
         bl      render_frame
 rendered:
+        .ifdef  FLY
+        ldr     r9, =sprites            @ the sprites: the humans in sight, far to near,
+        mov     r0, #0                  @ then the ship
+        str     r0, [r9]
+        ldr     r12, =radial_blob
+        bl      human_sprites
+        ldr     r9, =sprites
+        ldr     r12, =flight_block
+        bl      ship_sprite
+        .endif
+sprited:
         ldmfd   r13!, {r7, r8}
         ldr     r6, =sendbuf + 3        @ the frame to send: its line count,
         ldr     r4, [r10, #CTX_LINES]
@@ -237,11 +244,11 @@ vdu_setup:
 vdu_setup_end:
         .align  2
         .ltorg
-sprites:                                @ the frame's sprites (sprite.s): a count, then 5 words each
-        .word   0
-        .space  5 * 4 * 8
+sprites:                                @ the frame's sprites (humans.s, sprite.s): a count, then
+        .word   0                       @ 5 words each; at most 12 humans and the ship
+        .space  5 * 4 * 16
 sendbuf:                                @ a frame to send: count, lines, sprites, clear
-        .space  4 + 4 * 254 + 1 + 3 * 8 + 1 + 3 * 200 + 4
+        .space  4 + 4 * 254 + 1 + 3 * 16 + 1 + 3 * 200 + 4
         .align  2
 clears:                                 @ two run lists (phgame.dirty), 1 KB apart
         .byte   255

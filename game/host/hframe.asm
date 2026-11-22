@@ -42,14 +42,14 @@ SPRITE_BANK = 4
 SPRITE_TABLE = &8000
 FULL_CLEAR = 255
 MAX_RUNS  = 200
-MAX_SPRITES = 8
+MAX_SPRITES = 16
 s_count   = &77         \ the frame's sprites
 s_i       = &79         \ the next sprite to draw
 
 \ buffers, below the program (from the Master's PAGE, unused while it runs): page-aligned
 lx0 = &0E00 : ly0 = &0F00 : lx1 = &1000 : ly1 = &1100   \ the lines
 rlo = &1200 : rhi = &1300 : rn = &1400                  \ the runs to clear
-sx = &1500 : sy = &1508 : sn = &1510                    \ the sprites
+sx = &1500 : sy = &1510 : sn = &1520                    \ the sprites (MAX_SPRITES)
 
 f_count   = &70         \ the frame's lines
 f_frames  = &71         \ 2 bytes: frames drawn

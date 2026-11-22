@@ -3,6 +3,7 @@
 @ terrain_radius: R0 -> d (three words, a unit vector in 1.14), R1 -> the
 @ radial index (radial_ref.blob_words), R11 = the quarter-squares table.
 @ -> R0 = the terrain's radius along d, world units. Corrupts R1-R3.
+@ (radial_cell, below, finds the cell, for humans.s too.)
 @
 @ The cell: the face of d's largest coordinate (the first of equals), then
 @ i, j = (other + largest) * N/2 / largest. The gauge: the largest m . d over
@@ -11,7 +12,7 @@
 @ radius: 2^27 / (gauge >> 14).
 
         .text
-        .global terrain_radius
+        .global terrain_radius, radial_cell
 
         .macro  qmul rd, ra, rb, t1, t2
         add     \t1, \ra, \rb
@@ -37,6 +38,57 @@ terrain_radius:
         stmfd   r13!, {r4-r10, r12, r14}
         mov     r12, r1                 @ the index
         ldmia   r0, {r4, r5, r6}        @ d
+        bl      radial_cell             @ R7 = the cell's word, R8 -> its entries
+        mov     r9, r7, lsr #3          @ core candidates
+        and     r9, r9, #15
+        and     r7, r7, #7              @ pyramid candidates
+        mvn     r10, #0x80000000        @ (the gauge: below any)
+        add     r10, r10, #1
+4:      subs    r9, r9, #1
+        blt     5f
+        ldr     r0, [r8], #4
+        add     r0, r12, r0
+        dot     r1, r0, r2, r3, r14
+        cmp     r1, r10
+        movgt   r10, r1
+        b       4b
+5:      subs    r7, r7, #1              @ pyramids: inside all four walls, the smaller gauge
+        blt     8f
+        ldr     r0, [r8], #4
+        add     r0, r12, r0
+        mov     r9, #4
+6:      dot     r1, r0, r2, r3, r14
+        cmp     r1, #0
+        ble     5b
+        add     r0, r0, #12
+        subs    r9, r9, #1
+        bne     6b
+        mov     r9, #4                  @ its gauge: the largest of its four
+        mvn     r2, #0x80000000
+        add     r2, r2, #1
+        str     r2, [r13, #-4]!
+7:      dot     r1, r0, r2, r3, r14
+        ldr     r2, [r13]
+        cmp     r1, r2
+        strgt   r1, [r13]
+        add     r0, r0, #12
+        subs    r9, r9, #1
+        bne     7b
+        ldr     r1, [r13], #4
+        cmp     r1, r10
+        movlt   r10, r1
+        b       5b
+8:      mov     r1, r10, asr #14        @ the radius: 2^27 / (gauge >> 14)
+        mov     r0, #1 << 27
+        bl      udiv16
+        ldmfd   r13!, {r4-r10, r12, pc}
+
+@ radial_cell: R4 R5 R6 = a vector (any length, each coordinate to 15 bits),
+@ R12 -> the radial index -> R7 = its cell's word ((first entry << 8) | (core
+@ count << 3) | pyramid count), R8 -> the cell's first entry. Corrupts R0-R3,
+@ R9, R10. As radial_ref.cell, which depends only on the vector's direction.
+radial_cell:
+        stmfd   r13!, {r14}
         movs    r7, r4                  @ |x| |y| |z|
         rsbmi   r7, r7, #0
         movs    r8, r5
@@ -103,46 +155,4 @@ terrain_radius:
         add     r8, r12, r0
         mov     r0, r7, lsr #8
         add     r8, r8, r0, lsl #2
-        mov     r9, r7, lsr #3          @ core candidates
-        and     r9, r9, #15
-        and     r7, r7, #7              @ pyramid candidates
-        mvn     r10, #0x80000000        @ (the gauge: below any)
-        add     r10, r10, #1
-4:      subs    r9, r9, #1
-        blt     5f
-        ldr     r0, [r8], #4
-        add     r0, r12, r0
-        dot     r1, r0, r2, r3, r14
-        cmp     r1, r10
-        movgt   r10, r1
-        b       4b
-5:      subs    r7, r7, #1              @ pyramids: inside all four walls, the smaller gauge
-        blt     8f
-        ldr     r0, [r8], #4
-        add     r0, r12, r0
-        mov     r9, #4
-6:      dot     r1, r0, r2, r3, r14
-        cmp     r1, #0
-        ble     5b
-        add     r0, r0, #12
-        subs    r9, r9, #1
-        bne     6b
-        mov     r9, #4                  @ its gauge: the largest of its four
-        mvn     r2, #0x80000000
-        add     r2, r2, #1
-        str     r2, [r13, #-4]!
-7:      dot     r1, r0, r2, r3, r14
-        ldr     r2, [r13]
-        cmp     r1, r2
-        strgt   r1, [r13]
-        add     r0, r0, #12
-        subs    r9, r9, #1
-        bne     7b
-        ldr     r1, [r13], #4
-        cmp     r1, r10
-        movlt   r10, r1
-        b       5b
-8:      mov     r1, r10, asr #14        @ the radius: 2^27 / (gauge >> 14)
-        mov     r0, #1 << 27
-        bl      udiv16
-        ldmfd   r13!, {r4-r10, r12, pc}
+        ldmfd   r13!, {pc}

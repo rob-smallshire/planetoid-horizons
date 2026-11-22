@@ -48,7 +48,8 @@ def test_live_orbit(tmp_path):
 def test_flying(tmp_path):
     """The ship flown by the demo keys, the camera's clearance from the terrain beneath it
     (radial.s): the last frame is the reference's, pixel for pixel: the terrain from the pose
-    phgame.flight_ref flies to, and over it the ship's sprite (phgame.sprites.ship_sprite)."""
+    phgame.flight_ref flies to, and over it the humans in sight (phgame.humans_ref) and the
+    ship's sprite (phgame.sprites.ship_sprite)."""
     from phgame import flight_ref as F
     from phgame.emu import Machine
     from phgame.hwdiscs import fly_aes
@@ -62,10 +63,12 @@ def test_flying(tmp_path):
         F.tick(s, demo_keys(tick), lambda d: radius(rad, d))
     pose = F.camera_pose(s)
     want_lines = render_frame(g, pose)
-    from phgame.sprites import draw, ship_sprite, ship_sprites
-    sprites = ship_sprites()
+    from phgame import humans_ref as HR
+    from phgame.sprites import draw, game_sprites, ship_sprite
+    sprites = game_sprites()
     ship = ship_sprite(g, s, pose, sprites)
     assert ship is not None
+    humans = HR.frame_humans(g, rad, pose, HR.starts(json.loads(GEOMETRY_FILEPATH.read_text()), rad, g), sprites)
     disc_filepath = fly_aes(tmp_path)
     h = hostbuild.build(GAME_DIRPATH / "host" / "hframe.asm", tmp_path / "h2", "hframe.bin")
     with Machine(disc_filepath) as m:
@@ -77,13 +80,15 @@ def test_flying(tmp_path):
         m.settle(1.0)
         f, t = m.host_peek(0x71, 2), m.host_peek(h.symbols["t1"], 2)
     drawn, cs = f[0] | f[1] << 8, t[0] | t[1] << 8
-    print(f"\nflying: {drawn} frames in {cs} cs: {drawn / cs * 100:.2f} fps; last frame {len(want_lines)} lines")
+    print(f"\nflying: {drawn} frames in {cs} cs: {drawn / cs * 100:.2f} fps; last frame {len(want_lines)} lines, "
+          f"{len(humans)} humans")
     assert drawn == 250
     mem = [0] * 0x10000
     mem[0x3000:0x8000] = list(screen)
     got = {p: c for p, c in mode2_pixels(mem).items() if p[1] >= TEXT_ROWS}
     want_px = expected_pixels(want_lines, tmp_path)
-    draw(want_px, sprites[ship[2]], ship[0], ship[1])
+    for left, top, n in humans + [(ship[0], ship[1], ship[2])]:
+        draw(want_px, sprites[n], left, top)
     want = {p: c for p, c in want_px.items() if p[1] >= TEXT_ROWS and c}
     got = {p: c for p, c in got.items() if c}
     assert got == want

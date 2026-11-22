@@ -59,6 +59,19 @@ def sprite_set() -> dict:
     return sprites
 
 
+def starting_positions(ix: RadialIndex, R: float = 1.0, seed: int = 7) -> tuple[list, list]:
+    """The prototype's starting positions, as unit directions: 24 humans on low ground
+    (terrain below 1.03 R), then 3 motherships (above the atmosphere)."""
+    rng = Rng(seed)
+    humans = []
+    while len(humans) < 24:
+        d = np.array(rng.unit_vector())
+        if ix.radius(d) < 1.03 * R:
+            humans.append([float(x) for x in d])
+    motherships = [[float(x) for x in rng.unit_vector()] for _ in range(3)]
+    return humans, motherships
+
+
 def export(brep: Brep, out_filepath: Path, cells_per_face: int = 32, seed: int = 7) -> dict:
     R = float(brep.raw["scene"]["reference_radius"])
     P = brep.vertices
@@ -90,15 +103,7 @@ def export(brep: Brep, out_filepath: Path, cells_per_face: int = 32, seed: int =
 
     sprites = sprite_set()
 
-    # starting positions: humans on low ground, motherships above the atmosphere
-    rng = Rng(seed)
-    humans = []
-    while len(humans) < 24:
-        d = np.array(rng.unit_vector())
-        r = ix.radius(d)
-        if r < 1.03 * R:
-            humans.append([float(x) for x in d])
-    motherships = [[float(x) for x in rng.unit_vector()] for _ in range(3)]
+    humans, motherships = starting_positions(ix, R, seed)
 
     data = {
         "format": "planetoid-horizons/prototype",

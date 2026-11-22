@@ -9,7 +9,8 @@
 \ top row; it must be wholly on the screen (the ARM sees to it). Pages the
 \ bank in (SPRITE_BANK) and back out. Corrupts A, X, Y.
 \
-\ The caller defines SPRITE_ZP (10 bytes), SPRITE_BANK, SPRITE_TABLE (&8000),
+\ The caller defines SPRITE_ZP (12 bytes), SPRITE_BANK, SPRITE_TABLE (&8000,
+\ page-aligned),
 \ and the screen's tables rowlo rowhi coloff_lo coloff_hi (line2.asm).
 
 ROMSEL    = &FE30
@@ -24,16 +25,18 @@ s_r   = SPRITE_ZP + 5   \ the row within the character row
 s_c   = SPRITE_ZP + 6
 s_scr = SPRITE_ZP + 7   \ 2 bytes: the character row's cell of the sprite's left byte
 s_rom = SPRITE_ZP + 9   \ the bank that was paged in
+s_tab = SPRITE_ZP + 10  \ 2 bytes: the variant's table entry
 
 .draw_sprite
-        ASL A : STA s_t                                 \ the variant: 2 n + parity
+        ASL A : STA s_t                                 \ the variant: 2 n + parity (below 128)
         LDA s_x : AND #1 : ORA s_t
-        STA s_t : ASL A : ADC s_t : ASL A : TAY         \ 6 bytes a variant
+        STA s_t : ASL A : ADC s_t : ASL A               \ 6 bytes a variant: 6 v, to 9 bits
+        STA s_tab : LDA #HI(SPRITE_TABLE) : ADC #0 : STA s_tab+1  \ (SPRITE_TABLE page-aligned)
         LDA ROMSEL_RAM : STA s_rom                      \ the sprites' bank in
         LDA #SPRITE_BANK : STA ROMSEL_RAM : STA ROMSEL
-        LDA SPRITE_TABLE,Y : STA sp_and+1 : LDA SPRITE_TABLE+1,Y : STA sp_and+2
-        LDA SPRITE_TABLE+2,Y : STA sp_ora+1 : LDA SPRITE_TABLE+3,Y : STA sp_ora+2
-        LDA SPRITE_TABLE+4,Y : STA s_w : LDA SPRITE_TABLE+5,Y : STA s_h
+        LDY #0 : LDA (s_tab),Y : STA sp_and+1 : INY : LDA (s_tab),Y : STA sp_and+2
+        INY : LDA (s_tab),Y : STA sp_ora+1 : INY : LDA (s_tab),Y : STA sp_ora+2
+        INY : LDA (s_tab),Y : STA s_w : INY : LDA (s_tab),Y : STA s_h
         LDA s_y : LSR A : LSR A : LSR A : TAX           \ the screen: the cell's row
         LDA s_x : LSR A : TAY                           \ and column
         LDA rowlo,X : CLC : ADC coloff_lo,Y : STA s_scr

@@ -160,8 +160,8 @@ def play_aes(out_dirpath: Path = HW_DIRPATH, loops: int = 0) -> Path:
 
 def sprite_file() -> DiscFile:
     """The host's sprites (phgame.sprites), for *SRLOAD into sideways RAM bank 4."""
-    from .sprites import LOAD_ADDRESS, host_file, ship_sprites
-    return DiscFile("SPRITES", host_file(ship_sprites()), 0xFFFF0000 | LOAD_ADDRESS, 0xFFFF0000 | LOAD_ADDRESS)
+    from .sprites import LOAD_ADDRESS, game_sprites, host_file
+    return DiscFile("SPRITES", host_file(game_sprites()), 0xFFFF0000 | LOAD_ADDRESS, 0xFFFF0000 | LOAD_ADDRESS)
 
 
 SPRITE_LOAD = "*SRLOAD SPRITES 8000 4"

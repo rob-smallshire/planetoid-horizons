@@ -127,6 +127,14 @@ def gallery(rays: int, do_refine: bool = True) -> int:
     return 0 if all_ok else 2
 
 
+def _game_starts(brep) -> dict:
+    """The prototype's starting positions (proto.starting_positions), unit directions."""
+    from .proto import starting_positions
+    from .radial_index import RadialIndex
+    humans, motherships = starting_positions(RadialIndex(brep, 32), float(brep.raw["scene"]["reference_radius"]))
+    return {"humans": humans, "motherships": motherships}
+
+
 def _game_radial(brep, U: int, cells_per_face: int = 32, margin: float = 2e-3, samples: int = 500) -> dict:
     """The exact terrain-radius index (radial_index) for the game, in fixed point (1.14): core
     gauges, and per pyramid its 4 walls (unit) and 4 gauges; the cells' candidate lists, with
@@ -354,6 +362,7 @@ def main(argv: list[str] | None = None) -> int:
             "pyramids": [{"apex": [int(round(c * S)) for c in p["apex"]]} for p in brep.raw["pyramids"]],
             "poses": poses,
             "radial": _game_radial(brep, U),
+            **_game_starts(brep),
         }
         a.output.parent.mkdir(parents=True, exist_ok=True)
         a.output.write_text(json.dumps(doc, separators=(",", ":")))

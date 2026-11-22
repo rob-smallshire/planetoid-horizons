@@ -117,9 +117,9 @@ in Beebium.
 | `orbit-aes.adl` | `frame-aes` looping for ever: a demo | the terrain orbit until Break |
 | `live-aes.adl` | the ARM rendering every frame itself, at the real machine's speed | a second's pause, the orbit once, then `FRAMES=&00FA CS=&nnnn`. Beebium gives CS=&07D2 (2002 cs: 12.49 fps, the lock; 15.34 fps unlocked) |
 | `live-orbit-aes.adl` | `live-aes` looping for ever: a demo | the live orbit until Break |
-| `fly-aes.adl` | the ship's flight and the chase camera worked out on the ARM, every frame rendered from them | the ship (a sprite, from sideways RAM) and the terrain as the prototype's demo flies it at 1.36 R, 250 frames, then `FRAMES=&00FA CS=&nnnn`. Beebium gives CS=&0804 (2052 cs, 12.18 fps: the ARM overruns 80 ms on some frames at this height) |
+| `fly-aes.adl` | the ship's flight and the chase camera worked out on the ARM, every frame rendered from them | the ship and the humans (sprites, from sideways RAM) and the terrain as the prototype's demo flies it at 1.36 R, 250 frames, then `FRAMES=&00FA CS=&nnnn`. Beebium gives CS=&0813 (2067 cs, 12.09 fps: the ARM overruns 80 ms on some frames at this height) |
 | `fly-demo-aes.adl` | `fly-aes` for ever: a demo | flying until Break |
-| `play-aes.adl` | flying it yourself: the host reads the keys and sends them to the ARM | the ship and the terrain as you fly: Z/X bank, K/M climb/descend, Space thrust, C reverse. No collisions yet. Break to stop |
+| `play-aes.adl` | flying it yourself: the host reads the keys and sends them to the ARM | the ship, the humans and the terrain as you fly: Z/X bank, K/M climb/descend, Space thrust, C reverse. No collisions yet. Break to stop |
 | `stream-aes.adl` | host code runs from `*RUN` of an `&FFFF2000` file; raw R1 stream, ARM to host, 16 KB; the real host's speed | `HOST EOR=D2 CS=&0012`, `ARM  EOR=D2`, `Finished after ...`. The two EORs must match; CS is the time in hex centiseconds (18 in Beebium) |
 
 ## ARM timing in the emulator
@@ -431,3 +431,35 @@ the ship's clearance and sees more: about 54 lines a frame at 1.15 R, 58 at
   the terrain index as the prototype does (about 0.4 ms a step): testing each
   sprite against the skyline at its depth in the front-to-back pass costs
   next to nothing.
+
+## Humans
+
+`game/src/phgame/humans_ref.py`, `arm/humans.s`, `tests/test_humans.py` and
+`tests/test_live.py`.
+
+* **Where.** The prototype's 24, on low ground (its seeded choice, exported by
+  `phgeom game-geometry`), standing on the terrain (`radial_ref.radius`).
+* **Which sprite.** As the prototype: a size step (4, 6, 8 rows) by depth,
+  the rotation nearest the radial's direction on the screen, anchored at the
+  feet; drawn whole (feet on the screen, sprite wholly below the scanner), far
+  to near, before the ship; at most 12, the nearest. The sprite numbers follow
+  the ship's: 15-29 (`phgame.sprites.game_sprites`).
+* **Hidden or not**, exactly (decisions.md): the segment from the eye to a
+  point 0.006 R above the feet against the core (the plane beneath the
+  human; else the segment's lowest point: inside the core's inscribed sphere,
+  or beneath every core plane of its cell) and the human's blockers (fixed:
+  the pyramids not wholly in its shadow, about 12), each clipped by its walls
+  and gauge planes in an order fixed per blocker (those the human is farthest
+  outside first: most fail the first).
+* **Culls that change nothing drawn**: a human beyond the horizon of the
+  core's inscribed sphere (one dot product a human against a threshold made
+  once a frame with one square root) is hidden by the core and skipped; most
+  are. The feet are tested against the screen's edges before projecting (the
+  projection clamps).
+* **Cost** (ARM, along the demo route at 1.2 R): 0.6 ms with no human in view,
+  a mean of 1.7 ms, at most 4.2 ms. A human sprite on the host: 400-1,200
+  cycles. The host draws its sprites from a 16-entry list (`MAX_SPRITES`);
+  the sprite file (30 sprites) is 4.8 KB of the bank.
+* **Exact**: the ARM's sprite list equals `humans_ref.frame_humans` over 25
+  demo-route frames, and the fly demo's last frame (3 humans and the ship) is
+  pixel-exact on the host.

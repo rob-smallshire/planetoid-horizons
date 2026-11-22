@@ -2,6 +2,25 @@
 
 A log of decisions taken, newest first, with the evidence behind them.
 
+## 2026-11-22: sprites hidden by an exact test, not a marched line of sight
+
+The prototype hides a sprite by marching its line of sight through the
+terrain index in 0.012 R steps. On the ARM a step is a terrain-radius query
+(about 0.4 ms), so that is out. Nor will the finished skyline do, for a sprite
+on the ground: nearer and farther terrain have both raised it (the skyline
+owner test, tried first, was wrong for 3-4% of the humans in view). Instead
+the segment from the eye to the sprite's point is tested exactly against the
+terrain's convex solids: the core by the plane beneath the sprite and, failing
+that, the segment's lowest point; then the pyramids that could hide it, each
+clipped by its 8 planes. For a human, "could hide it" is fixed: the pyramids
+not wholly in the shadow the core's inscribed sphere casts from it (about 12
+of 80), with their planes' values at the human precomputed. Against a march in
+0.001 R steps it agrees on all but sight lines grazing within 0.005 R. It
+costs a frame 0.6-4.2 ms for the 24 humans (mean 1.7 ms at 1.2 R), most of it
+for the few in view. A human that moves (falling, carried) will need its
+blockers and values worked out as it goes
+([toolchain.md](runtime/toolchain.md), "Humans").
+
 ## 2026-11-22: accept frame drops when flying high; optimise later
 
 At a steady 12.5 fps the host has about 35 ms a frame to spare near the

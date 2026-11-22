@@ -9,9 +9,10 @@
 
 * `planetoid-1.geometry.json`: planetoid-1 in fixed point for the game: vertices,
   faces, edges and pyramids (world units 8192 a radius; normals 1.14), 250 orbit
-  camera poses, and the exact terrain-radius index (`radial`: gauges, walls, the
-  cube map's candidate lists, and sample directions with their exact radii). To
-  regenerate:
+  camera poses, the exact terrain-radius index (`radial`: gauges, walls, the
+  cube map's candidate lists, and sample directions with their exact radii),
+  and the prototype's starting positions (`humans`, 24, and `motherships`, 3:
+  unit directions, from its seeded choice). To regenerate:
 
       cd labs/geometry
       uv run phgeom game-geometry ../out/planetoid-1.brep.json -o ../../game/data/planetoid-1.geometry.json

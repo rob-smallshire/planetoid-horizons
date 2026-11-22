@@ -8,7 +8,7 @@ import pytest
 
 from phgame import hostbuild
 from phgame.m6502 import Host6502, mode2_pixels
-from phgame.sprites import LOAD_ADDRESS, draw, host_file, ship_sprites
+from phgame.sprites import LOAD_ADDRESS, draw, game_sprites, host_file
 
 GAME_DIRPATH = Path(__file__).resolve().parents[1]
 SPRITE_TABLE = 0x8000
@@ -18,15 +18,15 @@ SPRITE_TABLE = 0x8000
 def cpu(tmp_path_factory):
     b = hostbuild.build(GAME_DIRPATH / "host" / "sprite_bench.asm", tmp_path_factory.mktemp("sp"), "sprite.bin")
     c = Host6502(b)
-    data = host_file(ship_sprites(), SPRITE_TABLE)
+    data = host_file(game_sprites(), SPRITE_TABLE)
     c.mem[SPRITE_TABLE:SPRITE_TABLE + len(data)] = list(data)
     return c, b
 
 
-def test_ship_sprites_draw_exactly(cpu, capsys):
+def test_sprites_draw_exactly(cpu, capsys):
     c, b = cpu
     rng = random.Random(9)
-    sprites = ship_sprites()
+    sprites = game_sprites()
     cycles = []
     for n, sp in enumerate(sprites):
         for left, top in ((40, 100), (41, 100), (80, 101 + n % 7), (17, 64), (150 - sp.w, 255 - sp.h)):
@@ -38,9 +38,9 @@ def test_ship_sprites_draw_exactly(cpu, capsys):
             cycles.append(c.call(b.symbols["draw_sprite"], a=n))
             assert mode2_pixels(c.mem) == want, (n, left, top)
     with capsys.disabled():
-        print(f"\nship sprite on the host: {min(cycles)}-{max(cycles)} cycles")
+        print(f"\nsprites on the host: ship {min(cycles[:75])}-{max(cycles[:75])} cycles, humans {min(cycles[75:])}-{max(cycles[75:])}")
 
 
 def test_the_sprite_file_fits_a_bank():
-    assert len(host_file(ship_sprites(), SPRITE_TABLE)) <= 0x4000
+    assert len(host_file(game_sprites(), SPRITE_TABLE)) <= 0x4000
     assert LOAD_ADDRESS == SPRITE_TABLE
