@@ -2,6 +2,14 @@
 
 A log of decisions taken, newest first, with the evidence behind them.
 
+## 2026-11-22: the browser prototype is the gameplay target
+
+The gameplay prototype (`labs/prototype/`) supersedes the brief wherever they
+differ: its flight model, camera, weapons, tractor beam, raider behaviour,
+sprites, scanner and HUD are what the target machine implements.
+[gameplay.md](gameplay.md) records it, with its numbers, so the
+implementation need not read the JavaScript.
+
 ## 2026-11-22: NJ's line routines may be used and built on
 
 * **Decision (the user's):** Nick Jameson's 3D routines (1994; the BeebAsm

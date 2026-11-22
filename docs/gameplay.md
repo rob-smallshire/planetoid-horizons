@@ -1,0 +1,248 @@
+# Gameplay: the target
+
+The browser prototype (`labs/prototype/`, `game.js`) is the specification for
+the game on the target machine. Where it and the [original brief](brief.md)
+differ, the prototype wins. This document records what the prototype does,
+with its numbers, so the ARM and 6502 implementation can follow it without
+reading JavaScript. The prototype's commit history records why each choice
+was made; the reasons are summarised here.
+
+Run it from `labs/`: `python3 -m http.server 8000`, then open
+`http://localhost:8000/prototype/`. It needs the data file from
+`uv run phgeom proto-data ../out/planetoid-1.brep.json` (in `labs/geometry`).
+
+Units: lengths in R (the planetoid's nominal radius), angles in radians,
+times in seconds. The prototype ticks at 25 Hz; the target will run at
+12.5 fps, so per-tick rates must be expressed per second (as here) and
+integrated with the target's step.
+
+## Screen
+
+* MODE 2: 160×256, 8 colours, pixels about 2.13 times as wide as tall.
+* Rows 0–63: the scanner and HUD, above a blue line on row 63.
+* Rows 64–255: the playfield. Terrain, sprites and effects are clipped to it.
+* Colours: terrain red; raiders green (yellow detail); humans green, yellow
+  and magenta; the ship white and magenta; motherships magenta, blue and
+  cyan, with lights that blink; score yellow.
+
+## Camera
+
+An oblique chase camera, above and behind the ship
+([decision of 2026-11-22](decisions.md)).
+
+* Horizontal field of view 60°; near plane 0.01 R.
+* Base placement, from a reference point at the ship's lagged altitude
+  (`camAlt`, lag 0.5 s): back 0.35 R along the heading, up 0.20 R; looking
+  at a point 0.30 R ahead and 0.12 R below.
+* **Yaw is locked to the heading** (no lag). With a lagged camera the
+  heading swings ahead of the view, and because the camera looks almost
+  along the laser, the beam was thrown far sideways on screen (74° median at
+  0.6 s lag). Locked, the laser always runs straight up the screen and the
+  ship shows bank as roll.
+* **Keeping the ground cross in view.** With smoothed clearance h (ship
+  altitude above the terrain below it, lag 0.4 s), the camera pulls back by
+  a further 0.4 h and pitches down just enough that the point beneath the
+  ship stays within 80% of the screen height. The pitch is never shallower
+  than the base view's.
+* **Pitch follows climb.** The view pitches up with the smoothed climb rate
+  (lag 0.3 s): 15° at full climb (0.25 R/s), about 11° down at full descent.
+  Climbing brings raiders and motherships above into view.
+* The camera's up vector is the radial direction at the ship.
+
+## Flight
+
+The ship flies over the planetoid on a sphere of radius `alt`, along great
+circles. There are no global directions.
+
+* State: radial unit vector u, tangent heading h, altitude, forward speed
+  (angular, rad/s), bank in [-1, 1], climb rate.
+* **Bank** (Z left, X right): bank eases towards ±1 (lag 0.4 s). The heading
+  turns about u at bank × 40°/s.
+* **Thrust** (Space forward, C reverse): speed changes at 0.5 rad/s² up to
+  ±0.35 rad/s. Both or neither held: speed decays as e^(-1.2 t), to a hover.
+  Reverse is the same behaviour backwards: the ship keeps facing forwards,
+  with the camera behind it, so raiders that slip between the camera and the
+  ship can be brought back into the line of fire.
+* **Climb** (K up, M down): the climb rate eases (lag 0.25 s) towards
+  +0.25 R/s or -0.18 R/s, else 0. Altitude is clamped to [1.0, 1.45] R
+  (1.45 is the ceiling).
+* Each tick: turn h about u, then advance along the great circle by
+  speed × dt, re-orthonormalising u and h.
+* **Terrain assist** (A toggles): looks along the predicted path (direction of
+  travel, the turn included) for max(0.05, |speed| × 1.5) R in 10 steps,
+  and climbs to stay 0.04 R above the highest terrain found (gain 3, within
+  the climb limits).
+* **Collision**: below the terrain at u (the exact radial height), the ship
+  is destroyed, unless invulnerable.
+* **Death**: an explosion; 2 s later the ship reappears at
+  max(1.25, terrain + 0.1) R, stopped, invulnerable for 2 s (it blinks).
+  Three lives.
+
+## Weapons
+
+* **Laser** (L; at most one shot every 0.2 s): a straight beam (it does not
+  follow the curvature), aimed along the chord to the point at the ship's
+  own altitude 0.8 R of arc ahead, about 20° below level at cruise. A truly
+  level beam climbs away from the falling-away surface (by mid-range it is
+  about 0.1 R above anything at your altitude) and, with the camera pitched
+  down, its vanishing point was above the screen. The beam stops at terrain
+  (marched in steps of 0.008 R through the radial index) or at the first
+  raider within 0.03 R of it. It is drawn for 0.12 s, alternating white and
+  yellow.
+* **Bomb** (semicolon; at most one every 0.6 s): released with the ship's velocity
+  plus 0.6 R/s straight up, then falls under gravity of 0.45 R/s² towards
+  the centre. It hits a mothership within 0.09 R (3 hits destroy one), a
+  raider within 0.035 R, or terrain, where it also destroys raiders within
+  0.07 R. It expires after 8 s. Lofted bombs are the way to reach
+  motherships above the ceiling.
+
+## Humans
+
+* 24 on the ground at the start, at random places on low ground
+  (terrain below 1.03 R).
+* States: on the ground, carried, falling, held by the tractor beam, cargo,
+  lost.
+* Released from a destroyed raider, a human drifts down slowly rather than
+  falling under the bombs' gravity: it accelerates at 0.1 R/s² to a terminal
+  0.06 R/s (about 4 s from 0.2 R up, 11 s from 0.65 R). It survives landing
+  if dropped from less than 0.12 R above the ground; otherwise it dies unless
+  caught.
+* **Tractor beam**: a cone under the ship, 0.15 R deep, 30° half-angle, 0.02 R
+  radius at its top. A falling human inside it is locked irrevocably: it is
+  held in the ship's frame (forward, side and up offsets) and reeled in at
+  0.2 R/s whatever the ship does; only the ship's destruction releases it.
+  (In world space the ship at full speed outran the pull.) It is drawn as a
+  dotted cyan beam. On contact (within 0.03 R) the human becomes cargo: +250.
+* **Delivery**: fly with cargo to within 0.06 R of the ground: the human is
+  set down there. +500.
+
+## Raiders
+
+Raiders pursue their mission and ignore the player.
+
+* Spawned from motherships: one each at the start; then each living
+  mothership spawns one every 40–60 s (the first at 20–30 s), with at most 6
+  alive. Spawned near the mothership, just below it.
+* **Seek**: choose the nearest human on the ground that no other raider has
+  claimed; fly over the surface towards it at 0.08 rad/s, cruising at
+  max(terrain + 0.08, 1.15) R and climbing or descending at up to 0.08 R/s;
+  near it (within 0.08 rad), descend to 0.02 R above it. Within 0.012 rad and
+  0.02 R height: abduct.
+* **Abduct**: carry the human to the nearest living mothership at 0.06 rad/s,
+  climbing at 0.035 R/s, about 19 s from the ground: the window for a
+  rescue. Within 0.06 R of the mothership the human is lost and the raider
+  docks (it leaves play). With no mothership left, a carrier climbs to
+  1.55 R and the human is lost there.
+* **Patrol**: with no humans left to take, drift slowly over the surface at
+  cruise height.
+* Each raider costs at most one human, so the motherships' spawn rate sets
+  the pace: undefended, about 6 humans are lost in the first minute, then
+  about 3 a minute, and the planet is lost after about 7 minutes.
+* Shot or bombed: +150; a carried human is released (and falls). Flying into
+  a raider destroys both.
+* Raiders bob slightly (±0.006 R).
+
+## Motherships
+
+* Three, above the atmosphere at 1.65 R, beyond the ship's ceiling (1.45 R).
+* Each drifts slowly about its own axis (0.015 rad/s).
+* Three bomb hits destroy one: +1000. They can only be reached with lofted
+  bombs.
+* Lights blink: on, on, off, 2.5 times a second.
+
+## Drawing
+
+* **Terrain**: back-face culling, then the floating horizon with the owner
+  check, nearest convex group first (the method in
+  [decisions.md](decisions.md), and `game/src/phgame/render_ref.py` on the
+  target).
+* **Sprites**, pre-rendered (`phgeom proto-data`, from `sim.sprite`) at
+  several size steps and 5 rotations (-30°, -15°, 0°, 15°, 30°), so each is
+  drawn nearly upright relative to the local radial direction:
+
+  | Sprite | Size steps (pixel heights) |
+  |---|---|
+  | raider | 4, 6, 9, 13, 17, 22 |
+  | mothership (lights on and off) | 8, 12, 17, 24 (drawn 1.6 times its nominal size) |
+  | human (anchored at its feet) | 4, 6, 8 |
+  | ship, ship-up, ship-down | 10, 12, 12 |
+
+* **Size**: humans and motherships are sized from their world size and depth
+  (nearest step; under half the smallest step, not drawn). Raiders are sized
+  relative to the ship as a depth cue: a raider at the ship's depth is exactly
+  as wide as the ship (11 pixels), scaling as 1/depth.
+* **Rotation**: the nearest of the 5 to the on-screen direction of the
+  object's radial. The ship adds -30° × bank (bank shown as roll), and uses
+  ship-up or ship-down while climbing or descending faster than a quarter of
+  the maximum rate. Its own sprite is always the same size.
+* **Occlusion**: whole sprites, by marching the line of sight from the eye
+  to the object through the exact radial terrain index (steps of 0.012 R).
+  Humans are tested at a point 0.006 R above their feet.
+* **Order**: far to near by camera depth; the ship last.
+* **Ground cross**: a small cyan cross on the terrain directly beneath the
+  ship, the main height cue. Its visibility is a line-of-sight march too:
+  the finished skyline cannot be used, because farther mountains have raised
+  it and taken ownership of its columns. D toggles an optional dotted blue
+  drop line from the ship to the cross.
+* **Effects**: explosions as particles (single pixels, 0.6–1.1 s, coloured by
+  what exploded); bombs as two pixels (white over yellow).
+
+## Scanner and HUD (rows 0–63)
+
+* **Scanner**: a stereographic disc of the ship's hemisphere, viewed
+  obliquely (an ellipse with half-axes of 26 and 13 pixels, centred at
+  column 80, row 47), with height sticks. The ship is at the centre, its
+  forward direction upwards. A contact's position is tan(θ/2) along its
+  bearing (θ its angle from the ship's radial); its stick's height is its
+  altitude above 1 R, 32 pixels per R. Contacts are drawn far to near.
+  Motherships magenta, raiders green (blinking yellow while carrying),
+  humans yellow; the ship a white stick of its own altitude. Coverage does
+  not depend on altitude.
+* **Altimeter**: a vertical blue scale at column 134, rows 4–57, covering
+  0.95–1.45 R, ticks every 0.1 R (wider at 1.0). A red bar shows the terrain
+  height beneath the ship; a white marker the ship's altitude, blinking red
+  when clearance is under 0.02 R.
+* **Score**: six yellow digits, top left. Below: lives (white marks), humans
+  remaining (H and two digits, green), a speed bar (cyan, magenta in
+  reverse), and ASSIST when the assist is on.
+* Messages: PAUSED, GAME OVER (Enter restarts), PLANET LOST (no humans
+  left).
+
+## Keys
+
+| Key | Action |
+|---|---|
+| Z / X | bank left / right |
+| K / M | climb / descend |
+| Space / C | thrust / reverse thrust |
+| L | fire laser |
+| ; | release bomb |
+| A | terrain assist on/off |
+| D | drop line on/off |
+| P | pause |
+| Enter | restart |
+
+## Scoring
+
+| Event | Points |
+|---|---|
+| Raider destroyed | 150 |
+| Falling human caught | 250 |
+| Human delivered | 500 |
+| Mothership destroyed | 1000 |
+
+## Differences from the brief
+
+* Reverse is decided: reverse thrust (C), the ship still facing forwards.
+* Raiders don't hunt the player, and docking takes them out of play.
+* Released humans drift down slowly instead of falling ballistically, and
+  are caught by an irrevocable tractor beam.
+* The laser is aimed down along the level chord, not along the tangent.
+* The camera's yaw is locked to the heading; its pitch follows altitude
+  clearance and climb rate.
+* A ground cross (and optional drop line) and the altimeter give height cues.
+
+## Not yet in the prototype
+
+Levels, larger planetoids, more motherships, sound, and the game's start
+and attract screens.

@@ -1,7 +1,8 @@
 # Planetoid Horizons — Project Brief
 
 *The original project brief, kept verbatim for reference. Analysis of it, and
-decisions taken in response, are in [geometry/construction.md](geometry/construction.md).*
+decisions taken in response, are in [geometry/construction.md](geometry/construction.md).
+For gameplay, the browser prototype supersedes it: see [gameplay.md](gameplay.md).*
 
 ## Overview
 
