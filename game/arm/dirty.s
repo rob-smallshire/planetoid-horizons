@@ -20,7 +20,8 @@
 @ dirty_runs: R10 = the context (CTX_LINES: the frame's lines, a count word
 @ then x0 y0 x1 y1 bytes), R0 -> the output: R, then per run its screen
 @ address (low, high) and cell count; or 255 alone, past MAX_RUNS.
-@ Corrupts R0-R9, R12.
+@ Corrupts R0-R9, R12. It calls pump (which keeps every register) once a
+@ line and once a row of cells, for the caller to send a frame meanwhile.
 
         .equ    CTX_LINES, 184
         .equ    CTX_DMAP, 220
@@ -226,6 +227,7 @@ dirty_runs:
         ldr     r4, [r10, #CTX_LINES]
         ldr     r5, [r4], #4            @ the line count
 lines:
+        bl      pump                    @ the frame being sent, meanwhile
         subs    r5, r5, #1
         blt     extract
         stmfd   r13!, {r4, r5}
@@ -294,6 +296,7 @@ extract:
         mov     r5, #0
         ldr     r6, [r10, #CTX_DMAP]
 row:
+        bl      pump
         mov     r7, #0
         mvn     r8, #0
 group:

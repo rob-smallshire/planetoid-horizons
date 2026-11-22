@@ -15,7 +15,7 @@
         .equ    POSE_BYTES, 48          @ eye (3 words), then the basis (9): CTX + 4 onwards
 
         .text
-        .global start, geom_blob
+        .global start, geom_blob, pump
 start:
         ldr     r13, =STACK_TOP
         ldr     r11, =SQUARES
@@ -68,40 +68,45 @@ frame:
         stmfd   r13!, {r7, r8}
         bl      render_frame
         ldmfd   r13!, {r7, r8}
-        mov     r12, #TUBE
+        ldr     r6, =sendbuf + 3        @ the frame to send: its line count,
         ldr     r4, [r10, #CTX_LINES]
-        ldr     r5, [r4], #4            @ the line count
+        ldr     r5, [r4], #4
         cmp     r5, #254
         movhi   r5, #254
-        mov     r0, r5
-        bl      put
-        movs    r5, r5, lsl #2
-        beq     sent
-4:      ldrb    r0, [r4], #1
-        bl      put
-        subs    r5, r5, #1
-        bne     4b
-sent:
-        ldr     r0, [r10]               @ the clear: the runs this buffer's last frame
+        strb    r5, [r6], #1
+        add     r5, r6, r5, lsl #2      @ its lines (word aligned from here)
+2:      cmp     r6, r5
+        ldmloia r4!, {r0-r3}
+        stmloia r6!, {r0-r3}
+        blo     2b
+        mov     r6, r5
+        ldr     r0, [r10]               @ then the clear: the runs this buffer's last frame
         and     r0, r0, #1              @ touched (two frames back; at first, all of it)
-        adr     r4, clears
+        ldr     r4, =clears
         add     r4, r4, r0, lsl #10
         ldrb    r5, [r4]
-        mov     r0, r5
-        bl      put
         cmp     r5, #255
-        beq     3f
-        adds    r5, r5, r5, lsl #1
-        beq     3f
-        add     r6, r4, #1
-2:      ldrb    r0, [r6], #1
-        bl      put
-        subs    r5, r5, #1
-        bne     2b
-3:      mov     r0, r4                  @ then this frame's, for two frames on
-        stmfd   r13!, {r7, r8}
+        moveq   r5, #0
+        add     r5, r5, r5, lsl #1
+        add     r5, r5, #1
+        add     r5, r6, r5              @ the end
+        mov     r0, r4
+3:      ldr     r1, [r0], #4
+        str     r1, [r6], #4
+        cmp     r6, r5
+        blo     3b
+        ldr     r0, =send_ptr
+        ldr     r1, =sendbuf + 3
+        stmia   r0, {r1, r5}
+        mov     r0, r4                  @ this frame's runs, for two frames on, sending
+        stmfd   r13!, {r7, r8}          @ the frame meanwhile (dirty_runs calls pump)
         bl      dirty_runs
         ldmfd   r13!, {r7, r8}
+4:      bl      pump                    @ and the rest of it
+        ldr     r0, =send_ptr
+        ldmia   r0, {r1, r2}
+        cmp     r1, r2
+        blo     4b
         add     r7, r7, #1
         cmp     r7, #NPOSES
         blo     frame
@@ -113,6 +118,25 @@ sent:
         mov     r0, #0xFF
         bl      put
         swi     0x11                    @ Exit
+
+@ Send what R1 has room for, from send_ptr to send_end. Keeps all registers.
+pump:
+        stmfd   r13!, {r0-r3, r14}
+        adr     r0, send_ptr
+        ldmia   r0, {r1, r2}
+        mov     r3, #TUBE
+1:      cmp     r1, r2
+        bhs     2f
+        ldrb    r14, [r3, #R1STATUS]
+        tst     r14, #0x40
+        beq     2f
+        ldrb    r14, [r1], #1
+        strb    r14, [r3, #R1DATA]
+        b       1b
+2:      str     r1, [r0]
+        ldmfd   r13!, {r0-r3, pc}
+send_ptr:
+        .word   0, 0
 
 put:                                    @ R0 to R1, waiting for room; R12 = TUBE
         ldrb    r1, [r12, #R1STATUS]
@@ -126,6 +150,9 @@ vdu_setup:
 vdu_setup_end:
         .align  2
         .ltorg
+sendbuf:                                @ a frame to send: count, lines, clear
+        .space  4 + 4 * 254 + 4 + 3 * 200 + 4
+        .align  2
 clears:                                 @ two run lists (phgame.dirty), 1 KB apart
         .byte   255
         .space  1023

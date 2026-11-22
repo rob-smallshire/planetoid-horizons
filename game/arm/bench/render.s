@@ -26,3 +26,6 @@ dirty_entry:
         bl      dirty_runs
 dirty_done:
         mov     r0, r0
+pump:                                   @ (dirty_runs' hook: nothing to send here)
+        mov     pc, r14
+        .global pump
