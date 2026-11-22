@@ -76,9 +76,9 @@ ORG &2000
 
 .text_eor EQUS "HOST EOR=", 0
 .text_t   EQUS " CS=&", 0
-.oldwrch EQUW 0
 .t0     EQUD 0 : EQUB 0
 .t1     EQUD 0 : EQUB 0
 .end
+.oldwrch SKIP 2      \ past the saved image, so a second *RUN (which reloads it) keeps it
 
 SAVE install, end
