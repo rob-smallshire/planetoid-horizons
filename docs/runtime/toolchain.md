@@ -115,7 +115,7 @@ in Beebium.
 | `hello-aes.adl` | the Gotek reads our `.adl`; ADFS loads across the Tube into the ARM; `SWI &0` WriteC; `SWI &11` Exit | banner, `*RUN HELLO`, `Hello from the ARM1`, `Finished after 0.0x sec.`, `A*` |
 | `frame-aes.adl` | the whole terrain pipeline at the real machine's speed | about 20 s of red terrain flying past, then `FRAMES=&00FA CS=&nnnn`. Beebium gave CS=&0781 (1921 cs, 13.0 fps) with the first host; the buffered host gives &07B8 (1976 cs, 12.65 fps); the real CS is what we want |
 | `orbit-aes.adl` | `frame-aes` looping for ever: a demo | the terrain orbit until Break |
-| `live-aes.adl` | the ARM rendering every frame itself, at the real machine's speed | a second's pause, the orbit once, then `FRAMES=&00FA CS=&nnnn`. Beebium gives CS=&082F (2095 cs, 11.93 fps) |
+| `live-aes.adl` | the ARM rendering every frame itself, at the real machine's speed | a second's pause, the orbit once, then `FRAMES=&00FA CS=&nnnn`. Beebium gives CS=&077C (1916 cs, 13.05 fps; it was &082F, 11.93 fps, before the culling work) |
 | `live-orbit-aes.adl` | `live-aes` looping for ever: a demo | the live orbit until Break |
 | `stream-aes.adl` | host code runs from `*RUN` of an `&FFFF2000` file; raw R1 stream, ARM to host, 16 KB; the real host's speed | `HOST EOR=D2 CS=&0012`, `ARM  EOR=D2`, `Finished after ...`. The two EORs must match; CS is the time in hex centiseconds (18 in Beebium) |
 
@@ -230,28 +230,50 @@ The ARM computes each frame's line list itself, bit for bit as the integer
 reference does. The reference matches labs' float horizon-owner renderer to
 0.09% missing and 0.03% extra pixels over the orbit.
 
-1. **Bins:** 96 cube-map cells of faces, each with a bounding sphere, are
-   tested against the frustum. Faces in the visible bins get the back-face
-   test, and each front face notes its group (a pyramid, or a core facet).
-2. **Edges:** each visible bin's edges with a front face are transformed
-   (cached per vertex), clipped in camera space and projected.
-3. **Order:** each group's key is its largest squared distance from the
-   eye, and the groups are sorted by (key, gid), by insertion.
+1. **Bins:** 96 cube-map cells of faces. Each has a normal cone (axis,
+   spread, least offset): three multiplies with the world-space eye show
+   when no face in it can face the eye, before anything is transformed.
+   Then its bounding sphere is tested against the frustum, noting the side
+   planes it straddles. Faces in the visible bins get the back-face test.
+2. **Edges:** a front face in a bin across the left, right or bottom plane
+   is tested by its own sphere against that plane, in world space (the
+   plane's vector is made once a frame). The other front faces' edges are
+   transformed (cached per vertex, with a 5-bit outcode), clipped in camera
+   space and projected. An edge put on screen lists its front faces' groups.
+3. **Order:** each listed group's key is its largest squared distance from
+   the eye. The groups are sorted by (key, gid) by insertion, starting from
+   last frame's order.
 4. **Skyline:** per group, nearest first, pass 1 samples each new drawable
-   edge (one sample per major-axis pixel) and keeps the visible runs. Pass
-   2 raises the 160-column skyline with all the group's edges and records
-   each column's owner face.
+   edge (one sample per major-axis pixel), keeps the visible runs, and
+   lists the samples above the skyline. Pass 2 lowers the skyline with
+   those, and walks only the undrawable edges, recording each column's owner
+   face. No other sample can change the skyline, so this is exact.
 5. **Owner test:** a sample below the skyline is still drawn if the
    column's owner face cannot hide it. Along an edge, the plane's h/z is
    affine in the screen, so the part the face cannot hide is one range of
    the major axis, found from the ends' sides. The ARM makes it again only
    when the owner changes (about 90 times a frame, against 650 tests).
 
-* **Per frame (emulated):** stage 1 (1 and 2) 35–41 ms, ordering 7–8 ms,
-  the skyline 36–41 ms; in all **76–90 ms**.
+The culling funnel, per frame on average over the orbit:
+
+| | Before | Now |
+|---|---|---|
+| Bins transformed for the frustum test | 96 | 40 |
+| Bins in view | 37 (16 with a front face) | 21 |
+| Edges scanned for candidates | 800 | none (front faces' edges) |
+| Candidate edges | 248 | 180 |
+| Vertices transformed | 177 | 129 |
+| Groups ordered and scanned | 72 | 34 |
+| Pass 2 samples | 2966 | about 1700 (replayed, or walked) |
+
+* **Per frame (emulated, consecutive frames):** stage 1 (1 and 2) 26–30
+  ms, ordering about 1 ms, the skyline 26–30 ms; in all **54–61 ms**, from
+  76–90 ms. A profile single-stepping the ARM (every instruction's ticks,
+  by label) found where to cut.
 * **Live:** `arm/live.s` renders the orbit's 250 poses and streams them to
-  `hframe`: **11.93 fps**, and the last frame matches the reference pixel
-  for pixel.
+  `hframe`: **13.05 fps**, the same as the recorded orbit: the host is now
+  the limit, and the ARM has about 20 ms a frame to spare. The last frame
+  matches the reference pixel for pixel.
 * **Where the time goes:** memory. An N cycle is twice an S cycle, so each
   load costs as much as four ALU instructions. The skyline's sampling is
   about 3.5 µs a sample in each pass.
