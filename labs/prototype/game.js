@@ -666,6 +666,8 @@ function drawHud() {
   for (const m of G.motherships) if (m.hp > 0) add_(mul(m.d, MOTHERSHIP_ALT), MAGENTA);
   for (const r of G.raiders) add_(mul(r.d, r.alt), r.carrying ? ((Math.floor(G.t * 6) & 1) ? YELLOW : GREEN) : GREEN);
   for (const h of G.humans) if (h.state === 'ground' || h.state === 'falling') add_(mul(h.d, h.r), YELLOW);
+  // our own ship: a white stick at the centre, its height our altitude above the datum
+  if (s.dead <= 0) contacts.push({ u: 0, v: 0, hgt: s.alt - D.R, c: WHITE });
   contacts.sort((a, b) => b.v - a.v);
   for (const c of contacts) {
     const x = cx + c.u * ax, y = cy - c.v * by, top = y - c.hgt * 32;
@@ -673,7 +675,7 @@ function drawHud() {
     for (let yy = Math.round(y); yy !== Math.round(top) + st; yy += st) plot(x, yy, c.c, 0);
     plot(x + 1, top, c.c, 0);
   }
-  plot(cx, cy - 1, WHITE, 0); plot(cx - 1, cy, WHITE, 0); plot(cx + 1, cy, WHITE, 0); plot(cx, cy, WHITE, 0);
+  plot(cx - 1, cy, WHITE, 0); plot(cx + 1, cy, WHITE, 0); plot(cx, cy, WHITE, 0); // foot of our stick
 
   // altimeter
   const x0 = Math.round(0.84 * W), row = (r) => Math.round(57 - (r - 0.95) / 0.5 * 53);
