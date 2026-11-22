@@ -107,7 +107,8 @@ def test_dirty_runs(rig, k, capsys):
     bench, b, g, lay, places = rig
     run_frame(rig, k, "render")
     out = places["end"]  # scratch past the workspace
-    t = bench.run(b, "dirty_entry", "dirty_done", timeout=60, r0=out, r10=lay.ctx, r11=lay.squares, r13=lay.stack_top)
+    t = bench.run(b, "dirty_entry", "dirty_done", timeout=60, r0=out, r1=0, r10=lay.ctx, r11=lay.squares,
+                  r13=lay.stack_top)
     want = runs_bytes(cell_runs(frame_cells(render_frame(g, g.poses[k]))))
     assert bench.peek(out, len(want)) == want
     with capsys.disabled():

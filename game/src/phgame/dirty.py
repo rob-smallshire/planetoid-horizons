@@ -50,10 +50,19 @@ def line_cells(x0: int, y0: int, x1: int, y1: int) -> set[tuple[int, int]]:
     return out
 
 
-def frame_cells(lines) -> set[tuple[int, int]]:
+def sprite_cells(left: int, top: int, w: int, h: int) -> set[tuple[int, int]]:
+    """The cells a sprite's rectangle (pixels) covers."""
+    return {(r, c) for r in range(top >> 3, ((top + h - 1) >> 3) + 1)
+            for c in range(left >> 1, ((left + w - 1) >> 1) + 1)}
+
+
+def frame_cells(lines, sprites=()) -> set[tuple[int, int]]:
+    """The cells a frame's lines may touch, and its sprites' rectangles (left, top, w, h)."""
     cells = set()
     for line in lines:
         cells |= line_cells(*line)
+    for sp in sprites:
+        cells |= sprite_cells(*sp)
     return cells
 
 
@@ -82,13 +91,14 @@ def runs_bytes(runs) -> bytes:
 
 
 def stream(frames, full_clears: int = 2) -> bytes:
-    """Frames of lines as the host reads them: per frame, the line count, the lines, then
-    the clear for the buffer it goes into (the runs of the frame two back; the first
+    """Frames of lines as the host reads them: per frame, the line count, the lines, no
+    sprites (a count of 0), then the clear for the buffer it goes into (the runs of the frame two back; the first
     ``full_clears`` frames clear the whole screen)."""
     out = bytearray()
     for k, lines in enumerate(frames):
         out.append(len(lines))
         for line in lines:
             out += bytes(line)
+        out.append(0)  # no sprites
         out += runs_bytes(None if k < full_clears else cell_runs(frame_cells(frames[k - 2])))
     return bytes(out)

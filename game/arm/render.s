@@ -105,7 +105,7 @@
         .endm
 
         .text
-        .global render_frame, project_frame, faces_done, order_groups, skyline
+        .global render_frame, project_frame, faces_done, order_groups, skyline, project
 
 project_frame:
         stmfd   r13!, {r14}

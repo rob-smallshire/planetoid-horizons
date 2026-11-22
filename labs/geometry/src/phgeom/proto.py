@@ -46,6 +46,19 @@ def _sprite_entry(kind, h, ri, light=True):
     return {"w": int(mask.shape[1]), "h": int(mask.shape[0]), "ax": int(ax), "ay": int(ay), "px": rows}
 
 
+def sprite_set() -> dict:
+    """Every sprite the prototype draws: per kind, per size step, per rotation, a
+    _sprite_entry (palette-index rows, anchor). Motherships with their lights on and off."""
+    sprites = {}
+    for kind in ("raider", "human", "ship", "ship-up", "ship-down"):
+        sprites[kind] = [[_sprite_entry(kind, h, ri) for ri in range(len(ROTATIONS_DEG))] for h in SIZE_STEPS[kind]]
+    sprites["mothership"] = [[_sprite_entry("mothership", h, ri, True) for ri in range(len(ROTATIONS_DEG))]
+                             for h in SIZE_STEPS["mothership"]]
+    sprites["mothership-off"] = [[_sprite_entry("mothership", h, ri, False) for ri in range(len(ROTATIONS_DEG))]
+                                 for h in SIZE_STEPS["mothership"]]
+    return sprites
+
+
 def export(brep: Brep, out_filepath: Path, cells_per_face: int = 32, seed: int = 7) -> dict:
     R = float(brep.raw["scene"]["reference_radius"])
     P = brep.vertices
@@ -75,13 +88,7 @@ def export(brep: Brep, out_filepath: Path, cells_per_face: int = 32, seed: int =
                 core_lists.append(ix.cells_core[f][i][j])
                 pyr_lists.append(ix.cells_pyr[f][i][j])
 
-    sprites = {}
-    for kind in ("raider", "human", "ship", "ship-up", "ship-down"):
-        sprites[kind] = [[_sprite_entry(kind, h, ri) for ri in range(len(ROTATIONS_DEG))] for h in SIZE_STEPS[kind]]
-    sprites["mothership"] = [[_sprite_entry("mothership", h, ri, True) for ri in range(len(ROTATIONS_DEG))]
-                             for h in SIZE_STEPS["mothership"]]
-    sprites["mothership-off"] = [[_sprite_entry("mothership", h, ri, False) for ri in range(len(ROTATIONS_DEG))]
-                                 for h in SIZE_STEPS["mothership"]]
+    sprites = sprite_set()
 
     # starting positions: humans on low ground, motherships above the atmosphere
     rng = Rng(seed)

@@ -56,7 +56,9 @@ def build_live(out_dirpath: Path, loops: int = 1, name: str = "live", extra_defi
         (data_dirpath / "live-flight.bin").write_bytes(words(F.block_words(F.Ship.start(alt=FLY_START_ALT))))
         rad = Radial.from_geometry(json.loads(GEOMETRY_FILEPATH.read_text()))
         (data_dirpath / "live-radial.bin").write_bytes(words(blob_words(rad)))
-        sources += [arm_dirpath() / "flight.s", arm_dirpath() / "radial.s"]
+        from . import sprites as SP
+        SP.write_asm_tables(data_dirpath)
+        sources += [arm_dirpath() / "flight.s", arm_dirpath() / "radial.s", arm_dirpath() / "sprite.s"]
         extra_defines = {**(extra_defines or {}), "FLY": 1, "FL_KEYS": F.BLOCK["KEYS"], "FL_RADIAL": F.BLOCK["RADIAL"],
                          "KEY_THRUST": F.KEY_THRUST, "KEY_LEFT": F.KEY_LEFT, "KEY_RIGHT": F.KEY_RIGHT}
         if demo:

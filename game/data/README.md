@@ -1,5 +1,12 @@
 # Game data fixtures
 
+* `sprites.json`: the browser prototype's pre-rendered MODE 2 sprites (raider,
+  human, ship, ship-up, ship-down, mothership with lights on and off), at every
+  size step and 5 rotations, as palette-index rows with anchors. To regenerate:
+
+      cd labs/geometry
+      uv run phgeom game-sprites -o ../../game/data/sprites.json
+
 * `planetoid-1.geometry.json`: planetoid-1 in fixed point for the game: vertices,
   faces, edges and pyramids (world units 8192 a radius; normals 1.14), 250 orbit
   camera poses, and the exact terrain-radius index (`radial`: gauges, walls, the

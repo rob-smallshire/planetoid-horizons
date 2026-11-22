@@ -19,7 +19,9 @@
 @
 @ dirty_runs: R10 = the context (CTX_LINES: the frame's lines, a count word
 @ then x0 y0 x1 y1 bytes), R0 -> the output: R, then per run its screen
-@ address (low, high) and cell count; or 255 alone, past MAX_RUNS.
+@ address (low, high) and cell count; or 255 alone, past MAX_RUNS. R1 -> a
+@ sprite list (sprite.s: a count word, then left, top, number, width,
+@ height a sprite), whose rectangles of cells are dirty too; or 0.
 @ Corrupts R0-R9, R12. It calls pump (which keeps every register) once a
 @ line and once a row of cells, for the caller to send a frame meanwhile.
 
@@ -202,7 +204,7 @@ Y\@:    add     r7, r7, #32
         .global dirty_runs
 
 dirty_runs:
-        stmfd   r13!, {r0, r14}
+        stmfd   r13!, {r0, r1, r14}
         ldr     r12, [r10, #CTX_DMAP]   @ clear the map: 384 bytes
         mov     r0, #0
         mov     r1, #0
@@ -283,6 +285,28 @@ line_done:
 @ R6 -> the map's next row, R7 = the current word's first column, R8 = the
 @ open run's first column (-1: none).
 extract:
+        ldr     r9, [r13, #4]           @ the sprites' rectangles of cells
+        cmp     r9, #0
+        beq     sprites_done
+        ldr     r8, [r9], #4
+1:      subs    r8, r8, #1
+        blt     sprites_done
+        ldmia   r9!, {r2, r3, r4, r5, r6} @ left top number width height
+        add     r5, r2, r5
+        sub     r5, r5, #1              @ right
+        add     r6, r3, r6
+        sub     r6, r6, #1              @ bottom
+        mov     r3, r3, lsr #3          @ their rows
+        mov     r6, r6, lsr #3
+2:      mov     r0, r2, lsr #1
+        mov     r1, r5, lsr #1
+        mov     r12, r3
+        bl      mark_range
+        add     r3, r3, #1
+        cmp     r3, r6
+        ble     2b
+        b       1b
+sprites_done:
         ldr     r3, [r13]
         add     r3, r3, #1
         mov     r4, #0
@@ -306,7 +330,7 @@ row_done:
         cmp     r5, #32
         blo     row
         ldmfd   r13!, {r11}
-        ldmfd   r13!, {r0, r14}
+        ldmfd   r13!, {r0, r1, r14}
         cmp     r4, #MAX_RUNS
         movhi   r4, #255
         strb    r4, [r0]

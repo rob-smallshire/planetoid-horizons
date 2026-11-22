@@ -84,6 +84,10 @@ frame:
         bl      flight_tick
         .endif
         bl      camera_pose
+        ldr     r9, =sprites            @ the ship's sprite
+        mov     r0, #0
+        str     r0, [r9]
+        bl      ship_sprite
         ldmfd   r13!, {r7, r8}
         .else
         ldr     r0, =poses              @ the recorded orbit's next pose
@@ -111,7 +115,17 @@ rendered:
         stmloia r6!, {r0-r3}
         blo     2b
         mov     r6, r5
-        ldr     r0, [r10]               @ then the clear: the runs this buffer's last frame
+        ldr     r4, =sprites            @ then its sprites: a count, then left top number each
+        ldr     r5, [r4], #4
+        strb    r5, [r6], #1
+5:      subs    r5, r5, #1
+        blt     6f
+        ldmia   r4!, {r0, r1, r2, r3, r12}
+        strb    r0, [r6], #1
+        strb    r1, [r6], #1
+        strb    r2, [r6], #1
+        b       5b
+6:      ldr     r0, [r10]               @ then the clear: the runs this buffer's last frame
         and     r0, r0, #1              @ touched (two frames back; at first, all of it)
         ldr     r4, =clears
         add     r4, r4, r0, lsl #10
@@ -122,15 +136,16 @@ rendered:
         add     r5, r5, #1
         add     r5, r6, r5              @ the end
         mov     r0, r4
-3:      ldr     r1, [r0], #4
-        str     r1, [r6], #4
+3:      ldrb    r1, [r0], #1
+        strb    r1, [r6], #1
         cmp     r6, r5
         blo     3b
         ldr     r0, =send_ptr
         ldr     r1, =sendbuf + 3
         stmia   r0, {r1, r5}
         mov     r0, r4                  @ this frame's runs, for two frames on, sending
-        stmfd   r13!, {r7, r8}          @ the frame meanwhile (dirty_runs calls pump)
+        ldr     r1, =sprites            @ the frame meanwhile (dirty_runs calls pump)
+        stmfd   r13!, {r7, r8}
         bl      dirty_runs
 dirtied:
         ldmfd   r13!, {r7, r8}
@@ -222,8 +237,11 @@ vdu_setup:
 vdu_setup_end:
         .align  2
         .ltorg
-sendbuf:                                @ a frame to send: count, lines, clear
-        .space  4 + 4 * 254 + 4 + 3 * 200 + 4
+sprites:                                @ the frame's sprites (sprite.s): a count, then 5 words each
+        .word   0
+        .space  5 * 4 * 8
+sendbuf:                                @ a frame to send: count, lines, sprites, clear
+        .space  4 + 4 * 254 + 1 + 3 * 8 + 1 + 3 * 200 + 4
         .align  2
 clears:                                 @ two run lists (phgame.dirty), 1 KB apart
         .byte   255

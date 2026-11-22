@@ -237,6 +237,9 @@ def main(argv: list[str] | None = None) -> int:
     gg.add_argument("--scale", type=int, default=8192, help="world units per R")
     gg.add_argument("-o", "--output", type=Path, default=OUT_DIRPATH / "game" / "planetoid-1.geometry.json")
 
+    gs = sub.add_parser("game-sprites", help="the prototype's sprites for the game (MODE 2, every size step and rotation)")
+    gs.add_argument("-o", "--output", type=Path, default=OUT_DIRPATH / "game" / "sprites.json")
+
     pd = sub.add_parser("proto-data", help="export data for the browser gameplay prototype (labs/prototype)")
     pd.add_argument("brep", type=Path)
     pd.add_argument("-o", "--output", type=Path, default=OUT_DIRPATH / "proto" / "planetoid.json")
@@ -432,6 +435,18 @@ def main(argv: list[str] | None = None) -> int:
                                 "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "12", str(out)], check=True)
                 print(out)
         print(stats)
+        return 0
+    if a.cmd == "game-sprites":
+        import json
+
+        from .proto import sprite_set
+        from .sim import ROTATIONS_DEG, SIZE_STEPS
+        doc = {"format": "planetoid-horizons/sprites", "palette": "0 none, 1 red, 2 green, 3 yellow, 4 blue, "
+               "5 magenta, 6 cyan, 7 white, 8 opaque black", "rotations_deg": list(ROTATIONS_DEG),
+               "steps": SIZE_STEPS, "sprites": sprite_set()}
+        a.output.parent.mkdir(parents=True, exist_ok=True)
+        a.output.write_text(json.dumps(doc, separators=(",", ":")))
+        print(f"{a.output}: {', '.join(doc['sprites'])}")
         return 0
     if a.cmd == "proto-data":
         from .proto import export

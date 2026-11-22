@@ -5,6 +5,7 @@
 \ runs frames until the ARM sends a line count of &FF:
 \
 \   per frame: n (0-254), then n lines of x0 y0 x1 y1 (MODE 2 pixels),
+\   then S (0-8), then S sprites of left, top, number (sprite.asm),
 \   then R (0-200), then R runs of address (low, high) and cells: the
 \   character cells to clear in the back buffer (phgame.dirty), or R = 255:
 \   clear it all
@@ -15,8 +16,9 @@
 \
 \ Each frame is first read whole into buffers, so the ARM is free to make
 \ the next while this one is drawn. Then it clears the runs (the cells the
-\ frame drawn in this buffer last time touched), draws the lines in red,
-\ waits for vsync (OSBYTE 19) and flips. ACCCON bit 0 (D) picks the
+\ frame drawn in this buffer last time touched), draws the lines in red, then
+\ the sprites (from sideways RAM bank SPRITE_BANK: *SRLOAD the sprite file
+\ first), waits for vsync (OSBYTE 19) and flips. ACCCON bit 0 (D) picks the
 \ displayed buffer and bit 2 (X) the one the CPU writes. At the end it
 \ prints the frame count and the time (OS clock, hex centiseconds).
 
@@ -32,8 +34,19 @@ OSBYTE    = &FFF4
 
 LINE_ZP     = &80
 LINE_SCREEN = &3000
+SPRITE_ZP   = &60
+SPRITE_BANK = 4
+SPRITE_TABLE = &8000
 FULL_CLEAR = 255
 MAX_RUNS  = 200
+MAX_SPRITES = 8
+s_count   = &77         \ the frame's sprites
+s_i       = &79         \ the next sprite to draw
+
+\ buffers, below the program (from the Master's PAGE, unused while it runs): page-aligned
+lx0 = &0E00 : ly0 = &0F00 : lx1 = &1000 : ly1 = &1100   \ the lines
+rlo = &1200 : rhi = &1300 : rn = &1400                  \ the runs to clear
+sx = &1500 : sy = &1508 : sn = &1510                    \ the sprites
 
 f_count   = &70         \ the frame's lines
 f_frames  = &71         \ 2 bytes: frames drawn
@@ -54,6 +67,7 @@ ORG &2000
         RTS
 
 INCLUDE "line2.asm"
+INCLUDE "sprite.asm"
 
 .wrch
         CMP #MAGIC : BEQ frames
@@ -71,6 +85,7 @@ INCLUDE "line2.asm"
         CMP #&FF : BEQ finish
         STA f_count
         JSR read_frame
+        JSR read_sprites
         JSR read_runs
 .frame_start
         LDA r_count : CMP #FULL_CLEAR : BNE fs_runs
@@ -89,6 +104,15 @@ INCLUDE "line2.asm"
         JSR line
         LDX f_i : INX : JMP next_line
 .frame_drawn
+        LDX #0                                           \ then the sprites, over the lines
+.next_sprite
+        CPX s_count : BEQ sprites_drawn
+        STX s_i
+        LDA sx,X : STA s_x
+        LDA sy,X : STA s_y
+        LDA sn,X : JSR draw_sprite
+        LDX s_i : INX : JMP next_sprite
+.sprites_drawn
         INC f_frames : BNE nc : INC f_frames+1
 .nc     LDA #19 : JSR OSBYTE                             \ wait for vsync
         LDA ACCCON : EOR #&05 : STA ACCCON               \ flip: show what we drew
@@ -134,6 +158,17 @@ INCLUDE "line2.asm"
 .rf3    BIT R1STATUS : BPL rf3 : LDA R1DATA : STA ly1,X
         INX : DEY : BNE rf0
 .rf_done
+        RTS
+
+.read_sprites                   \ S, then S sprites into sx sy sn
+.rs0    BIT R1STATUS : BPL rs0 : LDY R1DATA : STY s_count
+        BEQ rs_done
+        LDX #0
+.rs1    BIT R1STATUS : BPL rs1 : LDA R1DATA : STA sx,X
+.rs2    BIT R1STATUS : BPL rs2 : LDA R1DATA : STA sy,X
+.rs3    BIT R1STATUS : BPL rs3 : LDA R1DATA : STA sn,X
+        INX : DEY : BNE rs1
+.rs_done
         RTS
 
 .read_runs                      \ R, then R runs into rlo rhi rn
@@ -199,13 +234,7 @@ INCLUDE "line2.asm"
 
 .end
 .oldwrch SKIP 2      \ past the saved image, so a second *RUN (which reloads it) keeps it
-.lx0     SKIP 254
-.ly0     SKIP 254
-.lx1     SKIP 254
-.ly1     SKIP 254
-.rlo     SKIP MAX_RUNS
-.rhi     SKIP MAX_RUNS
-.rn      SKIP MAX_RUNS
 .bufs_end
 ASSERT bufs_end <= LINE_SCREEN
+
 SAVE install, end

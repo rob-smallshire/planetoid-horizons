@@ -1,0 +1,61 @@
+\ sprite.asm: masked MODE 2 sprites, from a table in a sideways RAM bank.
+\
+\ The table and the variants come from phgame.sprites (host_file): six bytes
+\ a variant (mask address, data address, width in bytes, height), the
+\ variant of sprite n at an x of parity p being 2 n + p; a variant's bytes go
+\ row by row, a byte each a screen byte, screen = (screen AND mask) OR data.
+\
+\ draw_sprite: A = the sprite's number, s_x = its left pixel (0-159), s_y its
+\ top row; it must be wholly on the screen (the ARM sees to it). Pages the
+\ bank in (SPRITE_BANK) and back out. Corrupts A, X, Y.
+\
+\ The caller defines SPRITE_ZP (10 bytes), SPRITE_BANK, SPRITE_TABLE (&8000),
+\ and the screen's tables rowlo rowhi coloff_lo coloff_hi (line2.asm).
+
+ROMSEL    = &FE30
+ROMSEL_RAM = &F4        \ the MOS's copy of ROMSEL
+
+s_t   = SPRITE_ZP
+s_x   = SPRITE_ZP + 1
+s_y   = SPRITE_ZP + 2
+s_w   = SPRITE_ZP + 3
+s_h   = SPRITE_ZP + 4
+s_r   = SPRITE_ZP + 5   \ the row within the character row
+s_c   = SPRITE_ZP + 6
+s_scr = SPRITE_ZP + 7   \ 2 bytes: the character row's cell of the sprite's left byte
+s_rom = SPRITE_ZP + 9   \ the bank that was paged in
+
+.draw_sprite
+        ASL A : STA s_t                                 \ the variant: 2 n + parity
+        LDA s_x : AND #1 : ORA s_t
+        STA s_t : ASL A : ADC s_t : ASL A : TAY         \ 6 bytes a variant
+        LDA ROMSEL_RAM : STA s_rom                      \ the sprites' bank in
+        LDA #SPRITE_BANK : STA ROMSEL_RAM : STA ROMSEL
+        LDA SPRITE_TABLE,Y : STA sp_and+1 : LDA SPRITE_TABLE+1,Y : STA sp_and+2
+        LDA SPRITE_TABLE+2,Y : STA sp_ora+1 : LDA SPRITE_TABLE+3,Y : STA sp_ora+2
+        LDA SPRITE_TABLE+4,Y : STA s_w : LDA SPRITE_TABLE+5,Y : STA s_h
+        LDA s_y : LSR A : LSR A : LSR A : TAX           \ the screen: the cell's row
+        LDA s_x : LSR A : TAY                           \ and column
+        LDA rowlo,X : CLC : ADC coloff_lo,Y : STA s_scr
+        LDA rowhi,X : ADC coloff_hi,Y : STA s_scr+1
+        LDA s_y : AND #7 : STA s_r
+        LDX #0
+.sp_row
+        LDA s_w : STA s_c
+        LDY s_r
+.sp_col
+        LDA (s_scr),Y
+.sp_and AND &FFFF,X                                     \ patched: the variant's masks
+.sp_ora ORA &FFFF,X                                     \ and data
+        STA (s_scr),Y
+        INX
+        TYA : CLC : ADC #8 : TAY                        \ the next byte along: the next cell
+        DEC s_c : BNE sp_col
+        INC s_r : LDA s_r : CMP #8 : BNE sp_next        \ down a row; past a cell's 8, the next
+        LDA #0 : STA s_r                                \ character row (640 bytes on)
+        CLC : LDA s_scr : ADC #LO(640) : STA s_scr
+        LDA s_scr+1 : ADC #HI(640) : STA s_scr+1
+.sp_next
+        DEC s_h : BNE sp_row
+        LDA s_rom : STA ROMSEL_RAM : STA ROMSEL         \ the bank back out
+        RTS

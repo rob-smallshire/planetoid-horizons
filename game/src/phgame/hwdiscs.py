@@ -132,8 +132,8 @@ def fly_aes(out_dirpath: Path = HW_DIRPATH, loops: int = 1, filename: str = "fly
     h = hostbuild.build(GAME_DIRPATH / "host" / "hframe.asm", out_dirpath / "host", "hframe.bin")
     a = build_live(out_dirpath / "arm-fly", loops=loops, name="fly", fly=True)
     return make_adl(out_dirpath / filename,
-                    [boot_file("*RUN HFRAME", "*RUN FLY"),
-                     DiscFile("HFRAME", h.data, h.io_load, h.io_load),
+                    [boot_file(SPRITE_LOAD, "*RUN HFRAME", "*RUN FLY"),
+                     DiscFile("HFRAME", h.data, h.io_load, h.io_load), sprite_file(),
                      DiscFile("FLY", a.data, a.load_address, a.entry)],
                     title="FLY AES", boot_option=BOOT_EXEC)
 
@@ -150,10 +150,19 @@ def play_aes(out_dirpath: Path = HW_DIRPATH, loops: int = 0) -> Path:
     h = hostbuild.build(GAME_DIRPATH / "host" / "hframe.asm", out_dirpath / "host", "hframe.bin")
     a = build_live(out_dirpath / "arm-play", loops=loops, name="play", fly=True, demo=False)
     return make_adl(out_dirpath / "play-aes.adl",
-                    [boot_file("*RUN HFRAME", "*RUN PLAY"),
-                     DiscFile("HFRAME", h.data, h.io_load, h.io_load),
+                    [boot_file(SPRITE_LOAD, "*RUN HFRAME", "*RUN PLAY"),
+                     DiscFile("HFRAME", h.data, h.io_load, h.io_load), sprite_file(),
                      DiscFile("PLAY", a.data, a.load_address, a.entry)],
                     title="PLAY AES", boot_option=BOOT_EXEC)
+
+
+def sprite_file() -> DiscFile:
+    """The host's sprites (phgame.sprites), for *SRLOAD into sideways RAM bank 4."""
+    from .sprites import LOAD_ADDRESS, host_file, ship_sprites
+    return DiscFile("SPRITES", host_file(ship_sprites()), 0xFFFF0000 | LOAD_ADDRESS, 0xFFFF0000 | LOAD_ADDRESS)
+
+
+SPRITE_LOAD = "*SRLOAD SPRITES 8000 4"
 
 
 DISCS = {"hello-aes": hello_aes, "stream-aes": stream_aes, "frame-aes": frame_aes, "orbit-aes": orbit_aes,

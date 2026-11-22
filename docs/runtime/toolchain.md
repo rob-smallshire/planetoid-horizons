@@ -117,9 +117,9 @@ in Beebium.
 | `orbit-aes.adl` | `frame-aes` looping for ever: a demo | the terrain orbit until Break |
 | `live-aes.adl` | the ARM rendering every frame itself, at the real machine's speed | a second's pause, the orbit once, then `FRAMES=&00FA CS=&nnnn`. Beebium gives CS=&065E (1630 cs, 15.34 fps; &082F, 11.93 fps, before the culling work) |
 | `live-orbit-aes.adl` | `live-aes` looping for ever: a demo | the live orbit until Break |
-| `fly-aes.adl` | the ship's flight and the chase camera worked out on the ARM, every frame rendered from them | the terrain from behind the (not yet drawn) ship as the prototype's demo flies it at 1.36 R, 250 frames, then `FRAMES=&00FA CS=&nnnn`. Beebium gives CS=&0780 (1920 cs, 13.02 fps) |
+| `fly-aes.adl` | the ship's flight and the chase camera worked out on the ARM, every frame rendered from them | the ship (a sprite, from sideways RAM) and the terrain as the prototype's demo flies it at 1.36 R, 250 frames, then `FRAMES=&00FA CS=&nnnn`. Beebium gives CS=&0798 (1944 cs, 12.86 fps) |
 | `fly-demo-aes.adl` | `fly-aes` for ever: a demo | flying until Break |
-| `play-aes.adl` | flying it yourself: the host reads the keys and sends them to the ARM | the terrain from behind the ship as you fly: Z/X bank, K/M climb/descend, Space thrust, C reverse. No ship or collisions yet. Break to stop |
+| `play-aes.adl` | flying it yourself: the host reads the keys and sends them to the ARM | the ship and the terrain as you fly: Z/X bank, K/M climb/descend, Space thrust, C reverse. No collisions yet. Break to stop |
 | `stream-aes.adl` | host code runs from `*RUN` of an `&FFFF2000` file; raw R1 stream, ARM to host, 16 KB; the real host's speed | `HOST EOR=D2 CS=&0012`, `ARM  EOR=D2`, `Finished after ...`. The two EORs must match; CS is the time in hex centiseconds (18 in Beebium) |
 
 ## ARM timing in the emulator
@@ -376,3 +376,30 @@ prototype uses for its altimeter, collisions and occlusion.
 * **Ending.** When the ARM's frames end (&FF on R1), the host writes &FF to
   R2, and the ARM reads R2 until it sees it, so no key is left in R2 when the
   Executive has the Tube back.
+
+## Sprites
+
+`game/src/phgame/sprites.py`, `host/sprite.asm`, `arm/sprite.s`,
+`tests/test_sprite.py` and `tests/test_live.py`.
+
+* **Data.** `phgeom game-sprites` writes the prototype's own pre-rendered
+  sprites (every kind, size step and rotation) to `game/data/sprites.json`.
+  `phgame.sprites` trims them to their pixels.
+* **Host form.** A MODE 2 byte holds two pixels, so each sprite has a variant
+  for an even x and one for an odd x: a mask and a data byte a screen byte,
+  drawn screen = (screen AND mask) OR data. The variants and their table (six
+  bytes a variant) are a file `*SRLOAD`ed into sideways RAM bank 4 (the
+  ship's 15 sprites: 4 KB); `draw_sprite` pages the bank in at &8000 and back
+  out. The host's line and run buffers moved to &0E00-&15FF to make room in
+  the program.
+* **Cost.** A ship sprite takes 1,900-3,500 host cycles (py65, every sprite at
+  both parities and across character rows, pixel for pixel).
+* **The ship.** The ARM projects the ship's point with the renderer's own
+  projection and picks the sprite as the prototype does: level, climbing or
+  diving by the climb rate (a quarter of the maximum either way), and the
+  nearest of the five rotations to 30 degrees times the bank. It lands within
+  a pixel of the prototype's own projection. Only a sprite wholly on the
+  screen below the scanner is sent.
+* **The stream.** After the lines: a count, then left, top, sprite number a
+  sprite. The ARM adds each sprite's rectangle of cells to the frame's dirty
+  cells, so the next clear of that buffer takes it away.

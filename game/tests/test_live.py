@@ -47,8 +47,8 @@ def test_live_orbit(tmp_path):
 
 def test_flying(tmp_path):
     """The ship flown by the demo keys, the camera's clearance from the terrain beneath it
-    (radial.s): the last frame is the reference's, rendering the pose phgame.flight_ref
-    flies to, pixel for pixel."""
+    (radial.s): the last frame is the reference's, pixel for pixel: the terrain from the pose
+    phgame.flight_ref flies to, and over it the ship's sprite (phgame.sprites.ship_sprite)."""
     from phgame import flight_ref as F
     from phgame.emu import Machine
     from phgame.hwdiscs import fly_aes
@@ -60,7 +60,12 @@ def test_flying(tmp_path):
     s = F.Ship.start(alt=FLY_START_ALT)
     for tick in range(2 * 250):
         F.tick(s, demo_keys(tick), lambda d: radius(rad, d))
-    want_lines = render_frame(g, F.camera_pose(s))
+    pose = F.camera_pose(s)
+    want_lines = render_frame(g, pose)
+    from phgame.sprites import draw, ship_sprite, ship_sprites
+    sprites = ship_sprites()
+    ship = ship_sprite(g, s, pose, sprites)
+    assert ship is not None
     disc_filepath = fly_aes(tmp_path)
     h = hostbuild.build(GAME_DIRPATH / "host" / "hframe.asm", tmp_path / "h2", "hframe.bin")
     with Machine(disc_filepath) as m:
@@ -77,7 +82,10 @@ def test_flying(tmp_path):
     mem = [0] * 0x10000
     mem[0x3000:0x8000] = list(screen)
     got = {p: c for p, c in mode2_pixels(mem).items() if p[1] >= TEXT_ROWS}
-    want = {p: c for p, c in expected_pixels(want_lines, tmp_path).items() if p[1] >= TEXT_ROWS}
+    want_px = expected_pixels(want_lines, tmp_path)
+    draw(want_px, sprites[ship[2]], ship[0], ship[1])
+    want = {p: c for p, c in want_px.items() if p[1] >= TEXT_ROWS and c}
+    got = {p: c for p, c in got.items() if c}
     assert got == want
 
 

@@ -1,0 +1,158 @@
+"""Sprites: the prototype's pre-rendered MODE 2 sprites, as the host draws them.
+
+The sprites come from labs (`phgeom game-sprites` -> data/sprites.json), the
+same as the browser prototype's: per kind, per size step, five rotations
+(-30, -15, 0, 15, 30 degrees), each a grid of palette indices (0 none, 8
+opaque black) with an anchor. Here they are trimmed to their pixels and
+turned into the host's form (host/sprite.asm):
+
+* A MODE 2 byte holds two pixels, the left in bits 7, 5, 3, 1 and the right
+  in 6, 4, 2, 0 (colour bits 3 to 0). A sprite at an even or an odd x falls
+  differently across bytes, so each has two variants, one a parity.
+* A variant is a mask and a data block, a byte each a screen byte, row by
+  row: the host draws screen = (screen AND mask) OR data.
+* The table (at the file's start): six bytes a variant (mask address, data
+  address, width in bytes, height), the variant of sprite n at parity p
+  being 2 n + p.
+
+The ARM chooses a sprite and its place: ship_sprite is the reference for the
+ship (arm/sprite.s does exactly it).
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+
+from .render_ref import m16, project_point
+
+SPRITES_FILEPATH = Path(__file__).resolve().parents[2] / "data" / "sprites.json"
+LOAD_ADDRESS = 0x8000           # host: a sideways RAM bank (host/sprite.asm pages it in)
+SHIP_KINDS = ("ship", "ship-up", "ship-down")  # level, climbing, diving
+ROTATIONS = 5
+PLAYFIELD_TOP, W, H = 64, 160, 256
+
+
+@dataclass
+class Sprite:
+    w: int        # pixels
+    h: int
+    ax: int       # the anchor, in the trimmed grid
+    ay: int
+    px: list      # rows of palette indices
+
+
+def load(filepath: Path = SPRITES_FILEPATH) -> dict:
+    return json.loads(Path(filepath).read_text())["sprites"]
+
+
+def trimmed(entry: dict) -> Sprite:
+    rows = [[int(c) for c in row] for row in entry["px"]]
+    ys = [j for j, row in enumerate(rows) if any(row)]
+    xs = [i for i in range(entry["w"]) if any(row[i] for row in rows)]
+    x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+    return Sprite(x1 - x0 + 1, y1 - y0 + 1, entry["ax"] - x0, entry["ay"] - y0,
+                  [row[x0:x1 + 1] for row in rows[y0:y1 + 1]])
+
+
+def ship_sprites(data: dict | None = None) -> list[Sprite]:
+    """The ship's 15 sprites: kind (level, climbing, diving) * 5 + rotation."""
+    data = data or load()
+    return [trimmed(data[k][0][r]) for k in SHIP_KINDS for r in range(ROTATIONS)]
+
+
+def mode2_bits(c: int, left: bool) -> int:
+    c &= 7  # 8 is opaque black: colour 0, but not transparent
+    b = ((c & 8) << 4) | ((c & 4) << 3) | ((c & 2) << 2) | ((c & 1) << 1)
+    return b if left else b >> 1
+
+
+def variant(sp: Sprite, parity: int) -> tuple[int, list[int], list[int]]:
+    """(width in bytes, masks, data) for the sprite's left pixel at an x of this parity."""
+    wb = (parity + sp.w + 1) // 2
+    masks, data = [], []
+    for row in sp.px:
+        m, d = [0xFF] * wb, [0] * wb
+        for i, c in enumerate(row):
+            if not c:
+                continue
+            k, left = (parity + i) >> 1, (parity + i) % 2 == 0
+            m[k] &= ~(0xAA if left else 0x55) & 0xFF
+            d[k] |= mode2_bits(c, left)
+        masks += m
+        data += d
+    return wb, masks, data
+
+
+def host_file(sprites: list[Sprite], address: int = LOAD_ADDRESS) -> bytes:
+    """The host's sprite file: the table, then each variant's masks and data."""
+    table, blocks = bytearray(), bytearray()
+    at = address + 6 * 2 * len(sprites)
+    for sp in sprites:
+        for parity in (0, 1):
+            wb, masks, data = variant(sp, parity)
+            assert len(masks) <= 256  # the host indexes a variant's bytes with X
+            table += bytes([(at + len(blocks)) & 255, (at + len(blocks)) >> 8])
+            blocks += bytes(masks)
+            table += bytes([(at + len(blocks)) & 255, (at + len(blocks)) >> 8])
+            blocks += bytes(data)
+            table += bytes([wb, sp.h])
+    return bytes(table + blocks)
+
+
+def place(sp: Sprite, x: int, y: int) -> tuple[int, int] | None:
+    """The sprite's top-left pixel with its anchor at (x, y); None unless it is wholly
+    on the screen, below the scanner."""
+    left, top = x - sp.ax, y - sp.ay
+    if left < 0 or left + sp.w > W or top < PLAYFIELD_TOP or top + sp.h > H:
+        return None
+    return left, top
+
+
+def ship_sprite(g, s, pose: dict, sprites: list[Sprite]) -> tuple[int, int, int] | None:
+    """The ship's sprite: (left, top, sprite number), or None if not wholly on screen.
+
+    As the prototype: the ship's point (its altitude along u) projected; level,
+    climbing or diving by its climb rate (a quarter of the maximum either way);
+    the rotation the nearest of the five to its bank (30 degrees at full bank;
+    its radial is straight up the screen, the camera's yaw being its heading).
+    """
+    from . import flight_ref as F
+    u = F.hi(s.u)
+    alt = s.alt >> 4
+    p = [m16(c, alt) >> 14 for c in u]
+    d = [a - b for a, b in zip(p, pose["eye"])]
+    cam = [(m16(d[0], row[0]) + m16(d[1], row[1]) + m16(d[2], row[2])) >> 14 for row in pose["basis"]]
+    if cam[2] <= 0:
+        return None
+    x16, y16, _ = project_point(g, cam)
+    kind = 1 if s.climb > F.MAX_CLIMB // 4 else 2 if s.climb < -(F.MAX_DESCENT // 4) else 0
+    rot = min(4, max(0, 2 - ((2 * s.bank + (1 << 13)) >> 14)))
+    n = kind * ROTATIONS + rot
+    at = place(sprites[n], (x16 + 8) >> 4, (y16 + 8) >> 4)
+    return None if at is None else (at[0], at[1], n)
+
+
+def draw(pixels: dict, sp: Sprite, left: int, top: int) -> None:
+    """The sprite over a pixel map {(x, y): colour}, as the host draws it."""
+    for j, row in enumerate(sp.px):
+        for i, c in enumerate(row):
+            if c:
+                pixels[(left + i, top + j)] = c & 7
+
+
+
+
+def write_asm_tables(dirpath, sprites: list[Sprite] | None = None) -> None:
+    """sprite-tables.s for arm/sprite.s: each ship sprite's anchor and size, and the
+    climb thresholds, so the two agree."""
+    from . import flight_ref as F
+    sprites = sprites or ship_sprites()
+    lines = ["@ Generated by phgame.sprites.write_asm_tables: do not edit.",
+             f"        .equ    SHIP_CLIMBING, {F.MAX_CLIMB // 4}",
+             f"        .equ    SHIP_DIVING, {F.MAX_DESCENT // 4}",
+             "ship_sprite_sizes:                      @ ax, ay, w, h a sprite"]
+    lines += [f"        .word   {sp.ax}, {sp.ay}, {sp.w}, {sp.h}" for sp in sprites]
+    Path(dirpath).mkdir(parents=True, exist_ok=True)
+    (Path(dirpath) / "sprite-tables.s").write_text("\n".join(lines) + "\n")
