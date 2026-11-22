@@ -372,16 +372,21 @@ function update() {
     // controls
     const bankCmd = (keys.has('KeyZ') ? 1 : 0) - (keys.has('KeyX') ? 1 : 0);
     s.bank += ease(FLIGHT.bankLag) * (bankCmd - s.bank);
-    if (keys.has('Space')) s.speed = Math.min(FLIGHT.maxSpeed, s.speed + FLIGHT.accel * DT);
+    // Space thrusts forward, N in reverse (same behaviour, backwards); both together: coast
+    const fwdKey = keys.has('Space'), revKey = keys.has('KeyN');
+    if (fwdKey && !revKey) s.speed = Math.min(FLIGHT.maxSpeed, s.speed + FLIGHT.accel * DT);
+    else if (revKey && !fwdKey) s.speed = Math.max(-FLIGHT.maxSpeed, s.speed - FLIGHT.accel * DT);
     else s.speed *= Math.exp(-FLIGHT.drag * DT);
     let climbCmd = (keys.has('KeyK') ? FLIGHT.maxClimb : 0) - (keys.has('KeyM') ? FLIGHT.maxDescent : 0);
     if (G.assist) {
       // terrain-following assist: climb to clear the predicted path
-      const reach = Math.max(0.05, s.speed * FLIGHT.assistLook), n = 10;
+      // look along the direction of travel (backwards when reversing)
+      const dirSign = s.speed < 0 ? -1 : 1;
+      const reach = Math.max(0.05, Math.abs(s.speed) * FLIGHT.assistLook), n = 10;
       let pu = s.u, ph = s.h, ahead = terrainR(s.u);
       for (let i = 0; i < n; i++) {
         ph = rotateAbout(ph, pu, s.bank * FLIGHT.maxTurn * FLIGHT.assistLook / n);
-        const dd = reach / n;
+        const dd = dirSign * reach / n;
         [pu, ph] = [add(mul(pu, Math.cos(dd)), mul(ph, Math.sin(dd))), add(mul(pu, -Math.sin(dd)), mul(ph, Math.cos(dd)))];
         ahead = Math.max(ahead, terrainR(unit(pu)));
       }
@@ -686,7 +691,8 @@ function drawHud() {
   const alive = G.humans.filter((h) => h.state !== 'lost').length;
   text('H' + String(alive).padStart(2, '0'), 4, 20, GREEN);
   // speed bar
-  for (let i = 0; i < Math.round(20 * s.speed / FLIGHT.maxSpeed); i++) plot(4 + i, 28, CYAN, 0);
+  const sb = Math.round(20 * Math.abs(s.speed) / FLIGHT.maxSpeed);
+  for (let i = 0; i < sb; i++) plot(4 + i, 28, s.speed < 0 ? MAGENTA : CYAN, 0);
   if (G.assist) text('ASSIST', 4, 54, CYAN);
   if (G.paused) text('PAUSED', 68, 150, WHITE);
   if (G.over) { text('GAME OVER', 62, 140, WHITE); text('ENTER', 70, 150, YELLOW); }
@@ -696,7 +702,7 @@ function drawHud() {
 // ---------------------------------------------------------------------------
 // input and main loop
 window.addEventListener('keydown', (e) => {
-  if (['Space', 'Semicolon', 'KeyZ', 'KeyX', 'KeyK', 'KeyM', 'KeyL'].includes(e.code)) e.preventDefault();
+  if (['Space', 'Semicolon', 'KeyZ', 'KeyX', 'KeyK', 'KeyM', 'KeyL', 'KeyN'].includes(e.code)) e.preventDefault();
   if (e.code === 'KeyP' && !e.repeat) G.paused = !G.paused;
   if (e.code === 'KeyA' && !e.repeat) G.assist = !G.assist;
   if (e.code === 'KeyD' && !e.repeat) showDropLine = !showDropLine;
@@ -751,8 +757,11 @@ fetch('../out/proto/planetoid.json')
     const steps = Number(new URLSearchParams(location.search).get('steps'));
     if (steps > 0) {
       let shown = 0, onScreen = 0, oldShown = 0;
+      window.__u0 = G.ship.u; window.__h0 = G.ship.h;
       for (let i = 0; i < steps; i++) {
-        if (DEMO) demoInput(); update();
+        if (DEMO) demoInput();
+        if (new URLSearchParams(location.search).has('reverse')) { keys.clear(); keys.add('KeyN'); }
+        update();
         if (new URLSearchParams(location.search).has('crossstats')) {
           render();
           const s = G.ship, foot = mul(s.u, terrainR(s.u)), f = project(foot);
@@ -772,6 +781,7 @@ fetch('../out/proto/planetoid.json')
         ['ground', 'carried', 'falling', 'cargo', 'lost'].map((k) => `${k}=${G.humans.filter((h) => h.state === k).length}`).join(' ') +
         ` alt=${G.ship.alt.toFixed(3)} clear=${G.ship.camClear.toFixed(3)} terrain=${terrainR(G.ship.u).toFixed(3)}` +
         ` cross=${window.__crossStats ? window.__crossStats.shown + '/' + window.__crossStats.onScreen + ' (skyline test: ' + window.__crossStats.oldShown + ')' : ''}` +
+        ` speed=${G.ship.speed.toFixed(3)} along=${dot(sub(G.ship.u, window.__u0), window.__h0).toFixed(3)}` +
         ` laser=${G.lasers.length ? len(sub(G.lasers[0].b, G.lasers[0].a)).toFixed(3) : '-'}` +
         ` footY=${(project(mul(G.ship.u, terrainR(G.ship.u))) || { y: NaN }).y.toFixed(1)} shipY=${(project(mul(G.ship.u, G.ship.alt)) || { y: NaN }).y.toFixed(1)}`;
       return;

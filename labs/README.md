@@ -102,7 +102,11 @@ Keys:
 
 * <kbd>Z</kbd>/<kbd>X</kbd> bank left and right, <kbd>K</kbd>/<kbd>M</kbd>
   climb and descend (altitude holds without input), <kbd>Space</kbd> thrust
-  (speed decays to a hover).
+  and <kbd>N</kbd> reverse thrust, which are mutually exclusive; holding
+  both coasts. Speed decays to a hover. Reversing keeps the ship facing
+  forward with the camera behind, for backing away from raiders that have
+  slipped between the camera and the ship. The speed bar is magenta in
+  reverse, and the assist looks along the direction of travel.
 * <kbd>;</kbd> laser: straight, range-limited and stopped by terrain. It is
   aimed along the chord to the point at your own altitude at full range
   (0.8R of arc), about 20° below level at cruise. A truly level straight
