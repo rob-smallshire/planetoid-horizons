@@ -289,6 +289,27 @@ def samples(a, b):
     return out
 
 
+def project_point(g: Geometry, c) -> tuple[int, int, int]:
+    """A camera-space point -> (X16, Y16, iz), with one division.
+
+    z (at least znear) is normalised to z' = z << s in [16384, 32768), and
+    rz = 2^29 / z' has 15 bits whatever the distance. Then x / z in 1.14 is
+    x rz >> (15 - s), and iz = 2^21 / z is rz << s >> 8.
+    """
+    x, y, z = c
+    z = max(z, g.znear)
+    assert z < 32768, z
+    s = 0
+    while z << s < 16384:
+        s += 1
+    rz = min(32767, idiv(1 << 29, z << s, 16))
+    u = m16(x, rz) >> (15 - s)
+    v = m16(y, rz) >> (15 - s)
+    return (min(X_MAX - 1, max(0, 1280 + (m16(g.fx, u) >> 14))),
+            min(Y_MAX - 1, max(0, 2048 - (m16(g.fy, v) >> 14))),
+            (rz << s) >> 8)
+
+
 def project_edges(g: Geometry, pose: dict, st: FrameStats | None = None, use_bins: bool = True):
     """Stages 1 and 2: front faces, and each visible candidate edge's screen ends.
 
@@ -350,11 +371,7 @@ def project_edges(g: Geometry, pose: dict, st: FrameStats | None = None, use_bin
         return c
 
     def project(c):
-        x, y, z = c
-        z = max(z, g.znear)
-        return (min(X_MAX - 1, max(0, 1280 + idiv(m16(g.fx, x), z, 12))),
-                min(Y_MAX - 1, max(0, 2048 - idiv(m16(g.fy, y), z, 12))),
-                idiv(IZ_K, z, 15))
+        return project_point(g, c)
 
     projected: dict[int, tuple] = {}  # vertex -> screen point, for unclipped ends
 

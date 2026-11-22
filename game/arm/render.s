@@ -440,38 +440,59 @@ to_cam:
         str     r0, [r8, #16]
         ldmfd   r13!, {pc}
 
-@ R5 R6 R7 = camera x y z -> R5 R6 R7 = X16 Y16 iz. Corrupts R0-R3, R8.
+@ R5 R6 R7 = camera x y z -> R5 R6 R7 = X16 Y16 iz, as render_ref.project_point:
+@ one division. z (at least znear) is normalised to z' = z << s in [16384, 32768);
+@ rz = 2^29 / z'; x / z in 1.14 = x rz >> (15 - s); iz = rz << s >> 8.
+@ Corrupts R0-R3, R8.
 project:
         stmfd   r13!, {r14}
         ldr     r0, [r10, #CTX_ZNEAR]
         cmp     r7, r0
         movlt   r7, r0
+        mov     r1, r7                  @ z', and s in R8
+        mov     r8, #0
+        cmp     r1, #1 << 10
+        movlo   r1, r1, lsl #4
+        addlo   r8, r8, #4
+        cmp     r1, #1 << 12
+        movlo   r1, r1, lsl #2
+        addlo   r8, r8, #2
+        cmp     r1, #1 << 13
+        movlo   r1, r1, lsl #1
+        addlo   r8, r8, #1
+        cmp     r1, #1 << 14
+        movlo   r1, r1, lsl #1
+        addlo   r8, r8, #1
+        mov     r0, #1 << 29
+        bl      udiv16
+        cmp     r0, #0x8000             @ rz, at most 32767
+        movhs   r0, #0x7F00
+        orrhs   r0, r0, #0xFF
+        mov     r7, r0, lsl r8          @ iz
+        mov     r7, r7, lsr #8
+        rsb     r8, r8, #15
+        qmul    r5, r5, r0, r2, r3      @ x / z, 1.14
+        mov     r5, r5, asr r8
+        qmul    r6, r6, r0, r2, r3      @ y / z
+        mov     r6, r6, asr r8
         ldr     r1, [r10, #CTX_FX]
-        qmul    r0, r5, r1, r2, r3
-        mov     r1, r7
-        sdiv    udiv12, r8
-        add     r0, r0, #1280
-        cmp     r0, #0
-        movlt   r0, #0
-        cmp     r0, #2560
-        movge   r0, #2560
-        subge   r0, r0, #1
-        mov     r5, r0
+        qmul    r5, r5, r1, r2, r3
+        mov     r5, r5, asr #14
+        add     r5, r5, #1280
+        cmp     r5, #0
+        movlt   r5, #0
+        cmp     r5, #2560
+        movge   r5, #2560
+        subge   r5, r5, #1
         ldr     r1, [r10, #CTX_FY]
-        qmul    r0, r6, r1, r2, r3
-        mov     r1, r7
-        sdiv    udiv12, r8
-        rsb     r0, r0, #2048
-        cmp     r0, #0
-        movlt   r0, #0
-        cmp     r0, #4096
-        movge   r0, #4096
-        subge   r0, r0, #1
-        mov     r6, r0
-        mov     r0, #0x200000           @ IZ_K
-        mov     r1, r7
-        bl      udiv15
-        mov     r7, r0
+        qmul    r6, r6, r1, r2, r3
+        mov     r6, r6, asr #14
+        rsb     r6, r6, #2048
+        cmp     r6, #0
+        movlt   r6, #0
+        cmp     r6, #4096
+        movge   r6, #4096
+        subge   r6, r6, #1
         ldmfd   r13!, {pc}
 
 @ R4 = vertex -> R5 R6 R7 = X16 Y16 iz (cached for the frame). Keeps R4.
