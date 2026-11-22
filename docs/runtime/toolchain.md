@@ -113,6 +113,7 @@ in Beebium.
 | Disc | Checks | Expected screen |
 |---|---|---|
 | `hello-aes.adl` | the Gotek reads our `.adl`; ADFS loads across the Tube into the ARM; `SWI &0` WriteC; `SWI &11` Exit | banner, `*RUN HELLO`, `Hello from the ARM1`, `Finished after 0.0x sec.`, `A*` |
+| `stream-aes.adl` | host code runs from `*RUN` of an `&FFFF2000` file; raw R1 stream, ARM to host, 16 KB; the real host's speed | `HOST EOR=D2 CS=&0012`, `ARM  EOR=D2`, `Finished after ...`. The two EORs must match; CS is the time in hex centiseconds (18 in Beebium) |
 
 ## ARM timing in the emulator
 
@@ -139,3 +140,28 @@ The measurements, from `arm/bench/calibrate.s` and checked by
 Straight-line ALU code runs at about 6.4 million instructions per second.
 The ARM's side of the Tube costs 0.6 µs a byte at most, so the host's 6502
 sets the speed of every transfer.
+
+## The Tube, ARM to host, without the MOS
+
+`host/hstream.asm` and `arm/stream.s`, with the test in
+`tests/test_tube_stream.py`.
+
+* **Starting host code.** The Executive's `*RUN` of a file with
+  `&FFFFxxxx` load and exec addresses runs it on the host. That is how the
+  game's host half gets installed.
+* **Handing over.** The host hooks WRCHV. When a magic byte arrives through
+  the MOS's normal OSWRCH path, the handler takes over R1, the parasite's
+  24-byte FIFO to the host, and reads a counted stream by polling the
+  status register. No interrupt is involved on either side. The ARM writes
+  `&1000004` (R1 data) after testing bit 6 of `&1000000` (room in the
+  FIFO).
+* **Cost.** **22.0 host cycles a byte**, against a loop minimum of 21. Of
+  those, 10 are the read itself (`BIT`, `BPL`, `LDA`); the rest are the
+  test's checksum and loop counter. The ARM fills the FIFO about four times
+  as fast as the host empties it, so the host never waits. Through OSWRCH a
+  byte costs about 90 cycles (Stratagem's figure), so the raw path is about
+  four times cheaper.
+* **For the game.** A 25 Hz frame gives the host 80,000 cycles. A line sent
+  as 4 bytes of endpoints costs the host about 40 cycles to receive, which
+  is small next to drawing it. So Tube bandwidth is not what limits the
+  frame rate; the host's drawing is.

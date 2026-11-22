@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from . import hostbuild
 from .armbuild import build
 from .disc import BOOT_EXEC, DiscFile, boot_file, make_adl
 
@@ -30,7 +31,25 @@ def hello_aes(out_dirpath: Path = HW_DIRPATH) -> Path:
                     title="HELLO AES", boot_option=BOOT_EXEC)
 
 
-DISCS = {"hello-aes": hello_aes}
+def stream_aes(out_dirpath: Path = HW_DIRPATH) -> Path:
+    """Raw-Tube stream: 64 pages from the ARM to the host through R1, both sides polling.
+
+    Expected screen, after the two *RUNs:
+        HOST EOR=xx CS=&nnnn    (the EOR the host received; the time in hex centiseconds)
+        ARM  EOR=xx             (the EOR the ARM sent: the same xx)
+        Finished after ...
+    In Beebium, xx is the same on both lines and CS is &0012 (18 cs: 22 host cycles a byte at 2 MHz).
+    """
+    h = hostbuild.build(GAME_DIRPATH / "host" / "hstream.asm", out_dirpath / "host", "hstream.bin")
+    a = build([GAME_DIRPATH / "arm" / "stream.s"], out_dirpath / "arm", "stream", 0x8000)
+    return make_adl(out_dirpath / "stream-aes.adl",
+                    [boot_file("*RUN HSTREAM", "*RUN STREAM"),
+                     DiscFile("HSTREAM", h.data, h.io_load, h.io_load),
+                     DiscFile("STREAM", a.data, 0x8000, a.entry)],
+                    title="STREAM AES", boot_option=BOOT_EXEC)
+
+
+DISCS = {"hello-aes": hello_aes, "stream-aes": stream_aes}
 
 if __name__ == "__main__":
     for name, make in DISCS.items():
