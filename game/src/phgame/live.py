@@ -35,9 +35,10 @@ def arm_dirpath() -> Path:
 
 
 def build_live(out_dirpath: Path, loops: int = 1, name: str = "live", extra_defines: dict | None = None,
-               fly: bool = False) -> ArmBinary:
+               fly: bool = False, demo: bool = True) -> ArmBinary:
     """The ARM program, rendering the orbit's poses ``loops`` times (0: for ever); with
-    ``fly``, as many frames following the ship flown by demo_keys."""
+    ``fly``, as many frames following the ship, flown by demo_keys (``demo``) or by the
+    keys the host sends."""
     g = Geometry.load(GEOMETRY_FILEPATH)
     places = LAYOUT.place(g)
     data_dirpath = out_dirpath / f"{name}-data"
@@ -58,6 +59,8 @@ def build_live(out_dirpath: Path, loops: int = 1, name: str = "live", extra_defi
         sources += [arm_dirpath() / "flight.s", arm_dirpath() / "radial.s"]
         extra_defines = {**(extra_defines or {}), "FLY": 1, "FL_KEYS": F.BLOCK["KEYS"], "FL_RADIAL": F.BLOCK["RADIAL"],
                          "KEY_THRUST": F.KEY_THRUST, "KEY_LEFT": F.KEY_LEFT, "KEY_RIGHT": F.KEY_RIGHT}
+        if demo:
+            extra_defines["DEMO"] = 1
     defines = dict(GEOM=LAYOUT.geom, CTX=LAYOUT.ctx, STACK_TOP=LAYOUT.stack_top, SQUARES=LAYOUT.squares,
                    WORK=LAYOUT.work, WORK_END=(places["end"] + 31) & ~31, NPOSES=len(g.poses), LOOPS=loops,
                    CTX_LINES=CTX["LINES"], CTX_BYTES=CTX_BYTES, **(extra_defines or {}))

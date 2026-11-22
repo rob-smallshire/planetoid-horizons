@@ -9,6 +9,10 @@
 \   character cells to clear in the back buffer (phgame.dirty), or R = 255:
 \   clear it all
 \
+\ After each flip it sends the ARM the game keys, a byte (bit 0 up: Z X K M
+\ Space C L ;) through R2 when R2 is free; when done, &FF on R2, which the
+\ ARM reads before it exits.
+\
 \ Each frame is first read whole into buffers, so the ARM is free to make
 \ the next while this one is drawn. Then it clears the runs (the cells the
 \ frame drawn in this buffer last time touched), draws the lines in red,
@@ -20,6 +24,8 @@ MAGIC     = &FE
 WRCHV     = &020E
 R1STATUS  = &FEE0
 R1DATA    = &FEE1
+R2STATUS  = &FEE2
+R2DATA    = &FEE3
 ACCCON    = &FE34
 OSWORD    = &FFF1
 OSBYTE    = &FFF4
@@ -86,6 +92,7 @@ INCLUDE "line2.asm"
         INC f_frames : BNE nc : INC f_frames+1
 .nc     LDA #19 : JSR OSBYTE                             \ wait for vsync
         LDA ACCCON : EOR #&05 : STA ACCCON               \ flip: show what we drew
+        JSR send_keys
         JMP frame
 
 .finish
@@ -99,8 +106,24 @@ INCLUDE "line2.asm"
 .m2     LDA text_cs,X : BEQ m2d : JSR out : INX : BNE m2
 .m2d    LDA t1+1 : JSR hex : LDA t1 : JSR hex
         LDA #13 : JSR out : LDA #10 : JSR out
+.fin_r2 BIT R2STATUS : BVC fin_r2                        \ done: &FF on R2, so the ARM can
+        LDA #&FF : STA R2DATA                            \ leave R2 empty before it exits
         PLA : TAY : PLA : TAX : PLA
         RTS
+
+.send_keys                      \ the game keys, a bit each, to the ARM through R2 (if it is free)
+        LDY #7
+.sk1    STY k_i
+        LDA #129 : LDX key_codes,Y : LDY #&FF : JSR OSBYTE   \ X = &FF: the key is down
+        CPX #&FF : ROL k_mask
+        LDY k_i : DEY : BPL sk1
+        BIT R2STATUS : BVC sk2
+        LDA k_mask : STA R2DATA
+.sk2    RTS
+.key_codes                      \ bit 0 up: Z X K M Space C L ; (negative INKEY codes)
+        EQUB 256 - 98, 256 - 67, 256 - 71, 256 - 102, 256 - 99, 256 - 83, 256 - 87, 256 - 88
+.k_i    EQUB 0
+.k_mask EQUB 0
 
 .read_frame                     \ f_count lines from R1 into lx0 ly0 lx1 ly1
         LDY f_count : BEQ rf_done

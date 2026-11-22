@@ -7,12 +7,14 @@
 @ must sit, its pointers being absolute), CTX, STACK_TOP, WORK and WORK_END
 @ (the per-frame caches, cleared once), SQUARES, NPOSES, LOOPS (0: for
 @ ever), CTX_BYTES and CTX_LINES (phgame.armgeom.CTX). With FLY, the frames
-@ follow the ship (flight.s, keys from demo_keys) instead of the recorded
-@ orbit's poses.
+@ follow the ship (flight.s) instead of the recorded orbit's poses, flown by
+@ the keys the host sends through R2, or with DEMO by demo_keys.
 
         .equ    TUBE, 0x1000000
         .equ    R1STATUS, 0x00
         .equ    R1DATA, 0x04
+        .equ    R2STATUS, 0x08
+        .equ    R2DATA, 0x0C
         .equ    MAGIC, 0xFE
         .equ    POSE_BYTES, 48          @ eye (3 words), then the basis (9): CTX + 4 onwards
 
@@ -67,10 +69,20 @@ frame:
         .ifdef  FLY
         stmfd   r13!, {r7, r8}          @ the ship flies two ticks, and the camera follows it
         ldr     r12, =flight_block
+        .ifdef  DEMO
         bl      demo_keys
         bl      flight_tick
         bl      demo_keys
         bl      flight_tick
+        .else
+        mov     r0, #TUBE               @ the host's keys, if it has sent new ones
+        ldrb    r1, [r0, #R2STATUS]
+        tst     r1, #0x80
+        ldrneb  r1, [r0, #R2DATA]
+        strne   r1, [r12, #FL_KEYS]
+        bl      flight_tick
+        bl      flight_tick
+        .endif
         bl      camera_pose
         ldmfd   r13!, {r7, r8}
         .else
@@ -138,10 +150,17 @@ drained:
         mov     r12, #TUBE              @ (dirty_runs used R12)
         mov     r0, #0xFF
         bl      put
+        mov     r12, #TUBE              @ R2 empty before the Executive has it back:
+9:      ldrb    r0, [r12, #R2STATUS]    @ the host's keys, until its &FF
+        tst     r0, #0x80
+        beq     9b
+        ldrb    r0, [r12, #R2DATA]
+        cmp     r0, #0xFF
+        bne     9b
         swi     0x11                    @ Exit
 
-        .ifdef  FLY
-@ The prototype's ?demo keys, for flying before the host sends any: thrust,
+        .ifdef  DEMO
+@ The prototype's ?demo keys, for flying without a player: thrust,
 @ and in turn 4 s level, 4 s banking left, 4 s banking right. R12 -> the
 @ flight block. Corrupts R0, R1.
 demo_keys:

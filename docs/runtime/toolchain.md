@@ -113,12 +113,13 @@ in Beebium.
 | Disc | Checks | Expected screen |
 |---|---|---|
 | `hello-aes.adl` | the Gotek reads our `.adl`; ADFS loads across the Tube into the ARM; `SWI &0` WriteC; `SWI &11` Exit | banner, `*RUN HELLO`, `Hello from the ARM1`, `Finished after 0.0x sec.`, `A*` |
-| `frame-aes.adl` | the whole terrain pipeline at the real machine's speed | about 20 s of red terrain flying past, then `FRAMES=&00FA CS=&nnnn`. Beebium gives CS=&0661 (1633 cs, 15.31 fps; 13.0 fps with the first host, which cleared every row below the highest line); the real CS is what we want |
+| `frame-aes.adl` | the whole terrain pipeline at the real machine's speed | about 20 s of red terrain flying past, then `FRAMES=&00FA CS=&nnnn`. Beebium gives CS=&0679 (1657 cs, 15.09 fps; 13.0 fps with the first host, which cleared every row below the highest line); the real CS is what we want |
 | `orbit-aes.adl` | `frame-aes` looping for ever: a demo | the terrain orbit until Break |
-| `live-aes.adl` | the ARM rendering every frame itself, at the real machine's speed | a second's pause, the orbit once, then `FRAMES=&00FA CS=&nnnn`. Beebium gives CS=&0642 (1602 cs, 15.61 fps; &082F, 11.93 fps, before the culling work) |
+| `live-aes.adl` | the ARM rendering every frame itself, at the real machine's speed | a second's pause, the orbit once, then `FRAMES=&00FA CS=&nnnn`. Beebium gives CS=&065E (1630 cs, 15.34 fps; &082F, 11.93 fps, before the culling work) |
 | `live-orbit-aes.adl` | `live-aes` looping for ever: a demo | the live orbit until Break |
 | `fly-aes.adl` | the ship's flight and the chase camera worked out on the ARM, every frame rendered from them | the terrain from behind the (not yet drawn) ship as the prototype's demo flies it at 1.36 R, 250 frames, then `FRAMES=&00FA CS=&nnnn`. Beebium gives CS=&0780 (1920 cs, 13.02 fps) |
 | `fly-demo-aes.adl` | `fly-aes` for ever: a demo | flying until Break |
+| `play-aes.adl` | flying it yourself: the host reads the keys and sends them to the ARM | the terrain from behind the ship as you fly: Z/X bank, K/M climb/descend, Space thrust, C reverse. No ship or collisions yet. Break to stop |
 | `stream-aes.adl` | host code runs from `*RUN` of an `&FFFF2000` file; raw R1 stream, ARM to host, 16 KB; the real host's speed | `HOST EOR=D2 CS=&0012`, `ARM  EOR=D2`, `Finished after ...`. The two EORs must match; CS is the time in hex centiseconds (18 in Beebium) |
 
 ## ARM timing in the emulator
@@ -360,3 +361,18 @@ prototype uses for its altimeter, collisions and occlusion.
   (the ARM1 has no halfword loads).
 * **Used** by each flight tick for the ground beneath the ship (the camera's
   clearance, and next the altimeter and collisions).
+
+## Keys, host to ARM
+
+`host/hframe.asm` (`send_keys`), `arm/live.s` and `tests/test_live.py`.
+
+* **Host.** After each flip, the eight game keys (Z X K M Space C L ;, bit 0
+  up) by OSBYTE 129 with their negative INKEY codes, one byte, written to R2
+  when R2 is free. About 0.2 fps of the recorded orbit's rate; a direct scan
+  of the keyboard would be cheaper.
+* **ARM.** Before a frame's two flight ticks, the byte in R2 if there is one:
+  no waiting. R2 rather than R1 because R2 raises no interrupt on the ARM's
+  side, so the Executive cannot take the byte.
+* **Ending.** When the ARM's frames end (&FF on R1), the host writes &FF to
+  R2, and the ARM reads R2 until it sees it, so no key is left in R2 when the
+  Executive has the Tube back.

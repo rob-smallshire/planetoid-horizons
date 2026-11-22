@@ -79,3 +79,45 @@ def test_flying(tmp_path):
     got = {p: c for p, c in mode2_pixels(mem).items() if p[1] >= TEXT_ROWS}
     want = {p: c for p, c in expected_pixels(want_lines, tmp_path).items() if p[1] >= TEXT_ROWS}
     assert got == want
+
+
+def test_keys_fly_the_ship(tmp_path):
+    """The host reads the keys each frame and sends them through R2; the ARM flies by them:
+    Z with Space banks left and speeds up; then Space alone levels out; then nothing, a hover."""
+    import struct
+    from phgame import flight_ref as F
+    from phgame.emu import Machine
+    from phgame.hwdiscs import play_aes
+    from phgame.live import build_live
+    disc_filepath = play_aes(tmp_path)
+    block = build_live(tmp_path / "again", loops=0, name="play", fly=True, demo=False).symbols["flight_block"]
+    with Machine(disc_filepath) as m:
+        def ship():
+            with m.aes() as aes:
+                w = struct.unpack(f"<{F.BLOCK_BYTES // 4}i", bytes(aes.memory.region("ram").peek.read(block, F.BLOCK_BYTES)))
+            m.bbc.debugger.ensure_running()
+            return F.ship_from_words(list(w))
+
+        def frames():
+            f = m.host_peek(0x71, 2)
+            return f[0] | f[1] << 8
+
+        m.boot()
+        m.shift_break()
+        assert m.run_until(lambda: frames() > 5, 120)
+        assert ship().speed == 0
+        m.bbc.keyboard.key_down("z")
+        m.bbc.keyboard.key_down(" ")
+        n = frames()
+        m.run_until(lambda: frames() > n + 30, 60)
+        s = ship()
+        assert s.bank > 0.9 * F.ONE and s.speed > 0.5 * F.MAX_SPEED, (s.bank, s.speed)
+        m.bbc.keyboard.key_up("z")
+        n = frames()
+        m.run_until(lambda: frames() > n + 30, 60)
+        s = ship()
+        assert abs(s.bank) < 0.1 * F.ONE and s.speed == F.MAX_SPEED, (s.bank, s.speed)
+        m.bbc.keyboard.key_up(" ")
+        n = frames()
+        m.run_until(lambda: frames() > n + 60, 60)
+        assert ship().speed < 0.05 * F.MAX_SPEED

@@ -143,8 +143,22 @@ def fly_demo_aes(out_dirpath: Path = HW_DIRPATH) -> Path:
     return fly_aes(out_dirpath, loops=0, filename="fly-demo-aes.adl")
 
 
+def play_aes(out_dirpath: Path = HW_DIRPATH, loops: int = 0) -> Path:
+    """Fly the ship yourself: Z/X bank, K/M climb/descend, Space thrust, C reverse (the
+    prototype's keys). The terrain only, so far: no ship, no collisions. Stop with Break."""
+    from .live import build_live
+    h = hostbuild.build(GAME_DIRPATH / "host" / "hframe.asm", out_dirpath / "host", "hframe.bin")
+    a = build_live(out_dirpath / "arm-play", loops=loops, name="play", fly=True, demo=False)
+    return make_adl(out_dirpath / "play-aes.adl",
+                    [boot_file("*RUN HFRAME", "*RUN PLAY"),
+                     DiscFile("HFRAME", h.data, h.io_load, h.io_load),
+                     DiscFile("PLAY", a.data, a.load_address, a.entry)],
+                    title="PLAY AES", boot_option=BOOT_EXEC)
+
+
 DISCS = {"hello-aes": hello_aes, "stream-aes": stream_aes, "frame-aes": frame_aes, "orbit-aes": orbit_aes,
-         "live-aes": live_aes, "live-orbit-aes": live_orbit_aes, "fly-aes": fly_aes, "fly-demo-aes": fly_demo_aes}
+         "live-aes": live_aes, "live-orbit-aes": live_orbit_aes, "fly-aes": fly_aes, "fly-demo-aes": fly_demo_aes,
+         "play-aes": play_aes}
 
 if __name__ == "__main__":
     for name, make in DISCS.items():

@@ -7,6 +7,8 @@
         .equ    TUBE, 0x1000000
         .equ    R1STATUS, 0x00
         .equ    R1DATA, 0x04
+        .equ    R2STATUS, 0x08
+        .equ    R2DATA, 0x0C
         .equ    MAGIC, 0xFE
         .ifndef LOOPS
         .equ    LOOPS, 1
@@ -60,6 +62,13 @@ frame_done:
         bne     orbit
         mov     r0, #0xFF
         bl      put
+        mov     r12, #TUBE              @ R2 empty before the Executive has it back:
+9:      ldrb    r0, [r12, #R2STATUS]    @ the host's keys, until its &FF
+        tst     r0, #0x80
+        beq     9b
+        ldrb    r0, [r12, #R2DATA]
+        cmp     r0, #0xFF
+        bne     9b
         swi     0x11                    @ Exit
 
 put:                                    @ R0 to R1, waiting for room
