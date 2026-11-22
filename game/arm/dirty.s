@@ -15,7 +15,7 @@
 @   at its last, every value between touched. A full row advances the floor
 @   by 7 M / N, divided once a line.
 @
-@ The map (CTX_DMAP) is a byte per cell, 32 rows of 80, 0 or 1.
+@ The map (CTX_DMAP) is a bit per cell: 32 rows of 3 words (cells 0-79).
 @
 @ dirty_runs: R10 = the context (CTX_LINES: the frame's lines, a count word
 @ then x0 y0 x1 y1 bytes), R0 -> the output: R, then per run its screen
@@ -31,26 +31,21 @@
 @ ---- marking
 
 @ The cells of the row holding y = R7 op imm, columns of x from xa to xb (in
-@ either order). Keeps every register but R14; R1 = 1, R12 -> the map.
+@ either order). Keeps every register but R1, R12 and R14.
         .macro  emitc op, imm, xa, xb
-        stmfd   r13!, {r0, r2, r3}
+        stmfd   r13!, {r0}
         mov     r0, \xa
-        mov     r2, \xb
-        \op     r3, r7, #\imm
-        cmp     r0, r2
-        eorgt   r0, r0, r2
-        eorgt   r2, r2, r0
-        eorgt   r0, r0, r2
+        mov     r1, \xb
+        \op     r12, r7, #\imm
+        cmp     r0, r1
+        eorgt   r0, r0, r1
+        eorgt   r1, r1, r0
+        eorgt   r0, r0, r1
         mov     r0, r0, lsr #1
-        mov     r2, r2, lsr #1
-        mov     r3, r3, lsr #3
-        add     r3, r3, r3, lsl #2
-        add     r3, r12, r3, lsl #4
-K\@:    strb    r1, [r3, r0]
-        add     r0, r0, #1
-        cmp     r0, r2
-        ble     K\@
-        ldmfd   r13!, {r0, r2, r3}
+        mov     r1, r1, lsr #1
+        mov     r12, r12, lsr #3
+        bl      mark_range
+        ldmfd   r13!, {r0}
         .endm
 
 @ Shallow lines. R6 = x, R3 = the last x, R5 = x's step, R7 = the floor's
@@ -110,7 +105,7 @@ F\@:    emitc   add, 0, r4, r6          @ the last row, to the last pixel
 
 @ Steep lines. R6 = the floor's x, R2 = remainder, R7 = the row's first y,
 @ R3 = pixels left, R4 = pixels in this row, R8 = M (|dx|), R9 = N (|dy|),
-@ R5 = x's step (+-1), R1 = 1, R12 -> the map; on the stack, a full row's
+@ R5 = x's step (+-1); on the stack, a full row's
 @ 7-pixel advance: (7 M / N) * x's step, then 7 M mod N.
         .macro  steep_rows yop
 B\@:    cmp     r4, r3
@@ -146,17 +141,13 @@ Q\@:    mov     r14, r6                 @ the ceil at its last pixel
         sub     r3, r3, r4
         \yop    r7, r7, r4              @ y on to the next row's first pixel
         .ifc    \yop, add
-        sub     r4, r7, #1              @ this row's last y
+        sub     r12, r7, #1             @ this row's last y
         .else
-        add     r4, r7, #1
+        add     r12, r7, #1
         .endif
-        mov     r4, r4, lsr #3
-        add     r4, r4, r4, lsl #2
-        add     r4, r12, r4, lsl #4
-M\@:    strb    r1, [r4, r0]
-        add     r0, r0, #1
-        cmp     r0, r14
-        ble     M\@
+        mov     r12, r12, lsr #3
+        mov     r1, r14
+        bl      mark_range
         cmp     r3, #0
         beq     steep_done
         add     r2, r2, r8              @ the floor at the next row's first pixel
@@ -169,40 +160,42 @@ M\@:    strb    r1, [r4, r0]
 
 @ ---- the runs
 
-@ A word with dirty cells (bytes 0 or 1) becomes a 4-bit mask in its own
-@ register; R12's bits are where it differs from the cell before (the run's
-@ state, for the first): there a run starts or ends.
-        .macro  edge w, k
-        tst     r12, #1 << \k
-        beq     N\@
-        tst     \w, #1 << \k            @ dirty: a run starts
-        addne   r8, r7, #\k
-        bne     N\@
-        add     r7, r7, #\k             @ clean: the open run ends
+@ The transitions in byte k of R12 (word w, its first column R7 + 8 k): where
+@ a cell differs from the one before, a run starts (a dirty cell) or ends.
+        .macro  tbyte w, k
+        mov     r14, r12, lsr #8 * \k
+        ands    r14, r14, #0xFF
+        beq     X\@
+U\@:    ldrb    r9, [r11, r14]          @ (R11 -> lowbit, for now)
+        add     r9, r9, #8 * \k
+        stmfd   r13!, {r14}
+        mov     r14, \w, lsr r9
+        tst     r14, #1
+        add     r9, r9, r7
+        movne   r8, r9                  @ a dirty cell: a run starts
+        bne     V\@
+        stmfd   r13!, {r7}              @ a clean one: the run ends
+        mov     r7, r9
         bl      close_run
-        sub     r7, r7, #\k
-N\@:
+        ldmfd   r13!, {r7}
+V\@:    ldmfd   r13!, {r14}
+        sub     r9, r14, #1
+        ands    r14, r14, r9
+        bne     U\@
+X\@:
         .endm
 
-        .macro  word_cells w
-        orrs    r12, \w, \w, lsr #7     @ byte i's bit 0 to bit i
-        beq     Z\@
-        orr     r12, r12, r12, lsr #14
-        and     \w, r12, #15
-        cmp     r8, #0
+        .macro  word_bits w
+        cmp     r8, #0                  @ the transitions: w ^ (w << 1 | open)
         mov     r12, \w, lsl #1
         orrge   r12, r12, #1
-        eor     r12, r12, \w
-        edge    \w, 0
-        edge    \w, 1
-        edge    \w, 2
-        edge    \w, 3
-        add     r7, r7, #4
-        b       Y\@
-Z\@:    cmp     r8, #0                  @ four clean cells: the run, if any, ends
-        blge    close_run
-        add     r7, r7, #4
-Y\@:
+        eors    r12, r12, \w
+        beq     Y\@
+        tbyte   \w, 0
+        tbyte   \w, 1
+        tbyte   \w, 2
+        tbyte   \w, 3
+Y\@:    add     r7, r7, #32
         .endm
 
         .text
@@ -210,7 +203,7 @@ Y\@:
 
 dirty_runs:
         stmfd   r13!, {r0, r14}
-        ldr     r12, [r10, #CTX_DMAP]   @ clear the map: 2560 bytes
+        ldr     r12, [r10, #CTX_DMAP]   @ clear the map: 384 bytes
         mov     r0, #0
         mov     r1, #0
         mov     r2, #0
@@ -219,7 +212,7 @@ dirty_runs:
         mov     r5, #0
         mov     r6, #0
         mov     r7, #0
-        mov     r8, #80
+        mov     r8, #12
         mov     r9, r12
 1:      stmia   r9!, {r0-r7}
         subs    r8, r8, #1
@@ -286,50 +279,88 @@ line_done:
         add     r4, r4, #4
         b       lines
 
-@ Row by row, 16 cells (4 words) at a time where they are clean. R3 -> the
-@ output's next run, R4 = runs so far, R5 = row, R6 -> the map's next word,
-@ R7 = its column, R8 = the open run's first column (-1: none).
+@ Row by row: R3 -> the output's next run, R4 = runs so far, R5 = row,
+@ R6 -> the map's next row, R7 = the current word's first column, R8 = the
+@ open run's first column (-1: none).
 extract:
         ldr     r3, [r13]
         add     r3, r3, #1
         mov     r4, #0
         mov     r5, #0
         ldr     r6, [r10, #CTX_DMAP]
+        stmfd   r13!, {r11}
+        ldr     r11, =lowbit
 row:
         bl      pump
+        ldmia   r6!, {r0, r1, r2}
+        orr     r14, r0, r1
+        orrs    r14, r14, r2
+        beq     row_done
         mov     r7, #0
         mvn     r8, #0
-group:
-        ldmia   r6!, {r0, r1, r2, r9}
-        orr     r14, r0, r1
-        orr     r14, r14, r2
-        orrs    r14, r14, r9
-        bne     dirty_group
-        cmp     r8, #0                  @ sixteen clean cells
-        blge    close_run
-        add     r7, r7, #16
-        b       group_done
-dirty_group:
-        word_cells r0
-        word_cells r1
-        word_cells r2
-        word_cells r9
-group_done:
-        cmp     r7, #80
-        blo     group
-        cmp     r8, #0
-        blge    close_run
+        word_bits r0
+        word_bits r1
+        word_bits r2                    @ (bits 80 up are clean: an open run ends there)
+row_done:
         add     r5, r5, #1
         cmp     r5, #32
         blo     row
+        ldmfd   r13!, {r11}
         ldmfd   r13!, {r0, r14}
         cmp     r4, #MAX_RUNS
         movhi   r4, #255
         strb    r4, [r0]
         mov     pc, r14
 
+@ Set cells R0..R1 (R0 <= R1) of row R12 in the map. Corrupts R0, R1, R12, R14.
+mark_range:
+        stmfd   r13!, {r2-r5}
+        ldr     r4, [r10, #CTX_DMAP]
+        add     r12, r12, r12, lsl #1   @ 3 words a row
+        add     r4, r4, r12, lsl #2
+1:      mov     r3, r0, lsr #5          @ lo's word
+        and     r2, r0, #31
+        mvn     r5, #0
+        mov     r5, r5, lsl r2          @ bits from lo
+        cmp     r3, r1, lsr #5          @ hi in the same word?
+        bne     2f
+        and     r2, r1, #31
+        rsb     r2, r2, #31
+        mvn     r0, #0
+        and     r5, r5, r0, lsr r2      @ ... to hi
+        ldr     r0, [r4, r3, lsl #2]
+        orr     r0, r0, r5
+        str     r0, [r4, r3, lsl #2]
+        ldmfd   r13!, {r2-r5}
+        mov     pc, r14
+2:      ldr     r2, [r4, r3, lsl #2]    @ to the word's end; then from the next word's first
+        orr     r2, r2, r5
+        str     r2, [r4, r3, lsl #2]
+        add     r0, r3, #1
+        mov     r0, r0, lsl #5
+        b       1b
+
+lowbit:                                 @ the lowest set bit of each byte (0: unused)
+        .byte   0, 0, 1, 0, 2, 0, 1, 0, 3, 0, 1, 0, 2, 0, 1, 0
+        .byte   4, 0, 1, 0, 2, 0, 1, 0, 3, 0, 1, 0, 2, 0, 1, 0
+        .byte   5, 0, 1, 0, 2, 0, 1, 0, 3, 0, 1, 0, 2, 0, 1, 0
+        .byte   4, 0, 1, 0, 2, 0, 1, 0, 3, 0, 1, 0, 2, 0, 1, 0
+        .byte   6, 0, 1, 0, 2, 0, 1, 0, 3, 0, 1, 0, 2, 0, 1, 0
+        .byte   4, 0, 1, 0, 2, 0, 1, 0, 3, 0, 1, 0, 2, 0, 1, 0
+        .byte   5, 0, 1, 0, 2, 0, 1, 0, 3, 0, 1, 0, 2, 0, 1, 0
+        .byte   4, 0, 1, 0, 2, 0, 1, 0, 3, 0, 1, 0, 2, 0, 1, 0
+        .byte   7, 0, 1, 0, 2, 0, 1, 0, 3, 0, 1, 0, 2, 0, 1, 0
+        .byte   4, 0, 1, 0, 2, 0, 1, 0, 3, 0, 1, 0, 2, 0, 1, 0
+        .byte   5, 0, 1, 0, 2, 0, 1, 0, 3, 0, 1, 0, 2, 0, 1, 0
+        .byte   4, 0, 1, 0, 2, 0, 1, 0, 3, 0, 1, 0, 2, 0, 1, 0
+        .byte   6, 0, 1, 0, 2, 0, 1, 0, 3, 0, 1, 0, 2, 0, 1, 0
+        .byte   4, 0, 1, 0, 2, 0, 1, 0, 3, 0, 1, 0, 2, 0, 1, 0
+        .byte   5, 0, 1, 0, 2, 0, 1, 0, 3, 0, 1, 0, 2, 0, 1, 0
+        .byte   4, 0, 1, 0, 2, 0, 1, 0, 3, 0, 1, 0, 2, 0, 1, 0
+        .align  2
+
 @ The run from column R8 to R7 - 1 in row R5: its address and length, at R3.
-@ Then R8 = -1. Keeps R0-R2, R9 and R12.
+@ Then R8 = -1. Keeps every register but R4 (the count), R3 and R8.
 close_run:
         add     r4, r4, #1
         cmp     r4, #MAX_RUNS
@@ -347,3 +378,5 @@ close_run:
         ldmfd   r13!, {r0, r1}
 9:      mvn     r8, #0
         mov     pc, r14
+
+        .ltorg

@@ -979,6 +979,12 @@ test_edge:
         mov     r0, #0
         str     r0, [r10, #CTX_OFACE]
         edge_samples vis_sample, vis_init
+        ldr     r0, [r10, #CTX_RBUF]    @ an odd number of raises: pad with one that
+        sub     r0, r14, r0             @ raises nothing (column 0, the largest Y16),
+        tst     r0, #8                  @ as pass 2 takes them in pairs
+        movne   r0, r10
+        mvnne   r1, #0x80000000
+        stmneia r14!, {r0, r1}
         str     r14, [r10, #CTX_RBUF]
         cmp     r3, #0
         blne    emit_run
@@ -1224,11 +1230,15 @@ pass2:
         beq     walk
         cmp     r0, r1
         bhs     pass2
-replay: ldmia   r0!, {r3, r5}           @ a column's address, Y16
-        ldr     r7, [r3, #CTX_HORIZON]
-        cmp     r5, r7
+replay: ldmia   r0!, {r3, r5, r7, r8}   @ two raises: a column's address, Y16
+        ldr     r9, [r3, #CTX_HORIZON]  @ (an odd one's partner is pass 1's sentinel,
+        cmp     r5, r9                  @ which raises nothing)
         strlt   r5, [r3, #CTX_HORIZON]
         strlt   r2, [r3, #CTX_OWNER]
+        ldr     r9, [r7, #CTX_HORIZON]
+        cmp     r8, r9
+        strlt   r8, [r7, #CTX_HORIZON]
+        strlt   r2, [r7, #CTX_OWNER]
         cmp     r0, r1
         blo     replay
         b       pass2
