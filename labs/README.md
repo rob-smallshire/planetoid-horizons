@@ -102,7 +102,7 @@ Keys:
 
 * <kbd>Z</kbd>/<kbd>X</kbd> bank left and right, <kbd>K</kbd>/<kbd>M</kbd>
   climb and descend (altitude holds without input), <kbd>Space</kbd> thrust
-  and <kbd>N</kbd> reverse thrust, which are mutually exclusive; holding
+  and <kbd>C</kbd> reverse thrust, which are mutually exclusive; holding
   both coasts. Speed decays to a hover. Reversing keeps the ship facing
   forward with the camera behind, for backing away from raiders that have
   slipped between the camera and the ship. The speed bar is magenta in

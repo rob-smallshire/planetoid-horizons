@@ -372,8 +372,8 @@ function update() {
     // controls
     const bankCmd = (keys.has('KeyZ') ? 1 : 0) - (keys.has('KeyX') ? 1 : 0);
     s.bank += ease(FLIGHT.bankLag) * (bankCmd - s.bank);
-    // Space thrusts forward, N in reverse (same behaviour, backwards); both together: coast
-    const fwdKey = keys.has('Space'), revKey = keys.has('KeyN');
+    // Space thrusts forward, C in reverse (same behaviour, backwards); both together: coast
+    const fwdKey = keys.has('Space'), revKey = keys.has('KeyC');
     if (fwdKey && !revKey) s.speed = Math.min(FLIGHT.maxSpeed, s.speed + FLIGHT.accel * DT);
     else if (revKey && !fwdKey) s.speed = Math.max(-FLIGHT.maxSpeed, s.speed - FLIGHT.accel * DT);
     else s.speed *= Math.exp(-FLIGHT.drag * DT);
@@ -702,7 +702,7 @@ function drawHud() {
 // ---------------------------------------------------------------------------
 // input and main loop
 window.addEventListener('keydown', (e) => {
-  if (['Space', 'Semicolon', 'KeyZ', 'KeyX', 'KeyK', 'KeyM', 'KeyL', 'KeyN'].includes(e.code)) e.preventDefault();
+  if (['Space', 'Semicolon', 'KeyZ', 'KeyX', 'KeyK', 'KeyM', 'KeyL', 'KeyC'].includes(e.code)) e.preventDefault();
   if (e.code === 'KeyP' && !e.repeat) G.paused = !G.paused;
   if (e.code === 'KeyA' && !e.repeat) G.assist = !G.assist;
   if (e.code === 'KeyD' && !e.repeat) showDropLine = !showDropLine;
@@ -760,7 +760,7 @@ fetch('../out/proto/planetoid.json')
       window.__u0 = G.ship.u; window.__h0 = G.ship.h;
       for (let i = 0; i < steps; i++) {
         if (DEMO) demoInput();
-        if (new URLSearchParams(location.search).has('reverse')) { keys.clear(); keys.add('KeyN'); }
+        if (new URLSearchParams(location.search).has('reverse')) { keys.clear(); keys.add('KeyC'); }
         update();
         if (new URLSearchParams(location.search).has('crossstats')) {
           render();
