@@ -219,25 +219,33 @@ function drawTerrain() {
   }
 }
 
-// The ship's drop line: a dotted blue radial segment from the ship down to the
-// terrain directly beneath it (the same exact query as the altimeter), hidden
-// behind nearer terrain by the skyline test. On the BBC: one nearly vertical
-// line, every other row, ~1-1.5k cycles.
-function drawDropLine() {
+// The ship's ground marker: a small cyan cross on the terrain directly beneath
+// the ship (the same exact query as the altimeter), like a shadow; hidden
+// behind nearer terrain by the skyline-with-owner test. On the BBC it is a
+// tiny sprite, cheaper than a line. Optionally (D) a dotted blue drop line
+// from the ship to the cross as well.
+let showDropLine = false;
+function terrainVisible(x, y, w) {
+  const xi = clamp(Math.floor(x), 0, W - 1);
+  if (y < horizon[xi] + 0.5) return true;
+  if (owner[xi] < 0) return false;
+  const o = terrain.faces[owner[xi]];
+  return dot(o.n, w) - o.h > -1e-9;
+}
+function drawGroundMarker() {
   const s = G.ship;
   if (s.dead > 0) return;
-  const foot = mul(s.u, terrainR(s.u)), top = mul(s.u, s.alt);
-  const faces = terrain.faces;
-  walkEdge(top, foot, (x, y, w) => {
-    const yi = Math.round(y);
-    if (yi & 1) return; // dotted: every other row
-    const xi = clamp(Math.floor(x), 0, W - 1);
-    let vis = y < horizon[xi] + 0.5;
-    if (!vis && owner[xi] >= 0) { const o = faces[owner[xi]]; vis = dot(o.n, w) - o.h > -1e-9; }
-    if (vis) plot(x, y, BLUE);
-  });
+  const foot = mul(s.u, terrainR(s.u));
+  if (showDropLine) {
+    walkEdge(mul(s.u, s.alt), foot, (x, y, w) => {
+      if (!(Math.round(y) & 1) && terrainVisible(x, y, w)) plot(x, y, BLUE);
+    });
+  }
   const f = project(foot);
-  if (f && f.y < horizon[clamp(Math.floor(f.x), 0, W - 1)] + 1.5) plot(f.x, f.y, CYAN); // foot mark
+  // lift the test point a hair off the surface so the cross isn't hidden by its own face
+  if (f && terrainVisible(f.x, f.y - 1, add(foot, mul(s.u, 0.002)))) {
+    for (const [dx, dy] of [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1], [0, -2], [0, 2]]) plot(f.x + dx, f.y + dy, CYAN);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -309,7 +317,7 @@ function newGame() {
   G = {
     t: 0, score: 0, lives: 3, paused: false, assist: false, over: false,
     ship: { u: u0, h: tangent([1, 0, 0], u0), hc: tangent([1, 0, 0], u0), alt: START_ALT, camAlt: START_ALT, speed: 0, bank: 0,
-      climb: 0, dead: 0, invuln: 2, cargo: null },
+      climb: 0, dead: 0, invuln: 2, cargo: null, camClear: 0.15 },
     humans,
     motherships: D.motherships.map((d) => ({ d: unit(d), hp: 3, spawn: RAIDER.firstSpawn[0] + Math.random() * (RAIDER.firstSpawn[1] - RAIDER.firstSpawn[0]), axis: unit(cross(d, [0, 0, 1])) })),
     raiders: [], bombs: [], lasers: [], particles: [], lost: 0, saved: 0, fireCool: 0, bombCool: 0,
@@ -400,6 +408,7 @@ function update() {
     }
   }
   s.camAlt += ease(FLIGHT.cameraAltLag) * (s.alt - s.camAlt);
+  s.camClear += ease(0.4) * ((s.camAlt - terrainR(s.u)) - s.camClear);
 
   updateRaiders();
   updateMotherships();
@@ -563,11 +572,20 @@ function render() {
   fb.fill(0);
   const s = G.ship;
   const ref = mul(s.u, s.camAlt);
-  setCamera(add(sub(ref, mul(s.hc, CAM.back)), mul(s.u, CAM.up)),
-    sub(add(ref, mul(s.hc, CAM.ahead)), mul(s.u, CAM.drop)), s.u);
+  // Keep the foot of the drop line in view: with clearance h the camera pulls
+  // back a little and pitches down just enough that the point beneath the ship
+  // stays within 80% of the way down the screen (never less steep than the base view).
+  const h = Math.max(0, s.camClear);
+  const back = CAM.back + 0.4 * h;
+  const vhalf = Math.atan(TAN_H / NDC_ASPECT);
+  const footAngle = Math.atan((CAM.up + h) / back);
+  const pitch = Math.max(Math.atan((CAM.up + CAM.drop) / (back + CAM.ahead)), footAngle - 0.80 * vhalf);
+  const drop = Math.tan(pitch) * (back + CAM.ahead) - CAM.up;
+  setCamera(add(sub(ref, mul(s.hc, back)), mul(s.u, CAM.up)),
+    sub(add(ref, mul(s.hc, CAM.ahead)), mul(s.u, drop)), s.u);
 
   drawTerrain();
-  drawDropLine();
+  drawGroundMarker();
 
   // sprites, far to near
   const items = [];
@@ -669,6 +687,7 @@ window.addEventListener('keydown', (e) => {
   if (['Space', 'Semicolon', 'KeyZ', 'KeyX', 'KeyK', 'KeyM', 'KeyL'].includes(e.code)) e.preventDefault();
   if (e.code === 'KeyP' && !e.repeat) G.paused = !G.paused;
   if (e.code === 'KeyA' && !e.repeat) G.assist = !G.assist;
+  if (e.code === 'KeyD' && !e.repeat) showDropLine = !showDropLine;
   if (e.code === 'Enter' && !e.repeat) newGame();
   keys.add(e.code);
 });
@@ -725,7 +744,8 @@ fetch('../out/proto/planetoid.json')
         `t=${G.t.toFixed(1)}s score=${G.score} lives=${G.lives} raiders=${G.raiders.length} ` +
         `(${G.raiders.map((r) => r.state).join(',')}) humans: ` +
         ['ground', 'carried', 'falling', 'cargo', 'lost'].map((k) => `${k}=${G.humans.filter((h) => h.state === k).length}`).join(' ') +
-        ` alt=${G.ship.alt.toFixed(3)}`;
+        ` alt=${G.ship.alt.toFixed(3)} clear=${G.ship.camClear.toFixed(3)} terrain=${terrainR(G.ship.u).toFixed(3)}` +
+        ` footY=${(project(mul(G.ship.u, terrainR(G.ship.u))) || { y: NaN }).y.toFixed(1)} shipY=${(project(mul(G.ship.u, G.ship.alt)) || { y: NaN }).y.toFixed(1)}`;
       return;
     }
     requestAnimationFrame(frame);

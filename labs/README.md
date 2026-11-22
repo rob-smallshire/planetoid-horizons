@@ -106,7 +106,8 @@ Keys:
 * <kbd>;</kbd> laser: straight, range-limited, stopped by terrain.
 * <kbd>L</kbd> bomb: ballistic under central gravity, lofted, so it can
   reach motherships above the 1.45R ceiling. Motherships take three hits.
-* <kbd>A</kbd> terrain-following assist, which only ever adds climb.
+* <kbd>A</kbd> terrain-following assist, which only ever adds climb;
+  <kbd>D</kbd> drop line.
 * <kbd>P</kbd> pause, <kbd>Enter</kbd> restart.
 
 Rules (Defender's loop):
@@ -119,8 +120,15 @@ Rules (Defender's loop):
 * Undefended, the planet loses about 6 humans in the first minute, then
   about 3 a minute, and falls after about 7 minutes. The pacing constants
   are in `RAIDER` at the top of `game.js`.
-* A dotted blue drop line runs from the ship to the terrain directly
-  beneath it, with a cyan foot mark, to make height readable.
+* A small cyan cross marks the terrain directly beneath the ship, like a
+  shadow, to make height readable. It is hidden behind nearer terrain. On
+  the BBC it is a tiny sprite, cheaper than a line. <kbd>D</kbd> adds a
+  dotted blue drop line from the ship to the cross, for comparison.
+* The camera keeps the cross in view: as clearance grows it pulls back a
+  little (0.35R plus 0.4 × clearance) and pitches down just enough to keep
+  the point beneath the ship within 80% of the way down the screen. It is
+  never less steep than the base oblique view, and it is smoothed over
+  0.4 s.
 * Shoot a carrier and its human falls. Catch it (250), then fly low to set
   it down (500). It dies if it falls too fast.
 * Terrain or a raider costs a life. Raider 150, mothership 1000.
