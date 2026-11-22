@@ -58,7 +58,7 @@ def frame_aes(out_dirpath: Path = HW_DIRPATH) -> Path:
 
     Expected: the red terrain flies past for about 20 s, then a line at the top:
         FRAMES=&00FA CS=&nnnn   (250 frames; the time in hex centiseconds)
-    In Beebium CS is &0784 (1924 cs, 13.0 fps). Please note the CS value.
+    In Beebium CS is &07B8 (1976 cs, 12.65 fps). Please note the CS value.
     """
     h = hostbuild.build(GAME_DIRPATH / "host" / "hframe.asm", out_dirpath / "host", "hframe.bin")
     a = build([GAME_DIRPATH / "arm" / "frame.s"], out_dirpath / "arm", "frame", 0x8000,
@@ -82,7 +82,39 @@ def orbit_aes(out_dirpath: Path = HW_DIRPATH) -> Path:
                     title="ORBIT AES", boot_option=BOOT_EXEC)
 
 
-DISCS = {"hello-aes": hello_aes, "stream-aes": stream_aes, "frame-aes": frame_aes, "orbit-aes": orbit_aes}
+def live_aes(out_dirpath: Path = HW_DIRPATH) -> Path:
+    """The orbit rendered live by the ARM: every frame's hidden-line terrain computed on the
+    ARM1 (arm/render.s) and streamed to the host, once round (250 frames).
+
+    Expected: a pause of about a second (the ARM builds its multiply table), then the red
+    terrain flies past as in frame-aes, then a line at the top:
+        FRAMES=&00FA CS=&nnnn
+    Please note the CS value: it is the ARM's speed that sets it now.
+    """
+    from .live import build_live
+    h = hostbuild.build(GAME_DIRPATH / "host" / "hframe.asm", out_dirpath / "host", "hframe.bin")
+    a = build_live(out_dirpath / "arm-live", loops=1, name="live")
+    return make_adl(out_dirpath / "live-aes.adl",
+                    [boot_file("*RUN HFRAME", "*RUN LIVE"),
+                     DiscFile("HFRAME", h.data, h.io_load, h.io_load),
+                     DiscFile("LIVE", a.data, a.load_address, a.entry)],
+                    title="LIVE AES", boot_option=BOOT_EXEC)
+
+
+def live_orbit_aes(out_dirpath: Path = HW_DIRPATH) -> Path:
+    """live_aes looping for ever: a demo. Stop it with Break."""
+    from .live import build_live
+    h = hostbuild.build(GAME_DIRPATH / "host" / "hframe.asm", out_dirpath / "host", "hframe.bin")
+    a = build_live(out_dirpath / "arm-live-orbit", loops=0, name="lorbit")
+    return make_adl(out_dirpath / "live-orbit-aes.adl",
+                    [boot_file("*RUN HFRAME", "*RUN LORBIT"),
+                     DiscFile("HFRAME", h.data, h.io_load, h.io_load),
+                     DiscFile("LORBIT", a.data, a.load_address, a.entry)],
+                    title="LIVE ORBIT", boot_option=BOOT_EXEC)
+
+
+DISCS = {"hello-aes": hello_aes, "stream-aes": stream_aes, "frame-aes": frame_aes, "orbit-aes": orbit_aes,
+         "live-aes": live_aes, "live-orbit-aes": live_orbit_aes}
 
 if __name__ == "__main__":
     for name, make in DISCS.items():

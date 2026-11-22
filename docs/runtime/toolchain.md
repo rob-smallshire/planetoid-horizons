@@ -113,7 +113,10 @@ in Beebium.
 | Disc | Checks | Expected screen |
 |---|---|---|
 | `hello-aes.adl` | the Gotek reads our `.adl`; ADFS loads across the Tube into the ARM; `SWI &0` WriteC; `SWI &11` Exit | banner, `*RUN HELLO`, `Hello from the ARM1`, `Finished after 0.0x sec.`, `A*` |
-| `frame-aes.adl` | the whole terrain pipeline at the real machine's speed | about 20 s of red terrain flying past, then `FRAMES=&00FA CS=&nnnn`. Beebium gives CS=&0781 (1921 cs, 13.0 fps); the real CS is what we want |
+| `frame-aes.adl` | the whole terrain pipeline at the real machine's speed | about 20 s of red terrain flying past, then `FRAMES=&00FA CS=&nnnn`. Beebium gave CS=&0781 (1921 cs, 13.0 fps) with the first host; the buffered host gives &07B8 (1976 cs, 12.65 fps); the real CS is what we want |
+| `orbit-aes.adl` | `frame-aes` looping for ever: a demo | the terrain orbit until Break |
+| `live-aes.adl` | the ARM rendering every frame itself, at the real machine's speed | a second's pause, the orbit once, then `FRAMES=&00FA CS=&nnnn`. Beebium gives CS=&082F (2095 cs, 11.93 fps) |
+| `live-orbit-aes.adl` | `live-aes` looping for ever: a demo | the live orbit until Break |
 | `stream-aes.adl` | host code runs from `*RUN` of an `&FFFF2000` file; raw R1 stream, ARM to host, 16 KB; the real host's speed | `HOST EOR=D2 CS=&0012`, `ARM  EOR=D2`, `Finished after ...`. The two EORs must match; CS is the time in hex centiseconds (18 in Beebium) |
 
 ## ARM timing in the emulator
@@ -175,16 +178,18 @@ The ARM streams one recorded orbit of planetoid-1's terrain
 (`game/data/terrain-mode2.bin`: 250 frames, 72.6 lines a frame on average,
 159 at most) over the raw Tube. The host's frame:
 
-1. Clear the back buffer in shadow RAM, from the page holding the highest
+1. Receive the whole frame into a buffer (so a live ARM can start the next).
+2. Clear the back buffer in shadow RAM, from the page holding the highest
    row that buffer had last time down to the bottom of the screen.
-2. Receive the lines and draw each with `line2`.
-3. Wait for vsync (OSBYTE 19) and flip the buffers through ACCCON:
+3. Draw the lines with `line2`.
+4. Wait for vsync (OSBYTE 19) and flip the buffers through ACCCON:
    bit 0 picks the buffer shown, bit 2 the one the CPU writes.
 
 ![A terrain frame drawn by the emulated Master 128 and AES](../images/target-terrain-frame-beebium.png)
 
-* **Measured:** 250 frames in 19.2 s, **13.0 fps**. A frame alternates
-  between 3 and 4 vsyncs.
+* **Measured:** 250 frames in 19.2 s, **13.0 fps**, when the host drew
+  each line as it arrived. Reading the frame first costs a little (12.65
+  fps) but frees the ARM sooner. A frame alternates between 3 and 4 vsyncs.
 * **Clear:** about 63k cycles. Clearing the whole 20 KB costs 110k.
 * **Receive and draw:** 58–80k cycles.
 * **Exactness:** frame 249, left in main RAM, matches py65 drawing the same
@@ -214,3 +219,39 @@ product is a full 32 bits.
 * **Budget:** at 13 fps the ARM has 77 ms a frame, about 46,000 such
   multiplies. Transforming and projecting a few hundred visible vertices
   takes a small part of that.
+
+## The renderer on the ARM
+
+`game/arm/render.s`, `game/src/phgame/render_ref.py` (the reference),
+`game/src/phgame/armgeom.py` (the data), `tests/test_arm_render.py` and
+`tests/test_live.py`.
+
+The ARM computes each frame's line list itself, bit for bit as the integer
+reference does. The reference matches labs' float horizon-owner renderer to
+0.09% missing and 0.03% extra pixels over the orbit.
+
+1. **Bins:** 96 cube-map cells of faces, each with a bounding sphere, are
+   tested against the frustum. Faces in the visible bins get the back-face
+   test, and each front face notes its group (a pyramid, or a core facet).
+2. **Edges:** each visible bin's edges with a front face are transformed
+   (cached per vertex), clipped in camera space and projected.
+3. **Order:** each group's key is its largest squared distance from the
+   eye, and the groups are sorted by (key, gid), by insertion.
+4. **Skyline:** per group, nearest first, pass 1 samples each new drawable
+   edge (one sample per major-axis pixel) and keeps the visible runs. Pass
+   2 raises the 160-column skyline with all the group's edges and records
+   each column's owner face.
+5. **Owner test:** a sample below the skyline is still drawn if the
+   column's owner face cannot hide it. Along an edge, the plane's h/z is
+   affine in the screen, so the part the face cannot hide is one range of
+   the major axis, found from the ends' sides. The ARM makes it again only
+   when the owner changes (about 90 times a frame, against 650 tests).
+
+* **Per frame (emulated):** stage 1 (1 and 2) 35–41 ms, ordering 7–8 ms,
+  the skyline 36–41 ms; in all **76–90 ms**.
+* **Live:** `arm/live.s` renders the orbit's 250 poses and streams them to
+  `hframe`: **11.93 fps**, and the last frame matches the reference pixel
+  for pixel.
+* **Where the time goes:** memory. An N cycle is twice an S cycle, so each
+  load costs as much as four ALU instructions. The skyline's sampling is
+  about 3.5 µs a sample in each pass.

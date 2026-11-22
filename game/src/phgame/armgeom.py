@@ -63,10 +63,17 @@ class Layout:
         bins = edges + 4 * EDGE_WORDS * ne
         lists = bins + 4 * BIN_WORDS * nb
         groups = lists + 4 * sum(len(b["faces"]) + len(b["edges"]) for b in g.bins)
-        assert end <= self.geom and groups + 4 * GROUP_WORDS * len(group_ids(g)) < self.squares - 0x40000
+        members = group_members(g)
+        geom_end = (groups + 4 * GROUP_WORDS * len(members) + 4
+                    + sum(12 * len(group_points(g, gid, fs)) + 4 * ENTRY_WORDS * len(group_edges(g, fs))
+                          for gid, fs in members.items()))
+        table_low = self.squares - 0x40000  # the quarter-squares table is +-64K words about squares
+        regions = sorted([(self.ctx, self.ctx + CTX_BYTES), (cam, end), (verts, geom_end), (table_low, self.squares + 0x40000)])
+        assert all(a[1] <= b[0] for a, b in zip(regions, regions[1:])), regions
+        assert self.stack_top <= self.ctx
         return dict(cam=cam, proj=proj, front=front, estamp=estamp, visbins=visbins, screen=screen,
                     planes=planes, glist=glist, lines=lines, end=end,
-                    verts=verts, faces=faces, edges=edges, bins=bins, lists=lists, groups=groups)
+                    verts=verts, faces=faces, edges=edges, bins=bins, lists=lists, groups=groups, geom_end=geom_end)
 
 
 def face_group(g: Geometry, fi: int) -> int:
@@ -77,6 +84,26 @@ def face_group(g: Geometry, fi: int) -> int:
 
 def group_ids(g: Geometry) -> list[int]:
     return sorted({face_group(g, fi) for fi in range(len(g.faces))})
+
+
+def group_members(g: Geometry) -> dict[int, list[int]]:
+    """Each group's faces, by gid (ascending)."""
+    members: dict[int, list[int]] = {}
+    for fi in range(len(g.faces)):
+        members.setdefault(face_group(g, fi), []).append(fi)
+    return dict(sorted(members.items()))
+
+
+def group_points(g: Geometry, gid: int, faces: list[int]) -> list:
+    """The points whose largest distance from the eye orders the group: a pyramid's apex,
+    or a core facet's vertices."""
+    if gid < len(g.pyramids):
+        return [g.pyramids[gid]["apex"]]
+    return [g.vertices[v] for v in g.faces[faces[0]]["vertices"]]
+
+
+def group_edges(g: Geometry, faces: list[int]) -> list[int]:
+    return sorted({e for fi in faces for e in g.faces[fi]["edges"]})
 
 
 def geometry_blob(g: Geometry, places: dict[str, int]) -> bytes:
@@ -116,23 +143,20 @@ def group_tables(g: Geometry, places: dict[str, int], gids: list[int]) -> bytes:
     all its faces, ascending, each with the one or two of the edge's faces that
     are in the group, in the edge's order (ENTRY_WORDS).
     """
-    members: dict[int, list[int]] = {}
-    for fi in range(len(g.faces)):
-        members.setdefault(face_group(g, fi), []).append(fi)
-    npyr = len(g.pyramids)
+    members = group_members(g)
     base = places["groups"]
     never = base + 4 * GROUP_WORDS * len(gids)
     cursor = never + 4
     records, tail = [], [-1]
     for gid in gids:
         faces = members[gid]
-        points = [g.pyramids[gid]["apex"]] if gid < npyr else [g.vertices[v] for v in g.faces[faces[0]]["vertices"]]
+        points = group_points(g, gid, faces)
         points_at = cursor
         for p in points:
             tail += p
         cursor += 12 * len(points)
         entries_at = cursor
-        edges = sorted({e for fi in faces for e in g.faces[fi]["edges"]})
+        edges = group_edges(g, faces)
         assert len(edges) <= MAX_LIVE, (gid, len(edges))
         for e in edges:
             ef = [f for f in g.edges[e]["faces"] if f in faces]
@@ -147,7 +171,7 @@ def group_tables(g: Geometry, places: dict[str, int], gids: list[int]) -> bytes:
         cursor += 4 * ENTRY_WORDS * len(edges)
         records += [0, 0, gid, points_at, len(points), entries_at, len(edges), 0]
     out = words(records) + words(tail)
-    assert len(out) == cursor - base
+    assert len(out) == cursor - base and cursor == places["geom_end"]
     return out
 
 

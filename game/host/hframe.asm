@@ -6,7 +6,8 @@
 \
 \   per frame: n (0-254), then n lines of x0 y0 x1 y1 (MODE 2 pixels)
 \
-\ Each frame clears the back buffer from the page holding the highest row
+\ Each frame is first read whole into a buffer, so the ARM is free to make
+\ the next while this one is drawn. Then it clears the back buffer from the page holding the highest row
 \ drawn in it last time (the terrain fills only the lower part of the screen),
 \ draws the lines in red, waits for vsync (OSBYTE 19) and flips. ACCCON bit 0 (D) picks the
 \ displayed buffer and bit 2 (X) the one the CPU writes. At the end it
@@ -26,6 +27,8 @@ f_count   = &70         \ lines left in this frame
 f_frames  = &71         \ 2 bytes: frames drawn
 f_miny    = &73         \ the highest (smallest) y drawn this frame
 f_back    = &74         \ the back buffer: 0 shadow, 1 main
+f_ptr     = &75         \ 2 bytes: into fbuf
+f_left    = &77         \ lines left to read
 
 ORG &2000
 .install
@@ -57,6 +60,7 @@ INCLUDE "line2.asm"
         LDA R1DATA
         CMP #&FF : BEQ finish
         STA f_count
+        JSR read_frame
 .frame_start
         LDX f_back : LDA miny_buf,X                      \ this buffer's highest row, last time
         LSR A : LSR A : LSR A : TAX : LDA rowhi,X        \ the page its character row starts in
@@ -64,15 +68,17 @@ INCLUDE "line2.asm"
 .frame_cleared
         LDA #255 : STA f_miny
         LDA f_count : BEQ frame_drawn
+        LDA #LO(fbuf) : STA f_ptr : LDA #HI(fbuf) : STA f_ptr+1
 .next_line
-        BIT R1STATUS : BPL next_line : LDA R1DATA : STA l_x0
-.w1     BIT R1STATUS : BPL w1 : LDA R1DATA : STA l_y0
+        LDY #0 : LDA (f_ptr),Y : STA l_x0
+        INY : LDA (f_ptr),Y : STA l_y0
         CMP f_miny : BCS w2 : STA f_miny
-.w2     BIT R1STATUS : BPL w2 : LDA R1DATA : STA l_x1
-.w3     BIT R1STATUS : BPL w3 : LDA R1DATA : STA l_y1
+.w2     INY : LDA (f_ptr),Y : STA l_x1
+        INY : LDA (f_ptr),Y : STA l_y1
         CMP f_miny : BCS w4 : STA f_miny
 .w4     JSR line
-        DEC f_count : BNE next_line
+        CLC : LDA f_ptr : ADC #4 : STA f_ptr : BCC w5 : INC f_ptr+1
+.w5     DEC f_count : BNE next_line
 .frame_drawn
         LDX f_back : LDA f_miny : STA miny_buf,X
         TXA : EOR #1 : STA f_back
@@ -93,6 +99,21 @@ INCLUDE "line2.asm"
 .m2d    LDA t1+1 : JSR hex : LDA t1 : JSR hex
         LDA #13 : JSR out : LDA #10 : JSR out
         PLA : TAY : PLA : TAX : PLA
+        RTS
+
+.read_frame                     \ f_count lines from R1 into fbuf
+        LDA f_count : BEQ rf_done : STA f_left
+        LDA #LO(fbuf) : STA f_ptr : LDA #HI(fbuf) : STA f_ptr+1
+.rf_line
+        LDY #0
+.rf0    BIT R1STATUS : BPL rf0 : LDA R1DATA : STA (f_ptr),Y : INY
+.rf1    BIT R1STATUS : BPL rf1 : LDA R1DATA : STA (f_ptr),Y : INY
+.rf2    BIT R1STATUS : BPL rf2 : LDA R1DATA : STA (f_ptr),Y : INY
+.rf3    BIT R1STATUS : BPL rf3 : LDA R1DATA : STA (f_ptr),Y
+        CLC : LDA f_ptr : ADC #4 : STA f_ptr : BCC rf_next : INC f_ptr+1
+.rf_next
+        DEC f_left : BNE rf_line
+.rf_done
         RTS
 
 .clear                          \ A = the first page (&30-&7F): clear it to &7FFF, 5 cycles a byte
@@ -121,4 +142,7 @@ INCLUDE "line2.asm"
 
 .end
 .oldwrch SKIP 2      \ past the saved image, so a second *RUN (which reloads it) keeps it
+.fbuf    SKIP 4 * 254
+.fbuf_end
+ASSERT fbuf_end <= LINE_SCREEN
 SAVE install, end
