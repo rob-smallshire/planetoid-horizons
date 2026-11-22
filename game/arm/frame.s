@@ -1,0 +1,63 @@
+@ ARM side of the frame experiment: stream a recorded orbit of terrain line
+@ lists (phgeom line-lists: per frame, a count then x0 y0 x1 y1 per line)
+@ to the host through R1, raw, LOOPS times; then &FF to stop, and Exit.
+
+        .equ    TUBE, 0x1000000
+        .equ    R1STATUS, 0x00
+        .equ    R1DATA, 0x04
+        .equ    MAGIC, 0xFE
+        .equ    LOOPS, 1
+
+        .text
+        .global start
+start:
+        mov     r12, #TUBE
+        adr     r4, vdu_setup           @ MODE 2, cursor off
+        mov     r5, #vdu_setup_end - vdu_setup
+1:      ldrb    r0, [r4], #1
+        bl      put
+        subs    r5, r5, #1
+        bne     1b
+        mov     r0, #MAGIC
+        bl      put
+        mov     r8, #LOOPS
+orbit:
+        adr     r4, lines
+        ldr     r9, lines_end_addr
+frame:
+        ldrb    r5, [r4], #1            @ the frame's line count
+        mov     r0, r5
+        bl      put
+        add     r5, r5, r5              @ 4 bytes a line
+        adds    r5, r5, r5
+        beq     frame_done
+2:      ldrb    r0, [r4], #1
+        bl      put
+        subs    r5, r5, #1
+        bne     2b
+frame_done:
+        cmp     r4, r9
+        blo     frame
+        subs    r8, r8, #1
+        bne     orbit
+        mov     r0, #0xFF
+        bl      put
+        swi     0x11                    @ Exit
+
+put:                                    @ R0 to R1, waiting for room
+        ldrb    r1, [r12, #R1STATUS]
+        tst     r1, #0x40
+        beq     put
+        strb    r0, [r12, #R1DATA]
+        mov     pc, r14
+
+vdu_setup:
+        .byte   22, 2, 23, 1, 0, 0, 0, 0, 0, 0, 0, 0
+vdu_setup_end:
+        .align  2
+lines_end_addr:
+        .word   lines_end
+lines:
+        .incbin "terrain-mode2.bin"
+lines_end:
+        .align  2

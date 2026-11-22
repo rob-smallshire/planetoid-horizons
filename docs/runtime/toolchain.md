@@ -113,6 +113,7 @@ in Beebium.
 | Disc | Checks | Expected screen |
 |---|---|---|
 | `hello-aes.adl` | the Gotek reads our `.adl`; ADFS loads across the Tube into the ARM; `SWI &0` WriteC; `SWI &11` Exit | banner, `*RUN HELLO`, `Hello from the ARM1`, `Finished after 0.0x sec.`, `A*` |
+| `frame-aes.adl` | the whole terrain pipeline at the real machine's speed | about 20 s of red terrain flying past, then `FRAMES=&00FA CS=&nnnn`. Beebium gives CS=&0781 (1921 cs, 13.0 fps); the real CS is what we want |
 | `stream-aes.adl` | host code runs from `*RUN` of an `&FFFF2000` file; raw R1 stream, ARM to host, 16 KB; the real host's speed | `HOST EOR=D2 CS=&0012`, `ARM  EOR=D2`, `Finished after ...`. The two EORs must match; CS is the time in hex centiseconds (18 in Beebium) |
 
 ## ARM timing in the emulator
@@ -165,3 +166,31 @@ sets the speed of every transfer.
   as 4 bytes of endpoints costs the host about 40 cycles to receive, which
   is small next to drawing it. So Tube bandwidth is not what limits the
   frame rate; the host's drawing is.
+
+## Terrain frames on the target (emulated)
+
+`host/hframe.asm`, `arm/frame.s` and `tests/test_frames.py`.
+
+The ARM streams one recorded orbit of planetoid-1's terrain
+(`game/data/terrain-mode2.bin`: 250 frames, 72.6 lines a frame on average,
+159 at most) over the raw Tube. The host's frame:
+
+1. Clear the back buffer in shadow RAM, from the page holding the highest
+   row that buffer had last time down to the bottom of the screen.
+2. Receive the lines and draw each with `line2`.
+3. Wait for vsync (OSBYTE 19) and flip the buffers through ACCCON:
+   bit 0 picks the buffer shown, bit 2 the one the CPU writes.
+
+![A terrain frame drawn by the emulated Master 128 and AES](../images/target-terrain-frame-beebium.png)
+
+* **Measured:** 250 frames in 19.2 s, **13.0 fps**. A frame alternates
+  between 3 and 4 vsyncs.
+* **Clear:** about 63k cycles. Clearing the whole 20 KB costs 110k.
+* **Receive and draw:** 58–80k cycles.
+* **Exactness:** frame 249, left in main RAM, matches py65 drawing the same
+  lines pixel for pixel. So the Tube transfer, the clear and the flip
+  corrupt nothing.
+* **Next savings:** the clear is still the largest single cost.
+  * Erasing by redrawing the previous lines with STA #0 touches only the
+    bytes that were drawn.
+  * A playfield shorter than 256 rows would also help.

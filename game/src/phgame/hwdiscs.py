@@ -49,7 +49,28 @@ def stream_aes(out_dirpath: Path = HW_DIRPATH) -> Path:
                     title="STREAM AES", boot_option=BOOT_EXEC)
 
 
-DISCS = {"hello-aes": hello_aes, "stream-aes": stream_aes}
+DATA_DIRPATH = GAME_DIRPATH / "data"
+
+
+def frame_aes(out_dirpath: Path = HW_DIRPATH) -> Path:
+    """Terrain frames: one recorded orbit (250 frames) streamed from the ARM, drawn by the host
+    in MODE 2, double-buffered in shadow RAM.
+
+    Expected: the red terrain flies past for about 20 s, then a line at the top:
+        FRAMES=&00FA CS=&nnnn   (250 frames; the time in hex centiseconds)
+    In Beebium CS is &0784 (1924 cs, 13.0 fps). Please note the CS value.
+    """
+    h = hostbuild.build(GAME_DIRPATH / "host" / "hframe.asm", out_dirpath / "host", "hframe.bin")
+    a = build([GAME_DIRPATH / "arm" / "frame.s"], out_dirpath / "arm", "frame", 0x8000,
+              include_dirpaths=[DATA_DIRPATH])
+    return make_adl(out_dirpath / "frame-aes.adl",
+                    [boot_file("*RUN HFRAME", "*RUN FRAME"),
+                     DiscFile("HFRAME", h.data, h.io_load, h.io_load),
+                     DiscFile("FRAME", a.data, 0x8000, a.entry)],
+                    title="FRAME AES", boot_option=BOOT_EXEC)
+
+
+DISCS = {"hello-aes": hello_aes, "stream-aes": stream_aes, "frame-aes": frame_aes}
 
 if __name__ == "__main__":
     for name, make in DISCS.items():

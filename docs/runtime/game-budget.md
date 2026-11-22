@@ -12,6 +12,10 @@ Terrain plus everything else fits:
   humans are sprites, and 10 fps if they are wireframe.
 * **MODE 2** (8 colours): **8.3 fps**, limited by clearing a 20 KB screen,
   not by drawing.
+* **Measured on the emulated target (22 November 2026), terrain only:**
+  13.0 fps in MODE 2. That is one recorded orbit, drawn by the adapted NJ
+  routine, with a row-limited clear and shadow-RAM double buffering. See
+  `toolchain.md`, "Terrain frames on the target".
 
 Drawing objects as sprites is also what the original Planetoid did, with
 its wireframe landscape and sprite ship and enemies. Sprites are cheaper
