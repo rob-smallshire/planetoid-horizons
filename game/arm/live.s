@@ -15,7 +15,7 @@
         .equ    POSE_BYTES, 48          @ eye (3 words), then the basis (9): CTX + 4 onwards
 
         .text
-        .global start, geom_blob, pump
+        .global start, geom_blob, pump, frame, rendered, dirtied, drained
 start:
         ldr     r13, =STACK_TOP
         ldr     r11, =SQUARES
@@ -67,6 +67,7 @@ frame:
         stmia   r9, {r1-r6}
         stmfd   r13!, {r7, r8}
         bl      render_frame
+rendered:
         ldmfd   r13!, {r7, r8}
         ldr     r6, =sendbuf + 3        @ the frame to send: its line count,
         ldr     r4, [r10, #CTX_LINES]
@@ -101,12 +102,14 @@ frame:
         mov     r0, r4                  @ this frame's runs, for two frames on, sending
         stmfd   r13!, {r7, r8}          @ the frame meanwhile (dirty_runs calls pump)
         bl      dirty_runs
+dirtied:
         ldmfd   r13!, {r7, r8}
-4:      bl      pump                    @ and the rest of it
+4:      bl      pump_now                @ and the rest of it
         ldr     r0, =send_ptr
         ldmia   r0, {r1, r2}
         cmp     r1, r2
         blo     4b
+drained:
         add     r7, r7, #1
         cmp     r7, #NPOSES
         blo     frame
@@ -121,6 +124,10 @@ frame:
 
 @ Send what R1 has room for, from send_ptr to send_end. Keeps all registers.
 pump:
+        .ifdef  PUMP_OFF
+        mov     pc, r14
+        .endif
+pump_now:
         stmfd   r13!, {r0-r3, r14}
         adr     r0, send_ptr
         ldmia   r0, {r1, r2}

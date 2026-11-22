@@ -113,9 +113,9 @@ in Beebium.
 | Disc | Checks | Expected screen |
 |---|---|---|
 | `hello-aes.adl` | the Gotek reads our `.adl`; ADFS loads across the Tube into the ARM; `SWI &0` WriteC; `SWI &11` Exit | banner, `*RUN HELLO`, `Hello from the ARM1`, `Finished after 0.0x sec.`, `A*` |
-| `frame-aes.adl` | the whole terrain pipeline at the real machine's speed | about 20 s of red terrain flying past, then `FRAMES=&00FA CS=&nnnn`. Beebium gave CS=&0781 (1921 cs, 13.0 fps) with the first host; the buffered host gives &07B8 (1976 cs, 12.65 fps); the real CS is what we want |
+| `frame-aes.adl` | the whole terrain pipeline at the real machine's speed | about 20 s of red terrain flying past, then `FRAMES=&00FA CS=&nnnn`. Beebium gives CS=&0661 (1633 cs, 15.31 fps; 13.0 fps with the first host, which cleared every row below the highest line); the real CS is what we want |
 | `orbit-aes.adl` | `frame-aes` looping for ever: a demo | the terrain orbit until Break |
-| `live-aes.adl` | the ARM rendering every frame itself, at the real machine's speed | a second's pause, the orbit once, then `FRAMES=&00FA CS=&nnnn`. Beebium gives CS=&077C (1916 cs, 13.05 fps; it was &082F, 11.93 fps, before the culling work) |
+| `live-aes.adl` | the ARM rendering every frame itself, at the real machine's speed | a second's pause, the orbit once, then `FRAMES=&00FA CS=&nnnn`. Beebium gives CS=&0642 (1602 cs, 15.61 fps; &082F, 11.93 fps, before the culling work) |
 | `live-orbit-aes.adl` | `live-aes` looping for ever: a demo | the live orbit until Break |
 | `stream-aes.adl` | host code runs from `*RUN` of an `&FFFF2000` file; raw R1 stream, ARM to host, 16 KB; the real host's speed | `HOST EOR=D2 CS=&0012`, `ARM  EOR=D2`, `Finished after ...`. The two EORs must match; CS is the time in hex centiseconds (18 in Beebium) |
 
@@ -178,27 +178,38 @@ The ARM streams one recorded orbit of planetoid-1's terrain
 (`game/data/terrain-mode2.bin`: 250 frames, 72.6 lines a frame on average,
 159 at most) over the raw Tube. The host's frame:
 
-1. Receive the whole frame into a buffer (so a live ARM can start the next).
-2. Clear the back buffer in shadow RAM, from the page holding the highest
-   row that buffer had last time down to the bottom of the screen.
+1. Receive the whole frame into buffers (so a live ARM can start the next):
+   the lines, then the clear for the buffer it goes into.
+2. Clear the cells the clear names in the back buffer: the character cells
+   the frame drawn there last time could have touched, as runs (screen
+   address, cells), with an unrolled `STA (zp),Y`. (The first frames, or
+   more than 200 runs, clear it all.)
 3. Draw the lines with `line2`.
 4. Wait for vsync (OSBYTE 19) and flip the buffers through ACCCON:
    bit 0 picks the buffer shown, bit 2 the one the CPU writes.
 
 ![A terrain frame drawn by the emulated Master 128 and AES](../images/target-terrain-frame-beebium.png)
 
-* **Measured:** 250 frames in 19.2 s, **13.0 fps**, when the host drew
-  each line as it arrived. Reading the frame first costs a little (12.65
-  fps) but frees the ARM sooner. A frame alternates between 3 and 4 vsyncs.
-* **Clear:** about 63k cycles. Clearing the whole 20 KB costs 110k.
-* **Receive and draw:** 58–80k cycles.
+* **Measured:** 250 frames in 16.3 s, **15.31 fps** (13.0 when the host
+  cleared every row below the highest line, and drew each line as it
+  arrived).
+* **Clear:** about 34k cycles (63k for every row below the highest line;
+  110k for the whole 20 KB).
+* **Draw:** 48–93k cycles; reading the frame 6–15k.
 * **Exactness:** frame 249, left in main RAM, matches py65 drawing the same
   lines pixel for pixel. So the Tube transfer, the clear and the flip
   corrupt nothing.
-* **Next savings:** the clear is still the largest single cost.
-  * Erasing by redrawing the previous lines with STA #0 touches only the
-    bytes that were drawn.
-  * A playfield shorter than 256 rows would also help.
+* **The cells to clear** (`phgame.dirty`, and `arm/dirty.s` exactly): for
+  each pixel along a line's major axis, the cells of both floor and ceil of
+  the exact minor coordinate. Any Bresenham line, `line2` among them, puts
+  its pixel at one of the two (`tests/test_dirty.py` checks `line2` in
+  py65), so the set holds every byte written, and is about 12% larger than
+  the cells actually drawn. The recorded orbit's stream carries them from
+  Python.
+* **Tried and dropped:** `line2` recording the runs as it draws (where a
+  line enters and leaves each character row) frees the ARM of the work,
+  but the runs are per line and overlap: the host's frame grew by about
+  18k cycles, the headroom sprites will need.
 
 ## Multiplying on the ARM1
 
@@ -266,14 +277,21 @@ The culling funnel, per frame on average over the orbit:
 | Groups ordered and scanned | 72 | 34 |
 | Pass 2 samples | 2966 | about 1700 (replayed, or walked) |
 
-* **Per frame (emulated, consecutive frames):** stage 1 (1 and 2) 26–30
-  ms, ordering about 1 ms, the skyline 26–30 ms; in all **54–61 ms**, from
+* **Per frame (emulated, consecutive frames):** stage 1 (1 and 2) 25–30
+  ms, ordering about 1 ms, the skyline 25–29 ms: about **56 ms**, from
   76–90 ms. A profile single-stepping the ARM (every instruction's ticks,
-  by label) found where to cut.
-* **Live:** `arm/live.s` renders the orbit's 250 poses and streams them to
-  `hframe`: **13.05 fps**, the same as the recorded orbit: the host is now
-  the limit, and the ARM has about 20 ms a frame to spare. The last frame
-  matches the reference pixel for pixel.
+  by label) found where to cut. Stage 1 also keeps each face's front test
+  and each bin's horizon test while they must hold: the eye moves at most
+  511 a frame, so |n.eye - offset| >= k 2^23 cannot change sign for k
+  frames; a clock that jumps when the eye moves further ends them all.
+* **Live:** `arm/live.s` renders a frame, copies it (lines, then the clear
+  for its buffer) to a send buffer, and works out the frame's own dirty
+  cells (`arm/dirty.s`, 6–7 ms) while sending, through `pump`, whatever R1
+  has room for. **15.61 fps**; the last frame matches the reference pixel
+  for pixel. The ARM is the limit: 56 ms rendering, about 7 ms on the dirty
+  cells and 2.6 ms writing the 480 or so bytes to the Tube (about 5 us a
+  byte on the ARM's side, room or not). The host works about 103k cycles of
+  the 130k a frame.
 * **Where the time goes:** memory. An N cycle is twice an S cycle, so each
   load costs as much as four ALU instructions. The skyline's sampling is
   about 3.5 µs a sample in each pass.

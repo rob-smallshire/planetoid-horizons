@@ -20,7 +20,7 @@ LOAD_ADDRESS = 0x8000
 LAYOUT = Layout(ctx=0x60000, stack_top=0x5FF00, work=0x61000, geom=0xA000, squares=0x200000)
 
 
-def build_live(out_dirpath: Path, loops: int = 1, name: str = "live") -> ArmBinary:
+def build_live(out_dirpath: Path, loops: int = 1, name: str = "live", extra_defines: dict | None = None) -> ArmBinary:
     """The ARM program, rendering the orbit's poses ``loops`` times (0: for ever)."""
     g = Geometry.load(GEOMETRY_FILEPATH)
     places = LAYOUT.place(g)
@@ -32,7 +32,7 @@ def build_live(out_dirpath: Path, loops: int = 1, name: str = "live") -> ArmBina
     (data_dirpath / "live-context.bin").write_bytes(context(g, g.poses[0], 0, places))
     defines = dict(GEOM=LAYOUT.geom, CTX=LAYOUT.ctx, STACK_TOP=LAYOUT.stack_top, SQUARES=LAYOUT.squares,
                    WORK=LAYOUT.work, WORK_END=(places["end"] + 31) & ~31, NPOSES=len(g.poses), LOOPS=loops,
-                   CTX_LINES=CTX["LINES"], CTX_BYTES=CTX_BYTES)
+                   CTX_LINES=CTX["LINES"], CTX_BYTES=CTX_BYTES, **(extra_defines or {}))
     arm = GAME_DIRPATH / "arm"
     b = build([arm / "live.s", arm / "render.s", arm / "dirty.s", arm / "qsmul.s", arm / "udiv.s"], out_dirpath / name, name,
               LOAD_ADDRESS, include_dirpaths=[data_dirpath], defines=defines)
