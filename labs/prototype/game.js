@@ -424,12 +424,21 @@ function update() {
 }
 
 function fireLaser() {
+  // A straight beam (it does not follow the curvature), aimed along the chord
+  // to the point at the ship's own altitude at the beam's full range, so it
+  // ends level with raiders flying at your height. A truly level beam would
+  // climb away from the falling-away planet: by mid-range it is ~0.1 R above
+  // anything at your altitude. Range is measured as arc length at your altitude.
   const s = G.ship;
-  const start = mul(s.u, s.alt), dir = s.h; // straight, ignoring curvature
-  let end = add(start, mul(dir, LASER_RANGE));
-  const n = Math.ceil(LASER_RANGE / 0.008);
+  const start = mul(s.u, s.alt);
+  const phi = LASER_RANGE / s.alt;
+  const target = mul(add(mul(s.u, Math.cos(phi)), mul(s.h, Math.sin(phi))), s.alt);
+  const chord = len(sub(target, start));
+  const dir = mul(sub(target, start), 1 / chord);
+  let end = target;
+  const n = Math.ceil(chord / 0.008);
   for (let i = 1; i <= n; i++) {
-    const p = add(start, mul(dir, LASER_RANGE * i / n));
+    const p = add(start, mul(dir, chord * i / n));
     if (insideTerrain(p)) { end = p; break; }
   }
   // the first raider within reach of the beam
@@ -755,6 +764,7 @@ fetch('../out/proto/planetoid.json')
         }
       }
       window.__crossStats = { shown, onScreen, oldShown };
+      if (new URLSearchParams(location.search).has('fire')) fireLaser();
       render();
       document.getElementById('status').textContent =
         `t=${G.t.toFixed(1)}s score=${G.score} lives=${G.lives} raiders=${G.raiders.length} ` +
@@ -762,6 +772,7 @@ fetch('../out/proto/planetoid.json')
         ['ground', 'carried', 'falling', 'cargo', 'lost'].map((k) => `${k}=${G.humans.filter((h) => h.state === k).length}`).join(' ') +
         ` alt=${G.ship.alt.toFixed(3)} clear=${G.ship.camClear.toFixed(3)} terrain=${terrainR(G.ship.u).toFixed(3)}` +
         ` cross=${window.__crossStats ? window.__crossStats.shown + '/' + window.__crossStats.onScreen + ' (skyline test: ' + window.__crossStats.oldShown + ')' : ''}` +
+        ` laser=${G.lasers.length ? len(sub(G.lasers[0].b, G.lasers[0].a)).toFixed(3) : '-'}` +
         ` footY=${(project(mul(G.ship.u, terrainR(G.ship.u))) || { y: NaN }).y.toFixed(1)} shipY=${(project(mul(G.ship.u, G.ship.alt)) || { y: NaN }).y.toFixed(1)}`;
       return;
     }

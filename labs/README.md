@@ -103,7 +103,13 @@ Keys:
 * <kbd>Z</kbd>/<kbd>X</kbd> bank left and right, <kbd>K</kbd>/<kbd>M</kbd>
   climb and descend (altitude holds without input), <kbd>Space</kbd> thrust
   (speed decays to a hover).
-* <kbd>;</kbd> laser: straight, range-limited, stopped by terrain.
+* <kbd>;</kbd> laser: straight, range-limited and stopped by terrain. It is
+  aimed along the chord to the point at your own altitude at full range
+  (0.8R of arc), about 20° below level at cruise. A truly level straight
+  beam climbs away from the curving planetoid: from 1.12R it is about 0.1R
+  above anything at your altitude by mid-range, and its vanishing point is
+  above the top of the screen. The chord beam's vanishing point is about
+  row 100, midway between the ship and the HUD.
 * <kbd>L</kbd> bomb: ballistic under central gravity, lofted, so it can
   reach motherships above the 1.45R ceiling. Motherships take three hits.
 * <kbd>A</kbd> terrain-following assist, which only ever adds climb;
