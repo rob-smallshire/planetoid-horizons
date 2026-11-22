@@ -158,6 +158,11 @@ Rules (Defender's loop):
   4 s from 0.2R up, about 11 s from 0.65R. Catch it (250), then fly low to
   set it down (500). A human dropped from more than 0.12R above the ground
   dies on landing unless caught (`HUMAN` in `game.js`).
+* Tractor beam: a falling human inside a cone under the ship (0.15R deep,
+  30° half-angle, 0.02R base radius) is pulled up at 0.2R/s and caught on
+  contact, shown as a dotted cyan beam. Lose it and it falls again from
+  where it is. The test is one subtraction, two dot products and a compare
+  per falling human (`TRACTOR` in `game.js`).
 * Terrain or a raider costs a life. Raider 150, mothership 1000.
 
 Testing hooks:

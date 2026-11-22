@@ -603,16 +603,36 @@ function updateRaiders() {
   G.raiders = G.raiders.filter((r) => !r.docked);
 }
 
+// Tractor beam: a cone hanging under the ship (range below, half-angle, plus a
+// small radius right under the ship). Testing it is one subtraction, two dot
+// products and a compare per falling human.
+const TRACTOR = { range: 0.15, halfAngle: 30 * Math.PI / 180, base: 0.02, pull: 0.2, capture: 0.03 };  // R, rad, R, R/s, R
+function inTractorCone(s, p) {
+  const rel = sub(p, mul(s.u, s.alt));
+  const below = -dot(rel, s.u);
+  if (below < -TRACTOR.capture || below > TRACTOR.range) return false;
+  const lateral = len(add(rel, mul(s.u, below)));
+  return lateral <= TRACTOR.base + Math.max(0, below) * Math.tan(TRACTOR.halfAngle);
+}
+
 function updateHumans() {
   const s = G.ship;
   for (const h of G.humans) {
     if (h.state === 'carried' && h.carrier) { h.d = h.carrier.d; h.r = h.carrier.alt - 0.02; }
-    else if (h.state === 'falling') {
-      h.v = Math.min(HUMAN.fallTerminal, h.v + HUMAN.fallAccel * DT); h.r -= h.v * DT;
+    else if (h.state === 'falling' || h.state === 'tractor') {
       const ground = terrainR(h.d);
-      if (s.dead <= 0 && !s.cargo && len(sub(mul(h.d, h.r), mul(s.u, s.alt))) < 0.04) {
-        h.state = 'cargo'; s.cargo = h; G.score += 250;
-      } else if (h.r <= ground) {
+      if (s.dead <= 0 && !s.cargo && inTractorCone(s, mul(h.d, h.r))) {
+        // the tractor beam pulls the human up towards the ship
+        h.state = 'tractor';
+        const shipP = mul(s.u, s.alt), pos = mul(h.d, h.r), toShip = sub(shipP, pos), dist = len(toShip);
+        const np = dist <= TRACTOR.pull * DT ? shipP : add(pos, mul(toShip, TRACTOR.pull * DT / dist));
+        h.r = len(np); h.d = mul(np, 1 / h.r); h.v = 0;
+        if (dist < TRACTOR.capture) { h.state = 'cargo'; s.cargo = h; G.score += 250; }
+        continue;
+      }
+      if (h.state === 'tractor') { h.state = 'falling'; h.dropFrom = h.r; } // lost the beam: falls again from here
+      h.v = Math.min(HUMAN.fallTerminal, h.v + HUMAN.fallAccel * DT); h.r -= h.v * DT;
+      if (h.r <= ground) {
         if ((h.dropFrom ?? h.r) - ground > HUMAN.safeDrop) { h.state = 'lost'; G.lost += 1; explode(mul(h.d, ground), [YELLOW, MAGENTA], 6, 0.04); }
         else { h.state = 'ground'; h.r = ground; }
       }
@@ -672,6 +692,11 @@ function render() {
     if (a && b) line(a.x, a.y, b.x, b.y, (Math.floor(G.t * 25) & 1) ? WHITE : YELLOW);
   }
   for (const p of G.particles) { const pr = project(p.p); if (pr) plot(pr.x, pr.y, p.c); }
+  for (const h of G.humans) {
+    if (h.state !== 'tractor' || s.dead > 0) continue;
+    let k = 0;
+    walkEdge(mul(s.u, s.alt), mul(h.d, h.r), (x, y) => { if ((k++ >> 1) % 2 === 0 && (Math.floor(G.t * 12) + k) % 3) plot(x, y, CYAN); });
+  }
 
   // the ship
   if (s.dead <= 0 && !(s.invuln > 0 && Math.floor(G.t * 8) % 2)) {
@@ -718,7 +743,7 @@ function drawHud() {
   };
   for (const m of G.motherships) if (m.hp > 0) add_(mul(m.d, MOTHERSHIP_ALT), MAGENTA);
   for (const r of G.raiders) add_(mul(r.d, r.alt), r.carrying ? ((Math.floor(G.t * 6) & 1) ? YELLOW : GREEN) : GREEN);
-  for (const h of G.humans) if (h.state === 'ground' || h.state === 'falling') add_(mul(h.d, h.r), YELLOW);
+  for (const h of G.humans) if (h.state === 'ground' || h.state === 'falling' || h.state === 'tractor') add_(mul(h.d, h.r), YELLOW);
   // our own ship: a white stick at the centre, its height our altitude above the datum
   if (s.dead <= 0) contacts.push({ u: 0, v: 0, hgt: s.alt - D.R, c: WHITE });
   contacts.sort((a, b) => b.v - a.v);
@@ -831,6 +856,13 @@ fetch('../out/proto/planetoid.json')
       }
       window.__crossStats = { shown, onScreen, oldShown };
       if (new URLSearchParams(location.search).has('fire')) fireLaser();
+      if (new URLSearchParams(location.search).has('tractortest')) {
+        // a human falling 0.08 R below and 0.03 R to the side of the ship: inside the cone
+        const sh = G.ship, side = cross(sh.h, sh.u), hu = G.humans[0];
+        const p0 = add(mul(sh.u, sh.alt - 0.08), mul(side, 0.03));
+        hu.state = 'falling'; hu.r = len(p0); hu.d = mul(p0, 1 / hu.r); hu.v = 0; hu.dropFrom = hu.r;
+        for (let i = 0; i < (Number(new URLSearchParams(location.search).get('tticks')) || 6); i++) update();
+      }
       if (new URLSearchParams(location.search).has('raiderbeside')) {
         const sh = G.ship, side = cross(sh.h, sh.u);
         G.raiders.push({ d: unit(add(sh.u, mul(side, 0.06 / sh.alt))), alt: sh.alt, state: 'patrol', target: null, carrying: null, phase: Math.PI });
@@ -839,7 +871,7 @@ fetch('../out/proto/planetoid.json')
       document.getElementById('status').textContent =
         `t=${G.t.toFixed(1)}s score=${G.score} lives=${G.lives} raiders=${G.raiders.length} ` +
         `(${G.raiders.map((r) => r.state).join(',')}) humans: ` +
-        ['ground', 'carried', 'falling', 'cargo', 'lost'].map((k) => `${k}=${G.humans.filter((h) => h.state === k).length}`).join(' ') +
+        ['ground', 'carried', 'falling', 'tractor', 'cargo', 'lost'].map((k) => `${k}=${G.humans.filter((h) => h.state === k).length}`).join(' ') +
         ` alt=${G.ship.alt.toFixed(3)} clear=${G.ship.camClear.toFixed(3)} terrain=${terrainR(G.ship.u).toFixed(3)}` +
         ` cross=${window.__crossStats ? window.__crossStats.shown + '/' + window.__crossStats.onScreen + ' (skyline test: ' + window.__crossStats.oldShown + ')' : ''}` +
         ` speed=${G.ship.speed.toFixed(3)} along=${dot(sub(G.ship.u, window.__u0), window.__h0).toFixed(3)}` +
