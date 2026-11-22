@@ -1,0 +1,313 @@
+"""A MODE 2 game-screen simulation: terrain, sprites and the scanner.
+
+What the BBC would show, frame by frame, along one great-circle orbit:
+
+* terrain lines as the agreed ARM hidden-line method draws them
+  (``hlr`` "horizon-owner", including its small errors), in red at MODE 2's
+  160x256 wide pixels;
+* sprites for the ship, raiders, motherships and humans: original designs
+  (not copies of Acornsoft's), pre-scaled to a few size steps and
+  pre-rotated to five angles so they stand normal to the planetoid's gravity,
+  drawn whole or not at all, depending on whether their anchor point is
+  visible (the whole-sprite occlusion test of docs/runtime/game-budget.md);
+* the scanner: a player-centred stereographic projection of the hemisphere
+  around the ship, forward up, in the reserved band at the top of the
+  screen above a blue line. Contacts on the far hemisphere are not shown.
+"""
+
+from __future__ import annotations
+
+import math
+from functools import lru_cache
+from pathlib import Path
+
+import numpy as np
+
+from .budget import Camera, _look_at, _ray_occluded, write_ppm
+from .hlr import evaluate
+from .objects import BBC, SIZES, Placed, attack_objects, player_ship, scatter_objects
+from .rng import Rng
+from .sampling import tangent_frame
+from .validate import Brep
+
+H = 256
+NDC_ASPECT = 320 / 256  # the camera's projection (as in budget.py)
+
+
+class ScreenMode:
+    """A screen mode and palette. ``colours`` maps each logical colour to one
+    physical colour, or to a pair drawn as a checkerboard dither (baked into
+    pre-rendered sprites, so free at runtime)."""
+
+    def __init__(self, name, width, native, colours, note=""):
+        self.name, self.width, self.native, self.colours, self.note = name, width, native, colours, note
+        self.pixel_aspect = (4 / 3) * (H / width)  # pixel width in row heights on a 4:3 display
+
+    def rgb(self, logical: str, i: int, j: int) -> np.ndarray:
+        c = self.colours[logical]
+        if isinstance(c, tuple):
+            c = c[(i + j) & 1]
+        return C[c]
+
+    def solid(self, logical: str) -> np.ndarray:
+        c = self.colours[logical]
+        return C[c[0] if isinstance(c, tuple) else c]
+
+
+_ALL = ("red", "green", "blue", "yellow", "magenta", "cyan", "white")
+MODES = {
+    "mode2": ScreenMode("MODE 2", 160, _ALL, {**{c: c for c in _ALL}, "terrain": "red", "scanner": "blue"}),
+    "mode1-rgbk": ScreenMode("MODE 1, RGBK", 320, ("red", "green", "blue"), {
+        "red": "red", "green": "green", "blue": "blue",
+        "yellow": ("red", "green"), "magenta": ("red", "blue"), "cyan": ("green", "blue"),
+        "white": ("red", "green"), "terrain": "red", "scanner": "blue"},
+        "white is approximated by a red/green dither"),
+    "mode1-cmyk": ScreenMode("MODE 1, CMYK", 320, ("cyan", "magenta", "yellow"), {
+        "cyan": "cyan", "magenta": "magenta", "yellow": "yellow",
+        "red": ("yellow", "magenta"), "green": ("cyan", "yellow"), "blue": ("cyan", "magenta"),
+        "white": "yellow", "terrain": "magenta", "scanner": ("cyan", "magenta")},
+        "terrain in native magenta (a dithered single-pixel line would shimmer); white shown as yellow"),
+}
+SCANNER_ROWS = 64  # reserved band at the top
+ROTATIONS_DEG = (-30.0, -15.0, 0.0, 15.0, 30.0)
+SIZE_STEPS = {"raider": (4, 6, 9, 13), "mothership": (6, 9, 13, 18), "human": (4, 6, 8), "ship": (10,)}
+
+C = {k: np.array(v, np.uint8) for k, v in BBC.items()}
+
+
+# ---------------------------------------------------------------------------
+# Sprite designs: functions of (x, y) in units of the sprite's height, y up.
+# ---------------------------------------------------------------------------
+
+
+def _raider(x, y):
+    d = abs(x) / 0.5 + abs(y) / 0.5
+    if d <= 0.45:
+        return "yellow"
+    if d <= 1.0:
+        return "green"
+    return None
+
+
+def _mothership(x, y):
+    # Inverted Thargoid: a wide rim, a narrower dome above and a smaller keel below.
+    if -0.12 <= y <= 0.12 and abs(x) <= 1.25 - abs(y):
+        if abs(y) < 0.05 and (abs(x) % 0.42) < 0.12 and abs(x) < 1.0:
+            return "yellow"
+        return "magenta"
+    if 0.12 < y <= 0.5 and abs(x) <= 0.65 - 0.9 * (y - 0.12):
+        return "cyan"
+    if -0.45 <= y < -0.12 and abs(x) <= 0.8 + 1.6 * (y + 0.12):
+        return "magenta"
+    return None
+
+
+def _human(x, y):
+    # Inverted L: a stalk with a short arm at the top.
+    if abs(x) <= 0.14 and -0.5 <= y <= 0.5:
+        return "green" if y > 0.2 else "yellow" if y > -0.15 else "magenta"
+    if 0.28 <= y <= 0.5 and 0.0 <= x <= 0.42:
+        return "green"
+    return None
+
+
+def _ship(x, y):
+    # Seen from behind: an arrowhead pointing up the screen, exhaust at its base.
+    if -0.5 <= y <= 0.5 and abs(x) <= 1.1 * (0.5 - y):
+        if y < -0.32 and abs(x) < 0.3:
+            return "magenta"
+        return "white"
+    return None
+
+
+DESIGNS = {"raider": (_raider, 1.1), "mothership": (_mothership, 2.6), "human": (_human, 1.0), "ship": (_ship, 2.3)}
+
+
+@lru_cache(maxsize=None)
+def sprite(kind: str, height: int, rot_index: int, mode_key: str = "mode2") -> tuple[np.ndarray, np.ndarray, int, int]:
+    """A pre-rendered sprite: RGB, mask, and the anchor pixel (column, row).
+    Anchor is the centre, except for humans (their feet)."""
+    fn, width_in_heights = DESIGNS[kind]
+    mode = MODES[mode_key]
+    PIXEL_ASPECT = mode.pixel_aspect
+    theta = math.radians(ROTATIONS_DEG[rot_index])
+    extent = max(height, width_in_heights * height) * 1.2
+    cols = int(math.ceil(extent / PIXEL_ASPECT)) | 1
+    rows = int(math.ceil(extent)) | 1
+    img = np.zeros((rows, cols, 3), np.uint8)
+    mask = np.zeros((rows, cols), bool)
+    cx, cy = cols // 2, rows // 2
+    c, s = math.cos(theta), math.sin(theta)
+    for j in range(rows):
+        for i in range(cols):
+            # pixel centre in physical units (row heights), then sprite units
+            px, py = (i - cx) * PIXEL_ASPECT / height, (cy - j) / height
+            # rotate back into the upright design (positive theta leans the top right)
+            x, y = c * px - s * py, s * px + c * py
+            col = fn(x, y)
+            if col:
+                img[j, i] = mode.rgb(col, i, j)
+                mask[j, i] = True
+    if kind == "human":
+        # anchor at the feet: the lowest masked row of the stalk
+        feet_row = int(cy + 0.5 * height * c)
+        return img, mask, cx, min(rows - 1, feet_row)
+    return img, mask, cx, cy
+
+
+def blit(frame: np.ndarray, spr, x: float, y: float, top_row: int = 0) -> None:
+    img, mask, ax, ay = spr
+    W = frame.shape[1]
+    x0, y0 = int(round(x)) - ax, int(round(y)) - ay
+    rows, cols = mask.shape
+    for j in range(rows):
+        yy = y0 + j
+        if yy < top_row or yy >= H:
+            continue
+        for i in range(cols):
+            xx = x0 + i
+            if 0 <= xx < W and mask[j, i]:
+                frame[yy, xx] = img[j, i]
+
+
+# ---------------------------------------------------------------------------
+# Simulation
+# ---------------------------------------------------------------------------
+
+
+def _rasterise_runs(frame, runs, colour):
+    W = frame.shape[1]
+    for a, b in runs:
+        x0, y0 = (a[0] + 1) * W / 2, (1 - a[1]) * H / 2
+        x1, y1 = (b[0] + 1) * W / 2, (1 - b[1]) * H / 2
+        n = int(math.ceil(max(abs(x1 - x0), abs(y1 - y0)))) + 1
+        xs = np.clip(np.round(np.linspace(x0, x1, n)).astype(int), 0, W - 1)
+        ys = np.clip(np.round(np.linspace(y0, y1, n)).astype(int), 0, H - 1)
+        frame[ys, xs] = colour
+
+
+def _ellipse(frame, cx, cy, r_rows, mode, logical, top=0, bottom=H):
+    W = frame.shape[1]
+    for k in range(1440):
+        t = 2 * math.pi * k / 720
+        x = int(round(cx + r_rows * math.cos(t) / mode.pixel_aspect))
+        y = int(round(cy + r_rows * math.sin(t)))
+        if 0 <= x < W and top <= y < bottom:
+            frame[y, x] = mode.rgb(logical, x, y)
+
+
+def simulate(brep: Brep, cam: Camera, frames: int, frames_dirpath: Path, seed: int = 7, log=print,
+             mode_keys=("mode2",)) -> dict:
+    """Render ``frames`` frames for each screen mode into
+    ``frames_dirpath/<mode>/frameNNNNN.ppm``."""
+    R = float(brep.raw["scene"]["reference_radius"])
+    P = brep.vertices
+    T = brep.tri_indices
+    TA, TB, TC = P[T[:, 0]], P[T[:, 1]], P[T[:, 2]]
+    TN = np.cross(TB - TA, TC - TA)
+    tan_h = math.tan(math.radians(cam.hfov_deg) / 2)
+
+    log("  terrain hidden lines (horizon-owner) ...")
+    terrain = evaluate(brep, cam, circles=1, frames_per_circle=frames, seed=seed, record=True,
+                       algorithms=["horizon-owner"])
+
+    rng = Rng(seed)  # same orbit as hlr.evaluate
+    start = np.array(rng.unit_vector())
+    heading, _ = tangent_frame(start, rng.uniform(0, 2 * math.pi))
+    objs = scatter_objects(brep, Rng(seed + 1), raiders=24, motherships=4, humans=40)
+    for c in range(6):  # clusters along the flight path
+        objs += attack_objects(brep, Rng(seed * 1000 + c), start, heading, 2 * math.pi * c / 6, raiders=4)
+    centres = [o.world.mean(axis=0) if o.category != "human" else o.world[0] for o in objs]
+    phases = Rng(seed + 2)
+    bob = [phases.uniform(0, 2 * math.pi) for _ in objs]
+
+    for mk in mode_keys:
+        (frames_dirpath / mk).mkdir(parents=True, exist_ok=True)
+    stats = {"sprites_drawn": 0, "sprites_hidden": 0}
+    for k in range(frames):
+        s = 2 * math.pi * k / frames
+        up_dir = math.cos(s) * start + math.sin(s) * heading
+        fwd = -math.sin(s) * start + math.cos(s) * heading
+        ship = cam.altitude * R * up_dir
+        eye = ship - cam.back * R * fwd + cam.up * R * up_dir
+        target = ship + cam.ahead * R * fwd - cam.look_drop * R * up_dir
+        right, cup, cfwd = _look_at(eye, target, up_dir)
+
+        def project_ndc(p):
+            q = p - eye
+            z = q @ cfwd
+            if z <= cam.near * R:
+                return None
+            return (q @ right) / (z * tan_h), (q @ cup) / (z * tan_h / NDC_ASPECT), z
+
+        fr = terrain[k]
+        tri_front = ((TA - eye) * TN).sum(1) < 0
+        occ = (TA[tri_front], (TB - TA)[tri_front], (TC - TA)[tri_front])
+
+        # Sprite candidates and whole-sprite visibility (mode independent).
+        cands = []
+        for o, c0, ph in zip(objs, centres, bob):
+            radial = c0 / np.linalg.norm(c0)
+            c = c0 + (0.006 * R * math.sin(8 * s + ph) * radial if o.category == "raider" else 0)
+            pn = project_ndc(c)
+            if pn is None or abs(pn[0]) > 1.1 or abs(pn[1]) > 1.1:
+                continue
+            cands.append((pn[2], o.category, c, radial, pn))
+        cands.sort(key=lambda t: -t[0])
+        anchors = np.array([c for _, _, c, _, _ in cands]) if cands else np.zeros((0, 3))
+        vis = ~_ray_occluded(eye, anchors, *occ) if len(anchors) else np.zeros(0, bool)
+        stats["sprites_drawn"] += int(vis.sum())
+        stats["sprites_hidden"] += int((~vis).sum())
+
+        for mk in mode_keys:
+            mode = MODES[mk]
+            W = mode.width
+            to_px = lambda pn: ((pn[0] + 1) * W / 2, (1 - pn[1]) * H / 2)
+            frame = np.zeros((H, W, 3), np.uint8)
+            _rasterise_runs(frame, fr.runs["horizon-owner"]["ok"] + fr.runs["horizon-owner"]["false_drawn"],
+                            mode.solid("terrain"))
+            for (z, cat, c, radial, pn), v in zip(cands, vis):
+                if not v:
+                    continue
+                h_px = 2 * SIZES[cat] * R / z * (H / 2) / (tan_h / NDC_ASPECT)
+                steps = SIZE_STEPS[cat]
+                if h_px < steps[0] * 0.5:
+                    continue  # too far: a dot on the scanner only
+                height = min(steps, key=lambda st: abs(st - h_px))
+                x, y = to_px(pn)
+                tip = project_ndc(c + 0.01 * R * radial)
+                ang = 0.0
+                if tip:
+                    tx, ty = to_px(tip)
+                    ang = math.degrees(math.atan2((tx - x) * mode.pixel_aspect, -(ty - y)))
+                ri = min(range(len(ROTATIONS_DEG)), key=lambda i: abs(ROTATIONS_DEG[i] - ang))
+                blit(frame, sprite(cat, height, ri, mk), x, y, top_row=SCANNER_ROWS)
+            sx, sy = to_px(project_ndc(ship))
+            blit(frame, sprite("ship", SIZE_STEPS["ship"][0], 2, mk), sx, sy, top_row=SCANNER_ROWS)
+
+            # Scanner band.
+            frame[:SCANNER_ROWS] = 0
+            for x in range(W):
+                frame[SCANNER_ROWS - 1, x] = mode.rgb("scanner", x, SCANNER_ROWS - 1)
+            scx, scy, sr = W / 2, SCANNER_ROWS / 2 - 1, SCANNER_ROWS / 2 - 4
+            _ellipse(frame, scx, scy, sr, mode, "scanner", 0, SCANNER_ROWS - 1)
+            side = np.cross(up_dir, fwd)
+            for o, c0 in zip(objs, centres):
+                d = c0 / np.linalg.norm(c0)
+                cos_t = float(d @ up_dir)
+                if cos_t < 0:
+                    continue  # far hemisphere: not shown
+                theta = math.acos(min(1.0, cos_t))
+                tx, ty = float(d @ side), float(d @ fwd)
+                nrm = math.hypot(tx, ty)
+                if nrm < 1e-12:
+                    continue
+                r = math.tan(theta / 2)  # stereographic: 1 at 90 degrees
+                xi = int(round(scx - r * sr * (tx / nrm) / mode.pixel_aspect))
+                yi = int(round(scy - r * sr * (ty / nrm)))
+                col = {"raider": "green", "mothership": "magenta", "human": "yellow"}[o.category]
+                if 0 <= xi < W and 0 <= yi < SCANNER_ROWS - 1:
+                    frame[yi, xi] = mode.solid(col)
+            frame[int(round(scy)), int(round(scx))] = mode.solid("white")
+            write_ppm(frame, frames_dirpath / mk / f"frame{k:05d}.ppm")
+    return stats

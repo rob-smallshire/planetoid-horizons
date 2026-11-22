@@ -10,6 +10,7 @@
     phgeom video OUT.brep.json [--camera oblique] [-o orbit.mp4]  looping one-orbit video (needs ffmpeg)
     phgeom hlr OUT.brep.json [--video DIR]   score selection-only hidden-line algorithms against exact
     phgeom game-budget OUT.brep.json [--video DIR]   whole-scene budget: terrain, ship, raiders, motherships, humans
+    phgeom sim OUT.brep.json [--modes mode2,mode1-rgbk,mode1-cmyk]   game-screen videos with sprites and scanner
 
 The exact tool is found at labs/geometry/cgal/build/phbrep, or $PHBREP.
 """
@@ -186,6 +187,14 @@ def main(argv: list[str] | None = None) -> int:
     gb.add_argument("--video", type=Path, help="render one-orbit attack-scenario videos in MODE 5 and MODE 2 colours")
     gb.add_argument("--video-frames", type=int, default=375)
 
+    si = sub.add_parser("sim", help="looping game-screen videos: terrain, sprites and scanner, per screen mode")
+    si.add_argument("brep", type=Path)
+    si.add_argument("--camera", default="oblique")
+    si.add_argument("--frames", type=int, default=375)
+    si.add_argument("--modes", default="mode2,mode1-rgbk,mode1-cmyk")
+    si.add_argument("--seed", type=int, default=7)
+    si.add_argument("-o", "--output", type=Path, default=OUT_DIRPATH)
+
     a = ap.parse_args(argv)
     if a.cmd == "scene":
         scene = make_scene(a.name, a.seed, a.primaries, a.secondaries, a.params)
@@ -278,6 +287,26 @@ def main(argv: list[str] | None = None) -> int:
                                     "-i", str(Path(d) / "frame%05d.ppm"), "-vf", f"scale=iw*{sx}:ih*3:flags=neighbor",
                                     "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "12", str(out)], check=True)
                 print(out)
+        return 0
+    if a.cmd == "sim":
+        import tempfile
+
+        from .budget import CAMERAS
+        from .sim import MODES, simulate
+
+        brep = Brep.load(a.brep)
+        keys = a.modes.split(",")
+        a.output.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory() as d:
+            stats = simulate(brep, CAMERAS[a.camera], a.frames, Path(d), a.seed, mode_keys=keys)
+            for mk in keys:
+                sx = 1920 // MODES[mk].width // 2  # 960 pixels wide
+                out = a.output / f"{brep.raw['name']}-{a.camera}-sim-{mk}.mp4"
+                subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", "25",
+                                "-i", str(Path(d) / mk / "frame%05d.ppm"), "-vf", f"scale=iw*{sx}:ih*3:flags=neighbor",
+                                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "12", str(out)], check=True)
+                print(out)
+        print(stats)
         return 0
     if a.cmd == "budget":
         from .budget import CAMERAS, frame_svg, measure, report
