@@ -29,13 +29,16 @@
         .equ    CTX_MOVED, 124
         .equ    CTX_BINS, 128
         .equ    CTX_NBINS, 132
-        .equ    CTX_VISBINS, 136
+        .equ    CTX_FLIST, 136
         .equ    CTX_ESTAMP, 140
         .equ    CTX_BINPTR, 144
         .equ    CTX_BINLEFT, 148
-        .equ    CTX_VISEND, 152
-        .equ    CTX_ELIST, 156
-        .equ    CTX_ELEFT, 160
+        .equ    CTX_FEND, 152
+        .equ    CTX_ELEN, 156
+        .equ    CTX_BFLAGS, 160
+        .equ    CTX_WL, 2048
+        .equ    CTX_WR, 2064
+        .equ    CTX_WB, 2080
         .equ    CTX_RFX, 164
         .equ    CTX_RFY, 168
         .equ    CTX_GLIST, 172
@@ -61,7 +64,7 @@
         .equ    MAX_LINES, 1024
         .equ    TOL, 8
         .equ    BIN_BYTES, 64
-        .equ    FACE_BYTES, 32
+        .equ    FACE_BYTES, 64
         .equ    EDGE_BYTES, 32
 
 @ rd = ra * rb, both 16-bit signed (quarter squares); t1, t2 are scratch. rd may be ra.
@@ -106,10 +109,69 @@ project_frame:
         str     r0, [r10, #CTX_BINPTR]
         ldr     r0, [r10, #CTX_NBINS]
         str     r0, [r10, #CTX_BINLEFT]
-        ldr     r0, [r10, #CTX_VISBINS]
-        str     r0, [r10, #CTX_VISEND]
+        ldr     r0, [r10, #CTX_FLIST]
+        str     r0, [r10, #CTX_FEND]
+        .irp    j, 0, 4, 8              @ the side planes in world space: W.p - K
+        ldr     r5, [r10, #CTX_BASIS + \j]
+        ldr     r6, [r10, #CTX_BASIS + 12 + \j]
+        ldr     r7, [r10, #CTX_BASIS + 24 + \j]
+        ldr     r1, [r10, #CTX_FX]
+        qmul    r8, r5, r1, r2, r3      @ fx row0
+        mov     r9, r7, lsl #10
+        add     r9, r9, r7, lsl #8      @ 1280 row2
+        add     r0, r9, r8
+        mov     r0, r0, asr #14
+        str     r0, [r10, #CTX_WL + \j]
+        sub     r0, r9, r7
+        sub     r0, r0, r8
+        mov     r0, r0, asr #14
+        str     r0, [r10, #CTX_WR + \j]
+        ldr     r1, [r10, #CTX_FY]
+        qmul    r8, r6, r1, r2, r3      @ fy row1
+        rsb     r0, r7, r7, lsl #11     @ 2047 row2
+        add     r0, r0, r8
+        mov     r0, r0, asr #14
+        str     r0, [r10, #CTX_WB + \j]
+        .endr
+        add     r0, r10, #CTX_EYE
+        ldmia   r0, {r7, r8, r9}
+        .irp    w, CTX_WL, CTX_WR, CTX_WB
+        add     r0, r10, #\w
+        ldmia   r0, {r4, r5, r6}
+        qmul    r12, r4, r7, r2, r3
+        qmul    r1, r5, r8, r2, r3
+        add     r12, r12, r1
+        qmul    r1, r6, r9, r2, r3
+        add     r12, r12, r1
+        str     r12, [r10, #\w + 12]
+        .endr
+        add     r0, r10, #CTX_EYE       @ |eye| + 1, for the horizon test
+        ldmia   r0, {r1, r2, r3}
+        ldr     r1, [r11, r1, lsl #3]
+        ldr     r2, [r11, r2, lsl #3]
+        ldr     r3, [r11, r3, lsl #3]
+        add     r0, r1, r2
+        add     r0, r0, r3
+        bl      isqrt
+        add     r0, r0, #1
+        str     r0, [r10, #CTX_ELEN]
 bin_loop:
         ldr     r4, [r10, #CTX_BINPTR]
+        add     r0, r4, #32             @ beyond the horizon: axis.eye + spread |eye| <= least << 14
+        ldmia   r0, {r5, r6, r7, r8, r9}
+        ldr     r1, [r10, #CTX_EYE]
+        qmul    r12, r5, r1, r2, r3
+        ldr     r1, [r10, #CTX_EYE + 4]
+        qmul    r0, r6, r1, r2, r3
+        add     r12, r12, r0
+        ldr     r1, [r10, #CTX_EYE + 8]
+        qmul    r0, r7, r1, r2, r3
+        add     r12, r12, r0
+        ldr     r1, [r10, #CTX_ELEN]
+        qmul    r0, r8, r1, r2, r3
+        add     r12, r12, r0
+        cmp     r12, r9
+        ble     bin_out
         ldmia   r4, {r5, r6, r7}        @ the centre, to camera space as to_cam does
         ldr     r0, [r10, #CTX_EYE]
         sub     r5, r5, r0
@@ -131,6 +193,7 @@ bin_loop:
         ldr     r8, [r4, #12]
         cmn     r0, r8
         blt     bin_out
+        mov     r9, #0                  @ the side planes it straddles: bit 0 left, 1 right, 2 bottom
         ldr     r1, [r10, #CTX_FX]
         qmul    r0, r5, r1, r2, r3      @ fx x
         mov     r1, r7, lsl #10
@@ -139,10 +202,14 @@ bin_loop:
         add     r2, r1, r0
         cmn     r2, r8
         blt     bin_out
+        cmp     r2, r8
+        orrlt   r9, r9, #1
         sub     r2, r1, r0
         sub     r2, r2, r7
         cmn     r2, r8
         blt     bin_out
+        cmp     r2, r8
+        orrlt   r9, r9, #2
         ldr     r1, [r10, #CTX_FY]
         qmul    r0, r6, r1, r2, r3      @ fy y
         mov     r1, r7, lsl #11         @ 2048 z
@@ -154,10 +221,10 @@ bin_loop:
         sub     r2, r2, r7
         cmn     r2, r8
         blt     bin_out
-        ldr     r0, [r10, #CTX_VISEND]  @ in view: note it, and test its faces
-        str     r4, [r0], #4
-        str     r0, [r10, #CTX_VISEND]
-        ldr     r4, [r4, #24]           @ its face list
+        cmp     r2, r8
+        orrlt   r9, r9, #4
+        str     r9, [r10, #CTX_BFLAGS]
+        ldr     r4, [r4, #24]           @ in view: test its faces
         ldr     r6, [r10, #CTX_BINPTR]
         ldr     r6, [r6, #28]           @ and count
         add     r12, r10, #CTX_EYE
@@ -166,7 +233,7 @@ bin_loop:
         blt     bin_out
         ldr     r5, [r4], #4            @ face index
         ldr     r12, [r10, #CTX_FACES]
-        add     r12, r12, r5, lsl #5
+        add     r12, r12, r5, lsl #6
         ldr     r0, [r12]
         qmul    r1, r0, r7, r2, r3
         ldr     r0, [r12, #4]
@@ -181,14 +248,23 @@ bin_loop:
         ldr     r0, [r10, #CTX_FRONT]
         ldr     r1, [r10, #CTX_FRAME]
         str     r1, [r0, r5, lsl #2]
-        ldr     r12, [r12, #20]         @ its group: onto GLIST, once
-        ldr     r0, [r12]
-        cmp     r0, r1
-        beq     1b
-        str     r1, [r12]
-        ldr     r0, [r10, #CTX_GEND]
+        ldr     r0, [r12, #20]          @ its group: onto GLIST, once
+        ldr     r2, [r0]
+        cmp     r2, r1
+        beq     2f
+        str     r1, [r0]
+        ldr     r2, [r10, #CTX_GEND]
+        str     r0, [r2], #4
+        str     r2, [r10, #CTX_GEND]
+2:      ldr     r0, [r10, #CTX_BFLAGS]  @ across a side plane: is the face outside it?
+        cmp     r0, #0
+        beq     3f
+        bl      face_out
+        cmp     r0, #0
+        bne     1b
+3:      ldr     r0, [r10, #CTX_FEND]    @ onto the front list, for its edges
         str     r12, [r0], #4
-        str     r0, [r10, #CTX_GEND]
+        str     r0, [r10, #CTX_FEND]
         b       1b
 bin_out:
         ldr     r4, [r10, #CTX_BINPTR]
@@ -199,37 +275,31 @@ bin_out:
         str     r0, [r10, #CTX_BINLEFT]
         bne     bin_loop
 faces_done:
-@ ---- 2. the visible bins' edges (each edge is in one bin); those with a front face
-        ldr     r0, [r10, #CTX_VISBINS]
-vis_loop:
-        ldr     r1, [r10, #CTX_VISEND]
-        cmp     r0, r1
-        ldmhsfd r13!, {pc}
-        ldr     r4, [r0], #4
-        str     r0, [r10, #CTX_BINPTR]
-        ldr     r7, [r4, #32]           @ the edge list
-        ldr     r8, [r4, #36]           @ and count
-        ldr     r9, [r10, #CTX_FRONT]
-        ldr     r12, [r10, #CTX_EDGES]
+@ ---- 2. the front faces' edges, each once (ESTAMP)
+        ldr     r7, [r10, #CTX_FLIST]
+        ldr     r8, [r10, #CTX_FEND]
         ldr     r5, [r10, #CTX_FRAME]
-elist_loop:
-        subs    r8, r8, #1
-        ldrlt   r0, [r10, #CTX_BINPTR]
-        blt     vis_loop
-        ldr     r6, [r7], #4            @ edge index
-        add     r4, r12, r6, lsl #5     @ the edge
-        ldr     r0, [r4, #8]
-        ldr     r0, [r9, r0, lsl #2]
+        ldr     r9, [r10, #CTX_ESTAMP]
+        ldr     r12, [r10, #CTX_EDGES]
+flist_loop:
+        cmp     r7, r8
+        ldmhsfd r13!, {pc}
+        ldr     r0, [r7], #4            @ a front face
+        ldr     r3, [r0, #24]           @ its edge list
+        ldr     r2, [r0, #28]           @ and count
+fedge_loop:
+        subs    r2, r2, #1
+        blt     flist_loop
+        ldr     r6, [r3], #4            @ an edge
+        ldr     r0, [r9, r6, lsl #2]
         cmp     r0, r5
-        beq     1f
-        ldr     r0, [r4, #12]
-        ldr     r0, [r9, r0, lsl #2]
-        cmp     r0, r5
-        bne     elist_loop
-1:      stmfd   r13!, {r5, r7, r8, r9, r12}
+        beq     fedge_loop
+        str     r5, [r9, r6, lsl #2]
+        add     r4, r12, r6, lsl #5
+        stmfd   r13!, {r2, r3, r5, r7, r8, r9, r12}
         bl      do_edge
-        ldmfd   r13!, {r5, r7, r8, r9, r12}
-        b       elist_loop
+        ldmfd   r13!, {r2, r3, r5, r7, r8, r9, r12}
+        b       fedge_loop
 
 @ R4 -> the edge, R6 = its index (a face of it faces the eye): clip it, project it
 @ and write its screen record.
@@ -243,21 +313,12 @@ do_edge:
         ldr     r4, [r4, #4]
         bl      to_cam                  @ R8 -> b's entry
         ldr     r9, [r10, #CTX_MOVED]   @ R9 -> a's entry
-        mov     r12, #0                 @ sign bit: both outside some plane
-        mov     r7, #0                  @ sign bit: something outside
-        .irp    o, 16, 20, 24, 28, 32
-        ldr     r0, [r9, #\o]
-        ldr     r1, [r8, #\o]
-        and     r2, r0, r1
-        orr     r12, r12, r2
-        orr     r7, r7, r0
-        orr     r7, r7, r1
-        .endr
-        cmp     r12, #0
-        blt     edge_dropped
-        mov     r0, #0
-        cmp     r7, #0
-        bge     7f                      @ inside all five: nothing moves
+        ldr     r0, [r9, #16]           @ the outcodes
+        ldr     r1, [r8, #16]
+        tst     r0, r1
+        bne     edge_dropped            @ both outside one plane
+        orrs    r0, r0, r1
+        beq     7f                      @ inside all five: nothing moves
         ldmib   r9, {r1, r2, r3}
         add     r0, r10, #CTX_A
         stmia   r0, {r1, r2, r3}
@@ -301,8 +362,20 @@ edge_dropped:
         ldmfd   r13!, {r4, r6}
         ldmfd   r13!, {pc}
 
+@ R12 = (row . (R5 R6 R7)) >> 14 for the basis row at R9, which advances. Corrupts R0-R3, R14.
+        .macro  xrow
+        ldmia   r9!, {r1, r2, r3}
+        qmul    r12, r1, r5, r12, r14
+        qmul    r0, r2, r6, r0, r14
+        add     r12, r12, r0
+        qmul    r0, r3, r7, r0, r14
+        add     r12, r12, r0
+        mov     r12, r12, asr #14
+        .endm
+
 @ R4 = vertex -> R5 R6 R7 = its camera-space x y z, and R8 -> its cache entry
-@ (64 bytes: stamp, x y z, the five sides of frustum planes 0-4), all for the frame.
+@ (64 bytes: stamp, x y z, then its outcode: bit k set if it is outside frustum
+@ plane k, 0 near, 1 left, 2 right, 3 top, 4 bottom), all for the frame.
 @ Keeps R4; corrupts R0-R3, R9, R12.
 to_cam:
         ldr     r8, [r10, #CTX_CAM]
@@ -310,49 +383,49 @@ to_cam:
         ldr     r0, [r8]
         ldr     r1, [r10, #CTX_FRAME]
         cmp     r0, r1
-        bne     1f
-        ldmib   r8, {r5, r6, r7}
-        mov     pc, r14
-1:      str     r1, [r8]
+        ldmeqib r8, {r5, r6, r7}
+        moveq   pc, r14
+        str     r1, [r8]
+        stmfd   r13!, {r14}
         ldr     r9, [r10, #CTX_VERTS]
         add     r9, r9, r4, lsl #3
         add     r9, r9, r4, lsl #2      @ 12 bytes a vertex
         ldmia   r9, {r5, r6, r7}
-        ldr     r0, [r10, #CTX_EYE]
+        add     r9, r10, #CTX_EYE
+        ldmia   r9!, {r0, r1, r2}       @ the eye, and R9 -> the basis after it
         sub     r5, r5, r0
-        ldr     r0, [r10, #CTX_EYE + 4]
-        sub     r6, r6, r0
-        ldr     r0, [r10, #CTX_EYE + 8]
-        sub     r7, r7, r0
-        add     r9, r10, #CTX_BASIS
-        camrow  0
+        sub     r6, r6, r1
+        sub     r7, r7, r2
+        xrow
         str     r12, [r8, #4]
-        camrow  12
+        xrow
         str     r12, [r8, #8]
-        camrow  24
-        str     r12, [r8, #12]
-        ldmib   r8, {r5, r6, r7}
-        ldr     r1, [r10, #CTX_ZNEAR]   @ the sides, as side computes them
-        sub     r0, r7, r1
-        str     r0, [r8, #16]
-        ldr     r1, [r10, #CTX_FX]
-        qmul    r0, r5, r1, r2, r3      @ fx x
+        xrow
+        mov     r7, r12
+        str     r7, [r8, #12]
+        ldmib   r8, {r5, r6}
+        add     r9, r10, #CTX_FX        @ the sides, as side computes them
+        ldmia   r9, {r0, r1, r2}        @ fx fy znear
+        qmul    r3, r5, r0, r3, r14     @ fx x
+        qmul    r9, r6, r1, r9, r14     @ fy y
+        mov     r0, #0
+        cmp     r7, r2                  @ near: z - znear
+        orrlt   r0, r0, #1
         mov     r1, r7, lsl #10
         add     r1, r1, r7, lsl #8      @ 1280 z
-        add     r2, r1, r0
-        str     r2, [r8, #20]
-        sub     r2, r1, r0
-        sub     r2, r2, r7
-        str     r2, [r8, #24]
-        ldr     r1, [r10, #CTX_FY]
-        qmul    r0, r6, r1, r2, r3      @ fy y
+        cmn     r1, r3                  @ left: 1280 z + fx x
+        orrlt   r0, r0, #2
+        sub     r1, r1, r7
+        cmp     r1, r3                  @ right: 1279 z - fx x
+        orrlt   r0, r0, #4
         mov     r1, r7, lsl #11         @ 2048 z
-        sub     r2, r1, r0
-        str     r2, [r8, #28]
-        add     r2, r1, r0
-        sub     r2, r2, r7
-        str     r2, [r8, #32]
-        mov     pc, r14
+        cmp     r1, r9                  @ top: 2048 z - fy y
+        orrlt   r0, r0, #8
+        sub     r1, r1, r7
+        cmn     r1, r9                  @ bottom: 2047 z + fy y
+        orrlt   r0, r0, #16
+        str     r0, [r8, #16]
+        ldmfd   r13!, {pc}
 
 @ R5 R6 R7 = camera x y z -> R5 R6 R7 = X16 Y16 iz. Corrupts R0-R3, R8.
 project:
@@ -502,6 +575,66 @@ clip_next:
         blo     clip_k
         mov     r0, r4
         ldmfd   r13!, {r4, pc}
+
+@ R12 -> a front face whose bin straddles side planes (R0 = CTX_BFLAGS: bit 0 left,
+@ 1 right, 2 bottom) -> R0 = 1 if its sphere is outside one of them, else 0.
+@ Keeps R4-R9 and R12.
+        .macro  plane_side w            @ R14 = W.centre - K
+        ldr     r1, [r10, #\w]
+        qmul    r14, r1, r4, r2, r3
+        ldr     r1, [r10, #\w + 4]
+        qmul    r0, r1, r5, r2, r3
+        add     r14, r14, r0
+        ldr     r1, [r10, #\w + 8]
+        qmul    r0, r1, r6, r2, r3
+        add     r14, r14, r0
+        ldr     r1, [r10, #\w + 12]
+        sub     r14, r14, r1
+        .endm
+face_out:
+        stmfd   r13!, {r4-r9, r14}
+        mov     r9, r0
+        add     r0, r12, #32
+        ldmia   r0, {r4, r5, r6, r7, r8} @ centre, rl_side, rl_bottom
+        tst     r9, #1
+        beq     1f
+        plane_side CTX_WL
+        cmn     r14, r7
+        blt     fo_out
+1:      tst     r9, #2
+        beq     2f
+        plane_side CTX_WR
+        cmn     r14, r7
+        blt     fo_out
+2:      tst     r9, #4
+        beq     3f
+        plane_side CTX_WB
+        cmn     r14, r8
+        blt     fo_out
+3:      mov     r0, #0
+        ldmfd   r13!, {r4-r9, pc}
+fo_out: mov     r0, #1
+        ldmfd   r13!, {r4-r9, pc}
+
+@ R0 -> R0 = floor(sqrt(R0)), R0 unsigned. Corrupts R1-R3.
+isqrt:
+        mov     r1, #0
+        mov     r2, #1 << 30
+1:      cmp     r2, r0
+        movhi   r2, r2, lsr #2
+        bhi     1b
+2:      cmp     r2, #0
+        beq     3f
+        add     r3, r1, r2
+        cmp     r0, r3
+        subhs   r0, r0, r3
+        movhs   r1, r1, lsr #1
+        addhs   r1, r1, r2
+        movlo   r1, r1, lsr #1
+        mov     r2, r2, lsr #2
+        b       2b
+3:      mov     r0, r1
+        mov     pc, r14
 
 @ R0 = num, R1 = den (0 <= num < den < 2^31) -> R0 = num / den as 0.15, at most 32767.
 @ Both are halved until den fits 16 bits. Corrupts R1-R3.

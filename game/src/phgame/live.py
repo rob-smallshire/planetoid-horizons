@@ -11,7 +11,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from .armbuild import ArmBinary, build
-from .armgeom import CTX, Layout, context, geometry_blob, words
+from .armgeom import CTX, CTX_BYTES, Layout, context, geometry_blob, words
 from .render_ref import Geometry
 
 GAME_DIRPATH = Path(__file__).resolve().parents[2]
@@ -32,7 +32,7 @@ def build_live(out_dirpath: Path, loops: int = 1, name: str = "live") -> ArmBina
     (data_dirpath / "live-context.bin").write_bytes(context(g, g.poses[0], 0, places))
     defines = dict(GEOM=LAYOUT.geom, CTX=LAYOUT.ctx, STACK_TOP=LAYOUT.stack_top, SQUARES=LAYOUT.squares,
                    WORK=LAYOUT.work, WORK_END=(places["end"] + 31) & ~31, NPOSES=len(g.poses), LOOPS=loops,
-                   CTX_LINES=CTX["LINES"])
+                   CTX_LINES=CTX["LINES"], CTX_BYTES=CTX_BYTES)
     arm = GAME_DIRPATH / "arm"
     b = build([arm / "live.s", arm / "render.s", arm / "qsmul.s", arm / "udiv.s"], out_dirpath / name, name,
               LOAD_ADDRESS, include_dirpaths=[data_dirpath], defines=defines)

@@ -15,18 +15,18 @@ from .render_ref import Geometry
 # context block offsets (bytes); arm/render.s has the same .equ values
 CTX = dict(FRAME=0, EYE=4, BASIS=16, FX=52, FY=56, ZNEAR=60, VERTS=64, FACES=68, EDGES=72, NFACES=76,
            NEDGES=80, CAM=84, PROJ=88, FRONT=92, SCREEN=96, A=100, B=112, MOVED=124,
-           BINS=128, NBINS=132, VISBINS=136, ESTAMP=140, BINPTR=144, BINLEFT=148, VISEND=152, ELIST=156, ELEFT=160,
-           RFX=164, RFY=168, GLIST=172, GEND=176, PLOFF=180, LINES=184, LPTR=188, EREC=192, ENT=196,
+           BINS=128, NBINS=132, FLIST=136, ESTAMP=140, BINPTR=144, BINLEFT=148, FEND=152, ELEN=156,
+           BFLAGS=160, RFX=164, RFY=168, GLIST=172, GEND=176, PLOFF=180, LINES=184, LPTR=188, EREC=192, ENT=196,
            ENTLEFT=200, GPTR=204, RUNA=208, RUNB=216, FOWN=224, MSTART=228, OFACE=232, OLO=236, OHI=240, ORDER=244,
-           HORIZON=256, OWNER=896, LIVE=1536)
-CTX_BYTES = 2048  # the skyline's two columns of 160 words, then a group's live edges (64 at most)
-BIN_WORDS = 16  # cx cy cz rl_near rl_side rl_topbottom faces nfaces edges nedges - ...
-FACE_WORDS = 8  # nx ny nz offset<<14 gid group_pointer - -
+           HORIZON=256, OWNER=896, LIVE=1536, WL=2048, WR=2064, WB=2080)
+CTX_BYTES = 2112  # the skyline's two columns of 160 words, a group's live edges (64 at most), the side planes
+BIN_WORDS = 16  # cx cy cz rl_near rl_side rl_topbottom faces nfaces axis(3) spread least<<14 - - -
+FACE_WORDS = 16  # nx ny nz offset<<14 gid group_pointer edges nedges, sphere: cx cy cz rl_side rl_bottom - - -
 EDGE_WORDS = 8  # v0 v1 f0 f1 drawable - - -
 SCREEN_WORDS = 16  # stamp xa ya iza xb yb izb tested_stamp raised_stamp - ...
 GROUP_WORDS = 8  # stamp key gid points npoints entries nentries -
 ENTRY_WORDS = 5  # screen_record|drawable frontA faceA frontB faceB
-PLANE_WORDS = 8  # stamp ncx ncy ncz d - - - (per face, the owner test's camera-space plane)
+PLANE_WORDS = 16  # stamp ncx ncy ncz d - ... (per face, the owner test's plane: the faces' stride)
 MAX_LINES = 1024
 MAX_LIVE = 64  # a group's edges, the size of the context's LIVE buffer
 
@@ -41,7 +41,7 @@ class Layout:
     ctx: int = 0x3F000
     stack_top: int = 0x3EF00
     work: int = 0x40000
-    geom: int = 0x80000
+    geom: int = 0x90000
     squares: int = 0x200000
 
     def place(self, g: Geometry) -> dict[str, int]:
@@ -51,8 +51,8 @@ class Layout:
         proj = cam + 64 * nv
         front = proj + 16 * nv  # per face: the frame's stamp if it faces the eye
         estamp = front + 4 * nf  # per edge: the frame's stamp once it has been looked at
-        visbins = estamp + 4 * ne  # the frame's visible bins, as pointers
-        screen = visbins + 4 * nb
+        flist = estamp + 4 * ne  # the frame's front faces, as pointers
+        screen = flist + 4 * nf
         planes = screen + 4 * SCREEN_WORDS * ne
         glist = planes + 4 * PLANE_WORDS * nf  # the frame's new groups, as pointers
         order = glist + 4 * len(group_ids(g))  # the end, then the frame's groups in order (kept)
@@ -63,7 +63,7 @@ class Layout:
         edges = faces + 4 * FACE_WORDS * nf
         bins = edges + 4 * EDGE_WORDS * ne
         lists = bins + 4 * BIN_WORDS * nb
-        groups = lists + 4 * sum(len(b["faces"]) + len(b["edges"]) for b in g.bins)
+        groups = lists + 4 * (sum(len(b["faces"]) for b in g.bins) + sum(len(f["edges"]) for f in g.faces))
         members = group_members(g)
         geom_end = (groups + 4 * GROUP_WORDS * len(members) + 4
                     + sum(12 * len(group_points(g, gid, fs)) + 4 * ENTRY_WORDS * len(group_edges(g, fs))
@@ -72,7 +72,7 @@ class Layout:
         regions = sorted([(self.ctx, self.ctx + CTX_BYTES), (cam, end), (verts, geom_end), (table_low, self.squares + 0x40000)])
         assert all(a[1] <= b[0] for a, b in zip(regions, regions[1:])), regions
         assert self.stack_top <= self.ctx
-        return dict(cam=cam, proj=proj, front=front, estamp=estamp, visbins=visbins, screen=screen,
+        return dict(cam=cam, proj=proj, front=front, estamp=estamp, flist=flist, screen=screen,
                     planes=planes, glist=glist, order=order, lines=lines, end=end,
                     verts=verts, faces=faces, edges=edges, bins=bins, lists=lists, groups=groups, geom_end=geom_end)
 
@@ -108,16 +108,21 @@ def group_edges(g: Geometry, faces: list[int]) -> list[int]:
 
 
 def geometry_blob(g: Geometry, places: dict[str, int]) -> bytes:
-    """Vertices (x y z), faces (FACE_WORDS), edges (EDGE_WORDS), bins (BIN_WORDS) and the
-    bins' face and edge lists, back to back from places["verts"]."""
+    """Vertices (x y z), faces (FACE_WORDS), edges (EDGE_WORDS), bins (BIN_WORDS), the
+    bins' face lists and the faces' edge lists, then the group tables, back to back
+    from places["verts"]."""
     out = bytearray()
     for v in g.vertices:
         out += words(v)
     gids = group_ids(g)
     group_at = {gid: places["groups"] + 4 * GROUP_WORDS * k for k, gid in enumerate(gids)}
+    face_edges_at = places["lists"] + 4 * sum(len(b["faces"]) for b in g.bins)
     for fi, f in enumerate(g.faces):
         gid = face_group(g, fi)
-        out += words([*f["normal"], f["offset"] << 14, gid, group_at[gid], 0, 0])
+        c, rl_side, rl_bottom = g.face_spheres[fi]
+        out += words([*f["normal"], f["offset"] << 14, gid, group_at[gid], face_edges_at, len(f["edges"]),
+                      *c, rl_side, rl_bottom, 0, 0, 0])
+        face_edges_at += 4 * len(f["edges"])
     for e in g.edges:
         out += words([*e["v"], *e["faces"], int(e["drawable"]), 0, 0, 0])
     lists = []
@@ -125,9 +130,9 @@ def geometry_blob(g: Geometry, places: dict[str, int]) -> bytes:
     for b in g.bins:
         fptr = cursor + 4 * len(lists)
         lists += b["faces"]
-        eptr = cursor + 4 * len(lists)
-        lists += b["edges"]
-        out += words([*b["centre"], *b["rl"], fptr, len(b["faces"]), eptr, len(b["edges"])] + [0] * 6)
+        out += words([*b["centre"], *b["rl"], fptr, len(b["faces"]), *b["axis"], b["spread"], b["least"] << 14, 0, 0, 0])
+    for f in g.faces:
+        lists += f["edges"]
     assert len(out) == places["lists"] - places["verts"]
     out += words(lists)
     assert len(out) == places["groups"] - places["verts"]
@@ -200,7 +205,7 @@ def context(g: Geometry, pose: dict, frame: int, places: dict[str, int]) -> byte
     put("SCREEN", places["screen"])
     put("BINS", places["bins"])
     put("NBINS", len(g.bins))
-    put("VISBINS", places["visbins"])
+    put("FLIST", places["flist"])
     put("ESTAMP", places["estamp"])
     put("RFX", g.rfx)
     put("RFY", g.rfy)

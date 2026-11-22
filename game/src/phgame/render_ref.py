@@ -90,6 +90,7 @@ class Geometry:
     rfx: int = 0  # 2^24 / fx: (X16 - 1280) * rfx >> 12 = u' in 1.12
     rfy: int = 0
     bins: list = None  # spatial bins (make_bins): faces, edges and a bounding sphere each
+    face_spheres: list = None  # per face (make_face_spheres): centre, rl_side, rl_bottom
 
     @classmethod
     def load(cls, filepath: Path) -> "Geometry":
@@ -101,6 +102,7 @@ class Geometry:
         g = cls(d["scale"], d["unit"], d["vertices"], d["faces"], d["edges"], d["pyramids"], d["poses"],
                 fx, fy, znear, round((1 << 24) / fx), round((1 << 24) / fy))
         g.bins = make_bins(g)
+        g.face_spheres = make_face_spheres(g)
         return g
 
 
@@ -133,8 +135,63 @@ def make_bins(g: "Geometry", n: int = BIN_CELLS) -> list[dict]:
         # each edge in one bin, its first face's: an edge in view has both faces' bins in view
         edges = sorted({e for fi in faces for e in g.faces[fi]["edges"] if g.edges[e]["faces"][0] == fi})
         rl = (math.ceil(r), math.ceil(r * math.hypot(g.fx, 1280)), math.ceil(r * math.hypot(g.fy, 2048)))
-        bins.append(dict(faces=faces, edges=edges, centre=centre, rl=rl))
+        # the horizon cone: every face's n.eye is at most a.eye + spread * |eye|, and its
+        # offset at least the smallest, so a.eye + spread * |eye| <= least << 14 means
+        # no face in the bin faces the eye
+        ns = [g.faces[fi]["normal"] for fi in faces]
+        m = [sum(nv[k] for nv in ns) for k in range(3)]
+        a = [round(x * 16384 / math.hypot(*m)) for x in m]
+        spread = math.ceil(max(math.dist(a, nv) for nv in ns))
+        least = min(g.faces[fi]["offset"] for fi in faces)
+        bins.append(dict(faces=faces, edges=edges, centre=centre, rl=rl, axis=a, spread=spread, least=least))
     return bins
+
+
+FACE_MARGIN = 64  # world units added to a face's radius: the transform's and the planes' rounding
+
+
+def make_face_spheres(g: "Geometry") -> list[tuple]:
+    """Each face's bounding sphere, as (centre, rl_side, rl_bottom): the radius times the
+    length of the left/right and bottom planes' normals, rounded up."""
+    out = []
+    side, bottom = max(math.hypot(g.fx, 1280), math.hypot(g.fx, 1279)), math.hypot(g.fy, 2047)
+    for f in g.faces:
+        vs = [g.vertices[v] for v in f["vertices"]]
+        c = [round(sum(v[k] for v in vs) / len(vs)) for k in range(3)]
+        r = max(math.dist(c, v) for v in vs) + FACE_MARGIN
+        out.append((c, math.ceil(r * side), math.ceil(r * bottom)))
+    return out
+
+
+def side_planes(g: "Geometry", pose: dict) -> list[tuple]:
+    """The left, right and bottom frustum planes in world space, as (w, k) with
+    w.p - k = the side of world point p (frustum_sides' left, right and bottom, to rounding)."""
+    row0, row1, row2 = pose["basis"]
+    ws = [[(m16(g.fx, row0[j]) + m16(1280, row2[j])) >> 14 for j in range(3)],
+          [(m16(-g.fx, row0[j]) + m16(1279, row2[j])) >> 14 for j in range(3)],
+          [(m16(g.fy, row1[j]) + m16(2047, row2[j])) >> 14 for j in range(3)]]
+    return [(w, sum(m16(w[j], pose["eye"][j]) for j in range(3))) for w in ws]
+
+
+def face_outside(g: "Geometry", fi: int, straddles: int, planes: list[tuple]) -> bool:
+    """Is the face's sphere outside one of the side planes its bin straddles (bit 0 left,
+    1 right, 2 bottom)? Then every vertex of it is, and its edges need not be looked at."""
+    c, rl_side, rl_bottom = g.face_spheres[fi]
+    for bit, (w, k), rl in zip((1, 2, 4), planes, (rl_side, rl_side, rl_bottom)):
+        if straddles & bit and m16(w[0], c[0]) + m16(w[1], c[1]) + m16(w[2], c[2]) - k < -rl:
+            return True
+    return False
+
+
+def eye_length(eye) -> int:
+    """|eye| rounded up: the integer square root of eye.eye, plus one."""
+    return math.isqrt(sum(m16(c, c) for c in eye)) + 1
+
+
+def bin_beyond_horizon(b: dict, eye, length: int) -> bool:
+    """No face in the bin faces the eye (make_bins' cone), by three multiplies and one."""
+    ax, ay, az = b["axis"]
+    return m16(ax, eye[0]) + m16(ay, eye[1]) + m16(az, eye[2]) + m16(b["spread"], length) <= b["least"] << 14
 
 
 @dataclass
@@ -250,19 +307,25 @@ def project_edges(g: Geometry, pose: dict, st: FrameStats | None = None, use_bin
                 (m16(dx, ux) + m16(dy, uy) + m16(dz, uz)) >> sh,
                 (m16(dx, fx_) + m16(dy, fy_) + m16(dz, fz_)) >> sh)
 
-    # 0. spatial bins against the frustum (or every face and edge, use_bins=False)
+    # 0. spatial bins: beyond the horizon (no front face), or outside the frustum
+    # (use_bins=False: every face)
     if use_bins:
         visible = []
+        length = eye_length(pose["eye"])
         for b in g.bins:
+            if bin_beyond_horizon(b, pose["eye"], length):
+                continue
             sides = frustum_sides(g, to_cam_point(b["centre"]))
             rl = b["rl"]
             if all(sd >= -lim for sd, lim in zip(sides, (rl[0], rl[1], rl[1], rl[2], rl[2]))):
-                visible.append(b)
-        face_ids = [fi for b in visible for fi in b["faces"]]
-        edge_ids = [e for b in visible for e in b["edges"]]
+                straddles = (sides[1] < rl[1]) | (sides[2] < rl[1]) << 1 | (sides[4] < rl[2]) << 2
+                visible.append((b, straddles))
+        face_bins = [(fi, s) for b, s in visible for fi in b["faces"]]
+        face_ids = [fi for fi, _ in face_bins]
         st.bins = len(visible)
     else:
-        face_ids, edge_ids = range(len(g.faces)), range(len(g.edges))
+        face_bins = [(fi, 0) for fi in range(len(g.faces))]
+        face_ids = range(len(g.faces))
 
     # 1. back-face cull (faces in culled bins count as not front)
     front = [False] * len(g.faces)
@@ -270,6 +333,12 @@ def project_edges(g: Geometry, pose: dict, st: FrameStats | None = None, use_bin
         f = g.faces[fi]
         front[fi] = m16(f["normal"][0], ex) + m16(f["normal"][1], ey) + m16(f["normal"][2], ez) > f["offset"] << sh
     st.front_faces = sum(front)
+    # the candidate edges: the front faces' (an edge whose other face's bin is outside
+    # the frustum has both ends outside one plane, and is rejected at once), less those of
+    # faces outside a side plane (each such face's edges have both ends outside it)
+    planes = side_planes(g, pose)
+    kept = [fi for fi, s in face_bins if front[fi] and not (s and face_outside(g, fi, s, planes))]
+    edge_ids = sorted({e for fi in kept for e in g.faces[fi]["edges"]})
 
     # 2. candidate edges, camera space, near clip, projection, screen clip
     cam: dict[int, tuple[int, int, int]] = {}

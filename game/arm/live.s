@@ -5,13 +5,12 @@
 @ The build (phgame.live) defines the layout: GEOM (where the geometry blob
 @ must sit, its pointers being absolute), CTX, STACK_TOP, WORK and WORK_END
 @ (the per-frame caches, cleared once), SQUARES, NPOSES, LOOPS (0: for
-@ ever) and CTX_LINES (phgame.armgeom.CTX).
+@ ever), CTX_BYTES and CTX_LINES (phgame.armgeom.CTX).
 
         .equ    TUBE, 0x1000000
         .equ    R1STATUS, 0x00
         .equ    R1DATA, 0x04
         .equ    MAGIC, 0xFE
-        .equ    CTX_BYTES, 2048
         .equ    POSE_BYTES, 48          @ eye (3 words), then the basis (9): CTX + 4 onwards
 
         .text
