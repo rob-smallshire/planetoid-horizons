@@ -51,7 +51,6 @@
         .equ    CTX_ENTLEFT, 200
         .equ    CTX_GPTR, 204
         .equ    CTX_RUNA, 208
-        .equ    CTX_RUNB, 216
         .equ    CTX_FOWN, 224
         .equ    CTX_MSTART, 228
         .equ    CTX_OFACE, 232
@@ -60,6 +59,7 @@
         .equ    CTX_ORDER, 244
         .equ    CTX_RBASE, 248
         .equ    CTX_RBUF, 252
+        .equ    CTX_MNEG, 216
         .equ    CTX_HORIZON, 256
         .equ    CTX_OWNER, 896
         .equ    CTX_LIVE, 1536
@@ -250,15 +250,7 @@ bin_loop:
         ldr     r0, [r10, #CTX_FRONT]
         ldr     r1, [r10, #CTX_FRAME]
         str     r1, [r0, r5, lsl #2]
-        ldr     r0, [r12, #20]          @ its group: onto GLIST, once
-        ldr     r2, [r0]
-        cmp     r2, r1
-        beq     2f
-        str     r1, [r0]
-        ldr     r2, [r10, #CTX_GEND]
-        str     r0, [r2], #4
-        str     r2, [r10, #CTX_GEND]
-2:      ldr     r0, [r10, #CTX_BFLAGS]  @ across a side plane: is the face outside it?
+        ldr     r0, [r10, #CTX_BFLAGS]  @ across a side plane: is the face outside it?
         cmp     r0, #0
         beq     3f
         bl      face_out
@@ -360,6 +352,25 @@ do_edge:
         add     r1, r1, r0, lsl #6
         add     r1, r1, #16
         stmia   r1, {r5, r6, r7}
+        ldr     r4, [r13]               @ on screen: its front faces' groups onto GLIST, once
+        ldr     r2, [r10, #CTX_FRAME]
+        ldr     r3, [r10, #CTX_FRONT]
+        ldr     r12, [r10, #CTX_FACES]
+        .irp    o, 8, 12
+        ldr     r0, [r4, #\o]
+        ldr     r1, [r3, r0, lsl #2]
+        cmp     r1, r2
+        bne     1f
+        add     r0, r12, r0, lsl #6
+        ldr     r0, [r0, #20]
+        ldr     r1, [r0]
+        cmp     r1, r2
+        strne   r2, [r0]
+        ldrne   r1, [r10, #CTX_GEND]
+        strne   r0, [r1], #4
+        strne   r1, [r10, #CTX_GEND]
+1:
+        .endr
 edge_dropped:
         ldmfd   r13!, {r4, r6}
         ldmfd   r13!, {pc}
@@ -814,6 +825,8 @@ D\@:
         cmp     r8, r9
         blo     ST\@
         str     r4, [r10, #CTX_MSTART]
+        and     r0, r12, #1             @ the major axis runs down?
+        str     r0, [r10, #CTX_MNEG]
         movs    r1, r8                  @ shallow: x is the major axis
         moveq   r6, #0
         moveq   r7, #0
@@ -835,6 +848,8 @@ SH\@:   mov     r2, r12
         b       S2\@
         b       S3\@
 ST\@:   str     r5, [r10, #CTX_MSTART]
+        and     r0, r12, #2
+        str     r0, [r10, #CTX_MNEG]
         mov     r0, r8, lsl #4          @ steep: y is
         mov     r1, r9
         bl      udiv5
@@ -909,15 +924,12 @@ B\@:    add     r1, r1, #TOL            @ within the tolerance: visible
         str     r14, [r10, #CTX_RBUF]
         bl      owner_cut
         ldr     r14, [r10, #CTX_RBUF]
-C\@:    ldr     r2, [r10, #CTX_MSTART]  @ m: the distance from a on the major axis
-        subs    r2, \maj, r2
-        rsbmi   r2, r2, #0
-        ldr     r0, [r10, #CTX_OLO]
-        cmp     r2, r0
-        blo     I\@
+C\@:    ldr     r0, [r10, #CTX_OLO]     @ within the major-axis range it cannot hide?
+        cmp     \maj, r0
+        blt     I\@
         ldr     r0, [r10, #CTX_OHI]
-        cmp     r2, r0
-        bhi     I\@
+        cmp     \maj, r0
+        bgt     I\@
 V\@:    cmp     r3, #0
         beq     O\@
         b       R\@
@@ -1005,7 +1017,8 @@ emit_run:
         .endm
 
 @ R1 -> the face that owns a column, CTX_EREC -> the edge's screen record:
-@ the samples it cannot hide, CTX_OLO <= m <= CTX_OHI, as render_ref.owner_cut.
+@ the samples it cannot hide, as render_ref.owner_cut, but as the range
+@ CTX_OLO..CTX_OHI of the major axis's coordinate (CTX_MSTART, CTX_MNEG).
 @ Sets CTX_OFACE = R1. Keeps R3-R9 and R12.
 owner_cut:
         stmfd   r13!, {r3-r9, r12, r14}
@@ -1067,7 +1080,15 @@ cut_all:
 cut_none:
         mov     r0, #1
         mov     r1, #0
-cut_store:
+cut_store:                              @ as major-axis coordinates
+        ldr     r2, [r10, #CTX_MSTART]
+        ldr     r3, [r10, #CTX_MNEG]
+        cmp     r3, #0
+        addeq   r0, r2, r0
+        addeq   r1, r2, r1
+        subne   r3, r2, r0
+        subne   r0, r2, r1
+        movne   r1, r3
         str     r0, [r10, #CTX_OLO]
         str     r1, [r10, #CTX_OHI]
         ldmfd   r13!, {r3-r9, r12, pc}

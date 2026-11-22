@@ -405,7 +405,9 @@ def render_frame(g: Geometry, pose: dict, owner_test: bool = True, stats: FrameS
             return d2(g.pyramids[gid]["apex"])
         return max(d2(g.vertices[v]) for v in g.faces[gid - len(g.pyramids)]["vertices"])
 
-    order = sorted(groups, key=lambda gid: (key(gid), gid))
+    # only groups with an edge on screen can draw or raise anything
+    on_screen = {gid for gid, fs in groups.items() if any(e in screen for f in fs for e in g.faces[f]["edges"])}
+    order = sorted(on_screen, key=lambda gid: (key(gid), gid))
     st.groups = len(order)
 
     # 4. skyline
