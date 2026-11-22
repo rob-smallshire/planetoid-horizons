@@ -18,10 +18,11 @@ CTX = dict(FRAME=0, EYE=4, BASIS=16, FX=52, FY=56, ZNEAR=60, VERTS=64, FACES=68,
            BINS=128, NBINS=132, FLIST=136, ESTAMP=140, BINPTR=144, BINLEFT=148, FEND=152, ELEN=156,
            BFLAGS=160, RFX=164, RFY=168, GLIST=172, GEND=176, PLOFF=180, LINES=184, LPTR=188, EREC=192, ENT=196,
            ENTLEFT=200, GPTR=204, RUNA=208, MNEG=216, DMAP=220, FOWN=224, MSTART=228, OFACE=232, OLO=236, OHI=240, ORDER=244, RBASE=248, RBUF=252,
-           HORIZON=256, OWNER=896, LIVE=1536, WL=2560, WR=2576, WB=2592)
-CTX_BYTES = 2624  # the skyline's two columns of 160 words, a group's live edges (4 words, 64 at most), the side planes
-BIN_WORDS = 16  # cx cy cz rl_near rl_side rl_topbottom faces nfaces axis(3) spread least<<14 - - -
-FACE_WORDS = 16  # nx ny nz offset<<14 gid group_pointer edges nedges, sphere: cx cy cz rl_side rl_bottom - - -
+           HORIZON=256, OWNER=896, LIVE=1536, WL=2560, WR=2576, WB=2592, PEYE=2608, CLOCK=2620, VMAX2=2624)
+CTX_BYTES = 2656  # the skyline's two columns, a group's live edges (4 words, 64 at most), the side planes, the cached tests' state
+VMAX = 511  # the eye's longest step a frame for which stage 1's cached front and horizon tests hold (render.s)
+BIN_WORDS = 16  # cx cy cz rl_near rl_side rl_topbottom faces nfaces axis(3) spread least<<14 beyond_horizon_until - -
+FACE_WORDS = 16  # nx ny nz offset<<14 gid group_pointer edges nedges, sphere: cx cy cz rl_side rl_bottom, cached front test: until, front -
 EDGE_WORDS = 8  # v0 v1 f0 f1 drawable - - -
 SCREEN_WORDS = 16  # stamp xa ya iza xb yb izb tested_stamp raised_stamp - ...
 GROUP_WORDS = 8  # stamp key gid points npoints entries nentries -
@@ -130,6 +131,7 @@ def geometry_blob(g: Geometry, places: dict[str, int]) -> bytes:
         out += words([*e["v"], *e["faces"], int(e["drawable"]), 0, 0, 0])
     lists = []
     cursor = places["lists"]
+    assert all(b["spread"] <= 16384 for b in g.bins)  # render.s's BIN_SH
     for b in g.bins:
         fptr = cursor + 4 * len(lists)
         lists += b["faces"]
@@ -184,7 +186,7 @@ def group_tables(g: Geometry, places: dict[str, int], gids: list[int]) -> bytes:
     return out
 
 
-def context(g: Geometry, pose: dict, frame: int, places: dict[str, int]) -> bytes:
+def context(g: Geometry, pose: dict, frame: int, places: dict[str, int], vmax: int = VMAX) -> bytes:
     c = [0] * (CTX_BYTES // 4)
 
     def put(name, *vals):
@@ -210,6 +212,8 @@ def context(g: Geometry, pose: dict, frame: int, places: dict[str, int]) -> byte
     put("NBINS", len(g.bins))
     put("FLIST", places["flist"])
     put("ESTAMP", places["estamp"])
+    assert vmax <= VMAX
+    put("VMAX2", vmax * vmax)
     put("RFX", g.rfx)
     put("RFY", g.rfy)
     put("GLIST", places["glist"])

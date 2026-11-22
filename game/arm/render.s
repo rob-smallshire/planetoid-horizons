@@ -39,6 +39,11 @@
         .equ    CTX_WL, 2560
         .equ    CTX_WR, 2576
         .equ    CTX_WB, 2592
+        .equ    CTX_PEYE, 2608
+        .equ    CTX_CLOCK, 2620        @ +1 a frame, +2^20 after a step longer than VMAX
+        .equ    CTX_VMAX2, 2624
+        .equ    FACE_SH, 23             @ a face's n.eye moves under 2^23 a frame (|eye step| <= 511)
+        .equ    BIN_SH, 24              @ a bin's horizon test, under 2^24 (spread <= 16384)
         .equ    CTX_RFX, 164
         .equ    CTX_RFY, 168
         .equ    CTX_GLIST, 172
@@ -147,6 +152,25 @@ project_frame:
         add     r12, r12, r1
         str     r12, [r10, #\w + 12]
         .endr
+        add     r0, r10, #CTX_EYE       @ the cached tests' clock: a step longer than VMAX ends them
+        ldmia   r0, {r1, r2, r3}
+        add     r0, r10, #CTX_PEYE
+        ldmia   r0, {r4, r5, r6}
+        stmia   r0, {r1, r2, r3}
+        sub     r4, r1, r4
+        ldr     r4, [r11, r4, lsl #3]
+        sub     r5, r2, r5
+        ldr     r5, [r11, r5, lsl #3]
+        add     r4, r4, r5
+        sub     r6, r3, r6
+        ldr     r6, [r11, r6, lsl #3]
+        add     r4, r4, r6
+        ldr     r5, [r10, #CTX_VMAX2]
+        cmp     r4, r5
+        ldr     r5, [r10, #CTX_CLOCK]
+        add     r5, r5, #1
+        addhi   r5, r5, #1 << 20
+        str     r5, [r10, #CTX_CLOCK]
         add     r0, r10, #CTX_EYE       @ |eye| + 1, for the horizon test
         ldmia   r0, {r1, r2, r3}
         ldr     r1, [r11, r1, lsl #3]
@@ -159,6 +183,10 @@ project_frame:
         str     r0, [r10, #CTX_ELEN]
 bin_loop:
         ldr     r4, [r10, #CTX_BINPTR]
+        ldr     r1, [r4, #52]           @ beyond the horizon until the clock reaches this
+        ldr     r3, [r10, #CTX_CLOCK]
+        cmp     r1, r3
+        bgt     bin_out
         add     r0, r4, #32             @ beyond the horizon: axis.eye + spread |eye| <= least << 14
         ldmia   r0, {r5, r6, r7, r8, r9}
         ldr     r1, [r10, #CTX_EYE]
@@ -172,8 +200,14 @@ bin_loop:
         ldr     r1, [r10, #CTX_ELEN]
         qmul    r0, r8, r1, r2, r3
         add     r12, r12, r0
-        cmp     r12, r9
-        ble     bin_out
+        subs    r12, r12, r9
+        bgt     6f
+        rsb     r12, r12, #0            @ beyond it, for |h| >> BIN_SH frames more
+        ldr     r3, [r10, #CTX_CLOCK]
+        add     r1, r3, r12, lsr #BIN_SH
+        str     r1, [r4, #52]
+        b       bin_out
+6:
         ldmia   r4, {r5, r6, r7}        @ the centre, to camera space as to_cam does
         ldr     r0, [r10, #CTX_EYE]
         sub     r5, r5, r0
@@ -231,13 +265,21 @@ bin_loop:
         ldr     r6, [r6, #28]           @ and count
         add     r12, r10, #CTX_EYE
         ldmia   r12, {r7, r8, r9}
+        ldr     r14, [r10, #CTX_CLOCK]
 1:      subs    r6, r6, #1
         blt     bin_out
         ldr     r5, [r4], #4            @ face index
         ldr     r12, [r10, #CTX_FACES]
         add     r12, r12, r5, lsl #6
-        ldr     r0, [r12]
-        qmul    r1, r0, r7, r2, r3
+        ldr     r0, [r12, #52]          @ its cached test: good while the clock (R14) is below
+        cmp     r0, r14
+        ble     7f
+        ldr     r0, [r12, #56]          @ front?
+        cmp     r0, #0
+        beq     1b
+        b       8f
+7:      ldr     r0, [r12]               @ h = n.eye - offset << 14: front if h > 0,
+        qmul    r1, r0, r7, r2, r3      @ for |h| >> FACE_SH frames more
         ldr     r0, [r12, #4]
         qmul    r0, r0, r8, r2, r3
         add     r1, r1, r0
@@ -245,15 +287,23 @@ bin_loop:
         qmul    r0, r0, r9, r2, r3
         add     r1, r1, r0
         ldr     r0, [r12, #12]
-        cmp     r1, r0
-        ble     1b
-        ldr     r0, [r10, #CTX_FRONT]
+        subs    r1, r1, r0
+        movgt   r2, #1
+        movle   r2, #0
+        rsblt   r1, r1, #0
+        add     r0, r14, r1, lsr #FACE_SH
+        add     r1, r12, #52
+        stmia   r1, {r0, r2}
+        cmp     r2, #0
+        beq     1b
+8:      ldr     r0, [r10, #CTX_FRONT]
         ldr     r1, [r10, #CTX_FRAME]
         str     r1, [r0, r5, lsl #2]
         ldr     r0, [r10, #CTX_BFLAGS]  @ across a side plane: is the face outside it?
         cmp     r0, #0
         beq     3f
         bl      face_out
+        ldr     r14, [r10, #CTX_CLOCK]
         cmp     r0, #0
         bne     1b
 3:      ldr     r0, [r10, #CTX_FEND]    @ onto the front list, for its edges

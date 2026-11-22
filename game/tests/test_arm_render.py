@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from phgame.armgeom import SCREEN_WORDS, Layout, context, geometry_blob
+from phgame.armgeom import CTX, SCREEN_WORDS, Layout, context, geometry_blob
 from phgame.render_ref import FrameStats, Geometry, project_edges, render_frame
 
 pytestmark = [pytest.mark.emulator,
@@ -42,7 +42,12 @@ def run_frame(rig, k, entry="project"):
     """Run a frame on the ARM -> (its stamp, the timing)."""
     bench, b, g, lay, places = rig
     stamp = next(_stamps)
-    bench.poke(lay.ctx, context(g, g.poses[k], stamp, places))
+    # the ARM's state between frames (the cached tests' clock, the last eye) carries over,
+    # as it does when the live orbit keeps its context
+    keep = bench.peek(lay.ctx + CTX["PEYE"], 16)
+    ctx = bytearray(context(g, g.poses[k], stamp, places))
+    ctx[CTX["PEYE"]:CTX["PEYE"] + 16] = keep
+    bench.poke(lay.ctx, bytes(ctx))
     t = bench.run(b, f"{entry}_entry", f"{entry}_done", timeout=120, r10=lay.ctx, r11=lay.squares, r13=lay.stack_top)
     return stamp, t
 
@@ -84,6 +89,15 @@ def test_render_frame(rig, k, capsys):
     with capsys.disabled():
         print(f"\nframe {k}: {st.groups} groups, {st.samples} samples, {st.owner_tests} owner tests, "
               f"{st.lines} lines: {t.seconds * 1000:.1f} ms on the ARM")
+
+
+def test_consecutive_frames(rig):
+    """Frames in sequence, as the live orbit runs them: the cached tests and the ordering's seed
+    carry over from frame to frame, and each frame is still the reference's."""
+    bench, b, g, lay, places = rig
+    for k in range(120, 131):
+        run_frame(rig, k, "render")
+        assert arm_lines(bench, places) == render_frame(g, g.poses[k]), k
 
 
 @pytest.mark.parametrize("k", FRAMES)
