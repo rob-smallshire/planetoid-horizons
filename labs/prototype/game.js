@@ -405,8 +405,8 @@ function update() {
     const ang = Math.atan2(dot(cross(s.hc, s.h), s.u), dot(s.hc, s.h));
     s.hc = tangent(rotateAbout(s.hc, s.u, ease(FLIGHT.cameraLag) * ang), s.u);
     // weapons
-    if (keys.has('Semicolon') && G.fireCool <= 0) { fireLaser(); G.fireCool = 0.2; }
-    if (keys.has('KeyL') && G.bombCool <= 0) { dropBomb(); G.bombCool = 0.6; }
+    if (keys.has('KeyL') && G.fireCool <= 0) { fireLaser(); G.fireCool = 0.2; }  // L: fire
+    if (keys.has('Semicolon') && G.bombCool <= 0) { dropBomb(); G.bombCool = 0.6; }  // ;: bomb
     // terrain collision
     if (s.alt < terrainR(s.u) && s.invuln <= 0) killShip();
     // deliver a rescued human by flying low
@@ -720,8 +720,8 @@ function demoInput() {
   keys.add('Space');
   if (Math.floor(t / 4) % 3 === 1) keys.add('KeyZ');
   if (Math.floor(t / 4) % 3 === 2) keys.add('KeyX');
-  if (Math.floor(t * 2) % 2 === 0) keys.add('Semicolon');
-  if (Math.floor(t / 3) % 2 === 0 && (t % 3) < 0.1) keys.add('KeyL');
+  if (Math.floor(t * 2) % 2 === 0) keys.add('KeyL');
+  if (Math.floor(t / 3) % 2 === 0 && (t % 3) < 0.1) keys.add('Semicolon');
 }
 window.addEventListener('error', (e) => { document.getElementById('status').textContent = `error: ${e.message}`; });
 

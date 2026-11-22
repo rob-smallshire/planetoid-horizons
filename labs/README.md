@@ -107,14 +107,14 @@ Keys:
   forward with the camera behind, for backing away from raiders that have
   slipped between the camera and the ship. The speed bar is magenta in
   reverse, and the assist looks along the direction of travel.
-* <kbd>;</kbd> laser: straight, range-limited and stopped by terrain. It is
+* <kbd>L</kbd> laser: straight, range-limited and stopped by terrain. It is
   aimed along the chord to the point at your own altitude at full range
   (0.8R of arc), about 20° below level at cruise. A truly level straight
   beam climbs away from the curving planetoid: from 1.12R it is about 0.1R
   above anything at your altitude by mid-range, and its vanishing point is
   above the top of the screen. The chord beam's vanishing point is about
   row 100, midway between the ship and the HUD.
-* <kbd>L</kbd> bomb: ballistic under central gravity, lofted, so it can
+* <kbd>;</kbd> bomb: ballistic under central gravity, lofted, so it can
   reach motherships above the 1.45R ceiling. Motherships take three hits.
 * <kbd>A</kbd> terrain-following assist, which only ever adds climb;
   <kbd>D</kbd> drop line.
