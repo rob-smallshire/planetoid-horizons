@@ -17,9 +17,9 @@ CTX = dict(FRAME=0, EYE=4, BASIS=16, FX=52, FY=56, ZNEAR=60, VERTS=64, FACES=68,
            NEDGES=80, CAM=84, PROJ=88, FRONT=92, SCREEN=96, A=100, B=112, MOVED=124,
            BINS=128, NBINS=132, FLIST=136, ESTAMP=140, BINPTR=144, BINLEFT=148, FEND=152, ELEN=156,
            BFLAGS=160, RFX=164, RFY=168, GLIST=172, GEND=176, PLOFF=180, LINES=184, LPTR=188, EREC=192, ENT=196,
-           ENTLEFT=200, GPTR=204, RUNA=208, RUNB=216, FOWN=224, MSTART=228, OFACE=232, OLO=236, OHI=240, ORDER=244,
-           HORIZON=256, OWNER=896, LIVE=1536, WL=2048, WR=2064, WB=2080)
-CTX_BYTES = 2112  # the skyline's two columns of 160 words, a group's live edges (64 at most), the side planes
+           ENTLEFT=200, GPTR=204, RUNA=208, RUNB=216, FOWN=224, MSTART=228, OFACE=232, OLO=236, OHI=240, ORDER=244, RBASE=248, RBUF=252,
+           HORIZON=256, OWNER=896, LIVE=1536, WL=2560, WR=2576, WB=2592)
+CTX_BYTES = 2624  # the skyline's two columns of 160 words, a group's live edges (4 words, 64 at most), the side planes
 BIN_WORDS = 16  # cx cy cz rl_near rl_side rl_topbottom faces nfaces axis(3) spread least<<14 - - -
 FACE_WORDS = 16  # nx ny nz offset<<14 gid group_pointer edges nedges, sphere: cx cy cz rl_side rl_bottom - - -
 EDGE_WORDS = 8  # v0 v1 f0 f1 drawable - - -
@@ -28,7 +28,8 @@ GROUP_WORDS = 8  # stamp key gid points npoints entries nentries -
 ENTRY_WORDS = 5  # screen_record|drawable frontA faceA frontB faceB
 PLANE_WORDS = 16  # stamp ncx ncy ncz d - ... (per face, the owner test's plane: the faces' stride)
 MAX_LINES = 1024
-MAX_LIVE = 64  # a group's edges, the size of the context's LIVE buffer
+MAX_LIVE = 64  # a group's edges, the size of the context's LIVE buffer (4 words each)
+MAX_RAISES = MAX_LIVE * 258  # pass 1's raises in a group: (column, Y16) per sample
 
 
 def words(values) -> bytes:
@@ -41,7 +42,7 @@ class Layout:
     ctx: int = 0x3F000
     stack_top: int = 0x3EF00
     work: int = 0x40000
-    geom: int = 0x90000
+    geom: int = 0xC0000
     squares: int = 0x200000
 
     def place(self, g: Geometry) -> dict[str, int]:
@@ -56,7 +57,8 @@ class Layout:
         planes = screen + 4 * SCREEN_WORDS * ne
         glist = planes + 4 * PLANE_WORDS * nf  # the frame's new groups, as pointers
         order = glist + 4 * len(group_ids(g))  # the end, then the frame's groups in order (kept)
-        lines = order + 4 + 4 * len(group_ids(g))  # the line count, then x0 y0 x1 y1 bytes per line
+        raises = order + 4 + 4 * len(group_ids(g))  # pass 1's raises for pass 2, per group
+        lines = raises + 8 * MAX_RAISES  # the line count, then x0 y0 x1 y1 bytes per line
         end = lines + 4 + 4 * MAX_LINES
         verts = self.geom
         faces = verts + 12 * nv
@@ -73,7 +75,7 @@ class Layout:
         assert all(a[1] <= b[0] for a, b in zip(regions, regions[1:])), regions
         assert self.stack_top <= self.ctx
         return dict(cam=cam, proj=proj, front=front, estamp=estamp, flist=flist, screen=screen,
-                    planes=planes, glist=glist, order=order, lines=lines, end=end,
+                    planes=planes, glist=glist, order=order, raises=raises, lines=lines, end=end,
                     verts=verts, faces=faces, edges=edges, bins=bins, lists=lists, groups=groups, geom_end=geom_end)
 
 
@@ -211,6 +213,7 @@ def context(g: Geometry, pose: dict, frame: int, places: dict[str, int]) -> byte
     put("RFY", g.rfy)
     put("GLIST", places["glist"])
     put("ORDER", places["order"])
+    put("RBASE", places["raises"])
     put("PLOFF", places["planes"] - places["faces"])
     put("LINES", places["lines"])
     return words(c)
