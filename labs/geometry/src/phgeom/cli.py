@@ -8,6 +8,7 @@
     phgeom gallery [--no-refine]                       build + validate everything into labs/out
     phgeom budget OUT.brep.json ... [--cameras low,oblique,high]   line budget for a chase camera
     phgeom video OUT.brep.json [--camera oblique] [-o orbit.mp4]  looping one-orbit video (needs ffmpeg)
+    phgeom hlr OUT.brep.json [--video DIR]   score selection-only hidden-line algorithms against exact
 
 The exact tool is found at labs/geometry/cgal/build/phbrep, or $PHBREP.
 """
@@ -168,6 +169,14 @@ def main(argv: list[str] | None = None) -> int:
     vi.add_argument("--seed", type=int, default=7, help="selects the great circle (as in budget)")
     vi.add_argument("-o", "--output", type=Path)
 
+    hl = sub.add_parser("hlr", help="score selection-only hidden-line algorithms (for the ARM) against exact")
+    hl.add_argument("brep", type=Path)
+    hl.add_argument("--camera", default="oblique")
+    hl.add_argument("--circles", type=int, default=3)
+    hl.add_argument("--frames", type=int, default=60, help="frames per great circle")
+    hl.add_argument("--video", type=Path, help="also render one-orbit videos of the best algorithm into DIR")
+    hl.add_argument("--video-frames", type=int, default=375)
+
     a = ap.parse_args(argv)
     if a.cmd == "scene":
         scene = make_scene(a.name, a.seed, a.primaries, a.secondaries, a.params)
@@ -214,6 +223,30 @@ def main(argv: list[str] | None = None) -> int:
         runs = [f.runs for f in frames]
         print(f"{out}: {len(frames)} frames, {len(frames) / a.fps:.1f} s per orbit, "
               f"{min(runs)}-{max(runs)} lines per frame (mean {sum(runs) / len(runs):.0f})")
+        return 0
+    if a.cmd == "hlr":
+        from .budget import CAMERAS
+        from .hlr import evaluate, summary
+
+        brep = Brep.load(a.brep)
+        print(summary(evaluate(brep, CAMERAS[a.camera], a.circles, a.frames)))
+        if a.video:
+            import tempfile
+
+            from .budget import write_ppm
+            from .hlr import diagnostic_image, player_image
+
+            a.video.mkdir(parents=True, exist_ok=True)
+            res = evaluate(brep, CAMERAS[a.camera], 1, a.video_frames, record=True, algorithms=["horizon-best"])
+            for kind, fn in (("player", player_image), ("diagnostic", diagnostic_image)):
+                out = a.video / f"{brep.raw['name']}-{a.camera}-hlr-{kind}.mp4"
+                with tempfile.TemporaryDirectory() as d:
+                    for k, fr in enumerate(res):
+                        write_ppm(fn(fr, "horizon-best"), Path(d) / f"frame{k:05d}.ppm")
+                    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-framerate", "25",
+                                    "-i", str(Path(d) / "frame%05d.ppm"), "-vf", "scale=iw*3:ih*3:flags=neighbor",
+                                    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "12", str(out)], check=True)
+                print(out)
         return 0
     if a.cmd == "budget":
         from .budget import CAMERAS, frame_svg, measure, report

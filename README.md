@@ -17,6 +17,9 @@ modern machine.
 * [docs/runtime/line-budget.md](docs/runtime/line-budget.md): measured
   per-frame line budget for a chase camera against Nick Jameson's 6502 line
   routines; it fits at about 8–12 fps.
+* [docs/runtime/hidden-lines.md](docs/runtime/hidden-lines.md): selection-only
+  hidden-line removal for the ARM (back-face culling plus a floating
+  horizon, with opaque plains), scored against exact.
 
 ## Layout
 
