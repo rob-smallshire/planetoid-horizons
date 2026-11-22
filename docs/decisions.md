@@ -2,6 +2,20 @@
 
 A log of decisions taken, newest first, with the evidence behind them.
 
+## 2026-11-23: motherships are wireframe octahedra, above the camera
+
+Not the prototype's sprites: three regular octahedra, a yellow pyramid on an
+inverted green one (0.12 R from apex to middle), at 1.9 R in the prototype's
+starting directions. Their lowest point (1.78 R) is above the highest the
+chase camera goes (1.735 R, measured flying the worst cases; the tests check
+it with a 0.02 R margin), and a sight line is never farther from the centre
+than its farther end, so a mothership is never in front of terrain: only its
+own back faces need hiding, and terrain hides it by the finished skyline.
+That is about as low as they can sit without the camera's pull-back being
+limited or terrain being cut away behind them; we keep it. Seen from
+beneath, they loom out of view overhead, which adds to the menace. They do
+not spin (the prototype's 0.015 rad/s is a turn in 7 minutes).
+
 ## 2026-11-22: sprites hidden by an exact test, not a marched line of sight
 
 The prototype hides a sprite by marching its line of sight through the
