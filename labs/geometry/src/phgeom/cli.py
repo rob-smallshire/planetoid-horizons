@@ -13,6 +13,7 @@
     phgeom sim OUT.brep.json [--modes mode2,mode1-rgbk,mode1-cmyk]   game-screen videos with sprites and scanner
     phgeom proto-data OUT.brep.json          data for the browser prototype (labs/prototype)
     phgeom line-lists OUT.brep.json          per-frame MODE 2 terrain line lists for the target
+    phgeom game-geometry OUT.brep.json       fixed-point geometry and orbit poses for the game's renderer
 
 The exact tool is found at labs/geometry/cgal/build/phbrep, or $PHBREP.
 """
@@ -205,6 +206,13 @@ def main(argv: list[str] | None = None) -> int:
     ll.add_argument("--algorithm", default="horizon-owner")
     ll.add_argument("-o", "--output", type=Path, default=OUT_DIRPATH / "lines" / "terrain-mode2.bin")
 
+    gg = sub.add_parser("game-geometry", help="fixed-point geometry and orbit camera poses for the game's ARM renderer")
+    gg.add_argument("brep", type=Path)
+    gg.add_argument("--camera", default="oblique")
+    gg.add_argument("--frames", type=int, default=250)
+    gg.add_argument("--scale", type=int, default=8192, help="world units per R")
+    gg.add_argument("-o", "--output", type=Path, default=OUT_DIRPATH / "game" / "planetoid-1.geometry.json")
+
     pd = sub.add_parser("proto-data", help="export data for the browser gameplay prototype (labs/prototype)")
     pd.add_argument("brep", type=Path)
     pd.add_argument("-o", "--output", type=Path, default=OUT_DIRPATH / "proto" / "planetoid.json")
@@ -279,6 +287,49 @@ def main(argv: list[str] | None = None) -> int:
                                     "-i", str(Path(d) / "frame%05d.ppm"), "-vf", "scale=iw*3:ih*3:flags=neighbor",
                                     "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "12", str(out)], check=True)
                 print(out)
+        return 0
+    if a.cmd == "game-geometry":
+        import json
+
+        from .budget import CAMERAS, _look_at
+        from .hlr import orbit_poses
+
+        brep = Brep.load(a.brep)
+        S, U = a.scale, 1 << 14
+        R = float(brep.raw["scene"]["reference_radius"])
+        cam = CAMERAS[a.camera]
+        faces = []
+        for f in brep.faces:
+            pl = brep.planes[f["plane"]]
+            src = f["source"]
+            faces.append({
+                "normal": [int(round(c * U)) for c in pl["normal"]],
+                "offset": int(round(pl["offset"] * S)),
+                "core": src["kind"] == "core",
+                "pyramid": src["pyramid"] if src["kind"] != "core" else -1,
+                "vertices": sorted({v for loop in f["loops"] for v in loop}),
+                "edges": sorted({(le if le >= 0 else ~le) for loop in f["loop_edges"] for le in loop}),
+            })
+        edges = [{"v": e["v"], "faces": e["faces"],
+                  "drawable": not (faces[e["faces"][0]]["core"] and faces[e["faces"][1]]["core"])} for e in brep.edges]
+        poses = []
+        for eye, target, up in orbit_poses(cam, R, 1, a.frames, 7):
+            r, u, f = _look_at(eye, target, up)
+            poses.append({"eye": [int(round(c * S)) for c in eye],
+                          "basis": [[int(round(c * U)) for c in v] for v in (r, u, f)],
+                          "eye_float": [float(c) for c in eye], "target_float": [float(c) for c in target],
+                          "up_float": [float(c) for c in up]})
+        doc = {
+            "name": brep.raw["name"], "scale": S, "unit": U,
+            "camera": {"hfov_deg": cam.hfov_deg, "near": cam.near, "name": a.camera},
+            "vertices": [[int(round(c * S)) for c in v] for v in brep.vertices],
+            "faces": faces, "edges": edges,
+            "pyramids": [{"apex": [int(round(c * S)) for c in p["apex"]]} for p in brep.raw["pyramids"]],
+            "poses": poses,
+        }
+        a.output.parent.mkdir(parents=True, exist_ok=True)
+        a.output.write_text(json.dumps(doc, separators=(",", ":")))
+        print(f"{a.output}: {len(doc['vertices'])} vertices, {len(faces)} faces, {len(edges)} edges, {len(poses)} poses")
         return 0
     if a.cmd == "line-lists":
         from .budget import CAMERAS

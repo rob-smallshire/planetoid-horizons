@@ -1,0 +1,363 @@
+"""The terrain renderer, in integers, exactly as the ARM will do it.
+
+This is the reference the ARM code is tested against, bit for bit. It
+follows labs' float horizon-owner algorithm (labs/geometry/src/phgeom/hlr.py)
+at MODE 2 resolution, using only operations the ARM1 has, or that our
+routines provide:
+
+* signed 16x16 multiplies (quarter squares), 32-bit adds and arithmetic
+  shifts;
+* a truncating 32/16 division.
+
+Units: the world has 8192 per R. Basis vectors are 1.14. Screen
+coordinates are 1/16 pixel on the 160x256 MODE 2 screen (y down).
+
+Per frame:
+
+1. Back-face cull: a face is front if n.eye > offset (n in 1.14).
+2. Candidate edges: those with a front face. Transform their vertices to
+   camera space, clip to the near plane and project. Clip to the screen.
+3. Groups: the front faces of each pyramid together, and each core facet
+   alone. Order them by squared distance (pyramids by apex, core facets by
+   their farthest vertex), ties by group index.
+4. Skyline, per group:
+   a. Sample each new drawable edge, one sample per major-axis pixel. A
+      sample is visible if it lies above the column's skyline plus a
+      tolerance, or (owner test) in front of the plane of the face that
+      set that skyline.
+   b. Raise the skyline with all the group's edges, and record the owner.
+5. Each run of visible samples becomes a line, from its first sample to its
+   last, in pixels.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+from dataclasses import dataclass
+from pathlib import Path
+
+W, H = 160, 256
+SUB = 16  # sub-pixel units per pixel
+X_MAX, Y_MAX = W * SUB, H * SUB  # exclusive
+TOL = SUB // 2  # half a pixel
+ASPECT = 320 / 256  # labs' NDC aspect (its 320x256 screen)
+IZ_K = 1 << 21  # iz = IZ_K // z: <= 25575 at the near plane, so it fits the 16-bit multiply
+UV_BITS = 12  # ray directions u' = x/z, v' = y/z in 1.12
+
+
+def m16(a: int, b: int) -> int:
+    """A product the ARM forms with the quarter-squares multiply: both operands 16-bit signed."""
+    assert -32767 <= a <= 32767 and -32767 <= b <= 32767, (a, b)
+    return a * b
+
+
+def idiv(n: int, d: int) -> int:
+    """Truncating division (towards zero), as the ARM's routine does it: 32-bit by 16-bit."""
+    assert -(1 << 31) < n < (1 << 31) and 0 < abs(d) <= 32767, (n, d)
+    q = abs(n) // abs(d)
+    return q if (n >= 0) == (d > 0) else -q
+
+
+def frac15(num: int, den: int) -> int:
+    """num / den as 0.15, for 0 <= num < den < 2^31: both halved until den fits 16 bits.
+
+    At most 32767: halving can make num equal den.
+    """
+    assert 0 <= num < den < (1 << 31), (num, den)
+    while den > 32767:
+        num >>= 1
+        den >>= 1
+    return min(32767, (num << 15) // den)
+
+
+@dataclass
+class Geometry:
+    scale: int
+    unit: int
+    vertices: list
+    faces: list
+    edges: list
+    pyramids: list
+    poses: list
+    fx: int
+    fy: int
+    znear: int
+    rfx: int = 0  # 2^24 / fx: (X16 - 1280) * rfx >> 12 = u' in 1.12
+    rfy: int = 0
+
+    @classmethod
+    def load(cls, filepath: Path) -> "Geometry":
+        d = json.loads(Path(filepath).read_text())
+        tan_h = math.tan(math.radians(d["camera"]["hfov_deg"]) / 2)
+        fx = round(SUB * (W / 2) / tan_h)
+        fy = round(SUB * (H / 2) * ASPECT / tan_h)
+        znear = round(d["camera"]["near"] * d["scale"])
+        return cls(d["scale"], d["unit"], d["vertices"], d["faces"], d["edges"], d["pyramids"], d["poses"],
+                   fx, fy, znear, round((1 << 24) / fx), round((1 << 24) / fy))
+
+
+@dataclass
+class FrameStats:
+    front_faces: int = 0
+    candidate_edges: int = 0
+    projected_vertices: int = 0
+    groups: int = 0
+    samples: int = 0
+    owner_tests: int = 0
+    lines: int = 0
+
+
+def frustum_sides(g: "Geometry", c) -> tuple[int, ...]:
+    """A camera-space point's distances inside the five clip planes (>= 0: inside).
+
+    Near: z >= znear. The screen: X16 = 1280 + fx x / z in [0, 2559] and
+    Y16 = 2048 - fy y / z in [0, 4095], times z > 0.
+    """
+    x, y, z = c
+    fxx, fyy = m16(g.fx, x), m16(g.fy, y)
+    return (z - g.znear, m16(1280, z) + fxx, m16(1279, z) - fxx, m16(2048, z) - fyy, m16(2047, z) + fyy)
+
+
+def clip_camera(g: "Geometry", a, b):
+    """Clip a camera-space segment to the view: (a', b', a_moved, b_moved), or None."""
+    moved_a = moved_b = False
+    for k in range(5):
+        sa, sb = frustum_sides(g, a)[k], frustum_sides(g, b)[k]
+        if sa < 0 and sb < 0:
+            return None
+        if sa >= 0 and sb >= 0:
+            continue
+        if sa < 0:  # move a towards b (to b itself if b is on the plane)
+            a = b if sb == 0 else tuple(pa + (m16(pb - pa, frac15(-sa, sb - sa)) >> 15) for pa, pb in zip(a, b))
+            moved_a = True
+        else:
+            b = a if sa == 0 else tuple(pb + (m16(pa - pb, frac15(-sb, sa - sb)) >> 15) for pa, pb in zip(a, b))
+            moved_b = True
+    return a, b, moved_a, moved_b
+
+
+def samples(a, b):
+    """One sample per major-axis pixel from a towards b, then b itself: (x, y) in sub-pixels.
+    (a and b may carry iz as a third value; it is ignored here.)
+
+    The minor axis steps by a DDA: one division per edge, then integer error terms.
+    """
+    (xa, ya), (xb, yb) = a[:2], b[:2]
+    dx, dy = xb - xa, yb - ya
+    out = []
+    if abs(dx) >= abs(dy):
+        n = abs(dx) // SUB
+        sx = SUB if dx >= 0 else -SUB
+        step = idiv(dy * SUB, abs(dx)) if dx else 0           # whole minor step per sample
+        rem = abs(dy * SUB) - abs(step) * abs(dx) if dx else 0  # and its remainder
+        sy = 1 if dy >= 0 else -1
+        x, y, err = xa, ya, 0
+        for _ in range(n + 1):
+            out.append((x, y))
+            x += sx
+            y += step
+            err += rem
+            if err >= abs(dx):
+                err -= abs(dx)
+                y += sy
+    else:
+        n = abs(dy) // SUB
+        sy = SUB if dy >= 0 else -SUB
+        step = idiv(dx * SUB, abs(dy))
+        rem = abs(dx * SUB) - abs(step) * abs(dy)
+        sx = 1 if dx >= 0 else -1
+        x, y, err = xa, ya, 0
+        for _ in range(n + 1):
+            out.append((x, y))
+            y += sy
+            x += step
+            err += rem
+            if err >= abs(dy):
+                err -= abs(dy)
+                x += sx
+    if out[-1] != (xb, yb):
+        out.append((xb, yb))
+    return out
+
+
+def render_frame(g: Geometry, pose: dict, owner_test: bool = True, stats: FrameStats | None = None):
+    """The frame's lines, as (x0, y0, x1, y1) in pixels."""
+    st = stats or FrameStats()
+    ex, ey, ez = pose["eye"]
+    (rx, ry, rz), (ux, uy, uz), (fx_, fy_, fz_) = pose["basis"]
+    sh = 14  # basis is 1.14
+
+    # 1. back-face cull
+    front = [m16(f["normal"][0], ex) + m16(f["normal"][1], ey) + m16(f["normal"][2], ez) > f["offset"] << sh
+             for f in g.faces]
+    st.front_faces = sum(front)
+
+    # 2. candidate edges, camera space, near clip, projection, screen clip
+    cam: dict[int, tuple[int, int, int]] = {}
+
+    def to_cam(v):
+        c = cam.get(v)
+        if c is None:
+            px, py, pz = g.vertices[v]
+            dx, dy, dz = px - ex, py - ey, pz - ez
+            c = ((m16(dx, rx) + m16(dy, ry) + m16(dz, rz)) >> sh,
+                 (m16(dx, ux) + m16(dy, uy) + m16(dz, uz)) >> sh,
+                 (m16(dx, fx_) + m16(dy, fy_) + m16(dz, fz_)) >> sh)
+            cam[v] = c
+        return c
+
+    def project(c):
+        x, y, z = c
+        z = max(z, g.znear)
+        return (min(X_MAX - 1, max(0, 1280 + idiv(m16(g.fx, x), z))),
+                min(Y_MAX - 1, max(0, 2048 - idiv(m16(g.fy, y), z))),
+                IZ_K // z)
+
+    projected: dict[int, tuple] = {}  # vertex -> screen point, for unclipped ends
+
+    def project_vertex(v):
+        p = projected.get(v)
+        if p is None:
+            p = projected[v] = project(to_cam(v))
+        return p
+
+    screen: dict[int, tuple] = {}  # edge -> ((xa, ya, iza), (xb, yb, izb))
+    for i, e in enumerate(g.edges):
+        f0, f1 = e["faces"]
+        if not (front[f0] or front[f1]):
+            continue
+        st.candidate_edges += 1
+        va, vb = e["v"]
+        clipped = clip_camera(g, to_cam(va), to_cam(vb))
+        if clipped is None:
+            continue
+        a, b, moved_a, moved_b = clipped
+        screen[i] = (project(a) if moved_a else project_vertex(va), project(b) if moved_b else project_vertex(vb))
+    st.projected_vertices = len(projected)
+
+    # 3. groups in order
+    groups: dict[int, list[int]] = {}
+    for fi, f in enumerate(g.faces):
+        if front[fi]:
+            gid = f["pyramid"] if not f["core"] else len(g.pyramids) + fi
+            groups.setdefault(gid, []).append(fi)
+
+    def d2(p):
+        dx, dy, dz = p[0] - ex, p[1] - ey, p[2] - ez
+        return m16(dx, dx) + m16(dy, dy) + m16(dz, dz)
+
+    def key(gid):
+        if gid < len(g.pyramids):
+            return d2(g.pyramids[gid]["apex"])
+        return max(d2(g.vertices[v]) for v in g.faces[gid - len(g.pyramids)]["vertices"])
+
+    order = sorted(groups, key=lambda gid: (key(gid), gid))
+    st.groups = len(order)
+
+    # 4. skyline
+    horizon = [Y_MAX] * W
+    owner = [-1] * W
+    done: set[int] = set()
+    lines = []
+    planes: dict[int, tuple] = {}  # owner face -> camera-space plane, made when first needed
+
+    for gid in order:
+        gfaces = groups[gid]
+        g_edges = sorted({e for f in gfaces for e in g.faces[f]["edges"] if e in screen})
+        for i in g_edges:
+            if i in done:
+                continue
+            done.add(i)
+            if not g.edges[i]["drawable"]:
+                continue
+            ea, eb = screen[i]
+            ss = samples(ea, eb)
+            st.samples += len(ss)
+            vis = []
+            for x16, y16 in ss:
+                c = x16 >> 4
+                v = y16 < horizon[c] + TOL
+                if not v and owner_test and owner[c] >= 0:
+                    v = owner_side(g, planes, owner[c], pose, ea, eb, x16, y16, st) >= 0
+                vis.append(v)
+            k = 0
+            while k < len(ss):
+                if vis[k]:
+                    j = k
+                    while j + 1 < len(ss) and vis[j + 1]:
+                        j += 1
+                    (xa, ya), (xb, yb) = ss[k], ss[j]
+                    lines.append((xa >> 4, ya >> 4, xb >> 4, yb >> 4))
+                    k = j + 1
+                else:
+                    k += 1
+        for i in g_edges:
+            ef = [f for f in g.edges[i]["faces"] if f in gfaces]
+            f_own = ef[0] if ef else gfaces[0]
+            for x16, y16 in samples(*screen[i]):
+                c = x16 >> 4
+                if y16 < horizon[c]:
+                    horizon[c] = y16
+                    owner[c] = f_own
+    st.lines = len(lines)
+    return lines
+
+
+def camera_plane(g: Geometry, face: int, pose: dict) -> tuple[int, int, int, int]:
+    """Face's plane in camera space: n_c (1.14) and d_c (world units), with n_c.P = d_c on it.
+
+    The world plane n.p = offset with p = eye + B^T P gives (B n).P = offset - n.eye.
+    """
+    n, off = g.faces[face]["normal"], g.faces[face]["offset"]
+    ex, ey, ez = pose["eye"]
+    ncx, ncy, ncz = ((m16(b[0], n[0]) + m16(b[1], n[1]) + m16(b[2], n[2])) >> 14 for b in pose["basis"])
+    d = off - ((m16(n[0], ex) + m16(n[1], ey) + m16(n[2], ez)) >> 14)
+    return ncx, ncy, ncz, d
+
+
+def owner_side(g: Geometry, planes: dict, face: int, pose: dict, ea, eb, x16: int, y16: int,
+               st: FrameStats) -> int:
+    """>= 0 if the sample is on the eye's side of the face's plane, so the face cannot hide it.
+
+    Dividing n_c.P - d_c by z > 0 gives n_c.(u', v', 1) - d_c / z: the
+    sample's ray direction and 1/z, both available on the screen. The units
+    are 1.21: n_c (1.14) times u' (1.12), shifted right 5, and d_c times
+    iz (= 2^21 / z).
+    """
+    st.owner_tests += 1
+    pl = planes.get(face)
+    if pl is None:
+        pl = planes[face] = camera_plane(g, face, pose)
+    ncx, ncy, ncz, d = pl
+    xa, ya, za = ea
+    xb, yb, zb = eb
+    if abs(xb - xa) >= abs(yb - ya):
+        m, big_m = abs(x16 - xa), abs(xb - xa)
+    else:
+        m, big_m = abs(y16 - ya), abs(yb - ya)
+    iz = za + idiv(m16(zb - za, m), big_m) if big_m else za
+    u = m16(x16 - 1280, g.rfx) >> 12
+    v = m16(2048 - y16, g.rfy) >> 12
+    return ((m16(ncx, u) + m16(ncy, v) + (ncz << UV_BITS)) >> 5) - m16(d, iz)
+
+
+def rasterise(lines) -> set[tuple[int, int]]:
+    """Pixels of 1-pixel lines (a simple DDA, for comparing line sets)."""
+    px = set()
+    for x0, y0, x1, y1 in lines:
+        n = max(abs(x1 - x0), abs(y1 - y0))
+        for k in range(n + 1):
+            t = k / n if n else 0
+            px.add((round(x0 + (x1 - x0) * t), round(y0 + (y1 - y0) * t)))
+    return px
+
+
+def read_line_lists(filepath: Path) -> list[list[tuple]]:
+    data = Path(filepath).read_bytes()
+    i, out = 0, []
+    while i < len(data):
+        n = data[i]
+        out.append([tuple(data[i + 1 + 4 * k:i + 5 + 4 * k]) for k in range(n)])
+        i += 1 + 4 * n
+    return out
