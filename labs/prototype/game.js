@@ -31,6 +31,18 @@ const GRAVITY = 0.45;          // R/s^2, towards the centre
 const LASER_RANGE = 0.8, LASER_HIT = 0.03;
 const BOMB_LOFT = 0.6;         // R/s, upward at release
 const MOTHERSHIP_ALT = 1.65, ABDUCT_ALT = 1.55;
+const RAIDER = {
+  seekSpeed: 0.08,    // rad/s over the surface towards a human
+  cruise: 1.15,       // R, height while travelling
+  climb: 0.08,        // R/s
+  carrySpeed: 0.06,   // rad/s towards the mothership while carrying
+  carryClimb: 0.035,  // R/s while carrying (slow: ~19 s from the ground to a mothership, the window for a rescue)
+  dock: 0.06,         // R, delivery distance at the mothership
+  initialPerMothership: 1,
+  spawnEvery: [40, 60], // s, per living mothership: with docking, this sets the abduction rate
+  maxAlive: 6,
+  firstSpawn: [20, 30], // s
+};
 
 // ---------------------------------------------------------------------------
 // vectors
@@ -207,6 +219,27 @@ function drawTerrain() {
   }
 }
 
+// The ship's drop line: a dotted blue radial segment from the ship down to the
+// terrain directly beneath it (the same exact query as the altimeter), hidden
+// behind nearer terrain by the skyline test. On the BBC: one nearly vertical
+// line, every other row, ~1-1.5k cycles.
+function drawDropLine() {
+  const s = G.ship;
+  if (s.dead > 0) return;
+  const foot = mul(s.u, terrainR(s.u)), top = mul(s.u, s.alt);
+  const faces = terrain.faces;
+  walkEdge(top, foot, (x, y, w) => {
+    const yi = Math.round(y);
+    if (yi & 1) return; // dotted: every other row
+    const xi = clamp(Math.floor(x), 0, W - 1);
+    let vis = y < horizon[xi] + 0.5;
+    if (!vis && owner[xi] >= 0) { const o = faces[owner[xi]]; vis = dot(o.n, w) - o.h > -1e-9; }
+    if (vis) plot(x, y, BLUE);
+  });
+  const f = project(foot);
+  if (f && f.y < horizon[clamp(Math.floor(f.x), 0, W - 1)] + 1.5) plot(f.x, f.y, CYAN); // foot mark
+}
+
 // ---------------------------------------------------------------------------
 // sprites
 const ROT = [-30, -15, 0, 15, 30];
@@ -269,18 +302,19 @@ function text(s, x, y, c) {
 const keys = new Set();
 let G;
 
+const START_ALT = Number(new URLSearchParams(location.search).get('alt')) || 1.2;
 function newGame() {
   const u0 = unit([0.3, 0.8, 0.5]);
   const humans = D.humans.map((d) => ({ d, state: 'ground', r: terrainR(d), carrier: null, v: 0 }));
   G = {
     t: 0, score: 0, lives: 3, paused: false, assist: false, over: false,
-    ship: { u: u0, h: tangent([1, 0, 0], u0), hc: tangent([1, 0, 0], u0), alt: 1.2, camAlt: 1.2, speed: 0, bank: 0,
+    ship: { u: u0, h: tangent([1, 0, 0], u0), hc: tangent([1, 0, 0], u0), alt: START_ALT, camAlt: START_ALT, speed: 0, bank: 0,
       climb: 0, dead: 0, invuln: 2, cargo: null },
     humans,
-    motherships: D.motherships.map((d) => ({ d: unit(d), hp: 3, spawn: 3 + Math.random() * 4, axis: unit(cross(d, [0, 0, 1])) })),
+    motherships: D.motherships.map((d) => ({ d: unit(d), hp: 3, spawn: RAIDER.firstSpawn[0] + Math.random() * (RAIDER.firstSpawn[1] - RAIDER.firstSpawn[0]), axis: unit(cross(d, [0, 0, 1])) })),
     raiders: [], bombs: [], lasers: [], particles: [], lost: 0, saved: 0, fireCool: 0, bombCool: 0,
   };
-  for (const m of G.motherships) for (let k = 0; k < 2; k++) spawnRaider(m);
+  for (const m of G.motherships) for (let k = 0; k < RAIDER.initialPerMothership; k++) spawnRaider(m);
 }
 
 function spawnRaider(m) {
@@ -442,8 +476,21 @@ function updateMotherships() {
     if (m.hp <= 0) continue;
     m.d = unit(rotateAbout(m.d, m.axis, 0.015 * DT)); // a slow, menacing drift
     m.spawn -= DT;
-    if (m.spawn <= 0 && G.raiders.length < 12) { spawnRaider(m); m.spawn = 8 + Math.random() * 6; }
+    if (m.spawn <= 0 && G.raiders.length < RAIDER.maxAlive) {
+      spawnRaider(m);
+      m.spawn = RAIDER.spawnEvery[0] + Math.random() * (RAIDER.spawnEvery[1] - RAIDER.spawnEvery[0]);
+    }
   }
+}
+
+// Raiders pursue their mission and ignore the player: seek a human, carry it
+// to the nearest living mothership and dock there (leaving play), so each
+// raider costs at most one human and the spawn rate sets the abduction rate.
+// Patrol when no humans are left to take. (Flying into one still destroys you both.)
+function nearestMothership(d) {
+  let best = null;
+  for (const m of G.motherships) if (m.hp > 0 && (!best || dot(m.d, d) > dot(best.d, d))) best = m;
+  return best;
 }
 
 function updateRaiders() {
@@ -451,34 +498,46 @@ function updateRaiders() {
   for (const r of G.raiders) {
     r.phase += DT;
     const ground = terrainR(r.d);
-    if (r.state === 'seek') {
+    if (r.state === 'seek' || r.state === 'patrol') {
       if (!r.target || r.target.state !== 'ground') {
         const free = G.humans.filter((h) => h.state === 'ground' && !G.raiders.some((o) => o !== r && o.target === h));
         r.target = free.length ? free.reduce((a, b) => (dot(a.d, r.d) > dot(b.d, r.d) ? a : b)) : null;
-        if (!r.target) r.state = 'hunt';
+        r.state = r.target ? 'seek' : 'patrol';
       }
       if (r.target) {
         const h = r.target;
-        r.d = towards(r.d, h.d, 0.12 * DT);
+        r.d = towards(r.d, h.d, RAIDER.seekSpeed * DT);
         const ang = Math.acos(clamp(dot(r.d, h.d), -1, 1));
-        const want = ang < 0.08 ? h.r + 0.02 : Math.max(ground + 0.08, 1.15);
-        r.alt += clamp(want - r.alt, -0.08 * DT, 0.08 * DT);
+        const want = ang < 0.08 ? h.r + 0.02 : Math.max(ground + 0.08, RAIDER.cruise);
+        r.alt += clamp(want - r.alt, -RAIDER.climb * DT, RAIDER.climb * DT);
         if (ang < 0.012 && Math.abs(r.alt - (h.r + 0.02)) < 0.02) {
-          r.state = 'abduct'; r.carrying = h; h.state = 'carried'; h.carrier = r;
+          r.state = 'abduct'; r.carrying = h; h.state = 'carried'; h.carrier = r; r.target = null;
         }
+      } else {
+        // patrol: a slow drift, holding a cruising height above the terrain
+        if (!r.wander || Math.random() < 0.01) r.wander = unit(add(r.d, mul(unit([Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5]), 0.5)));
+        r.d = towards(r.d, r.wander, 0.04 * DT);
+        r.alt += clamp(Math.max(ground + 0.08, RAIDER.cruise) - r.alt, -RAIDER.climb * DT, RAIDER.climb * DT);
       }
     } else if (r.state === 'abduct') {
-      r.alt += 0.05 * DT;
-      if (r.alt >= ABDUCT_ALT) {
-        const h = r.carrying; h.state = 'lost'; G.lost += 1; r.carrying = null; r.state = 'hunt';
+      const m = nearestMothership(r.d);
+      if (m) {
+        // carry the captive up to the mothership
+        r.d = towards(r.d, m.d, RAIDER.carrySpeed * DT);
+        r.alt += clamp(MOTHERSHIP_ALT - r.alt, -RAIDER.carryClimb * DT, RAIDER.carryClimb * DT);
+        if (len(sub(mul(r.d, r.alt), mul(m.d, MOTHERSHIP_ALT))) < RAIDER.dock) {
+          // delivered: the captive is lost and the raider docks (it leaves play)
+          const h = r.carrying; h.state = 'lost'; G.lost += 1; r.carrying = null; r.docked = true;
+        }
+      } else {
+        r.alt += RAIDER.carryClimb * DT;
+        if (r.alt >= ABDUCT_ALT) { const h = r.carrying; h.state = 'lost'; G.lost += 1; r.carrying = null; r.state = 'seek'; }
       }
-    } else { // hunt: chase the player low over the terrain
-      r.d = towards(r.d, s.u, 0.10 * DT);
-      r.alt += clamp(Math.max(s.alt, ground + 0.05) - r.alt, -0.08 * DT, 0.08 * DT);
     }
     r.alt = Math.max(r.alt, ground + 0.02);
     if (s.dead <= 0 && s.invuln <= 0 && len(sub(mul(r.d, r.alt), shipP)) < 0.035) { killRaider(r); killShip(); }
   }
+  G.raiders = G.raiders.filter((r) => !r.docked);
 }
 
 function updateHumans() {
@@ -508,6 +567,7 @@ function render() {
     sub(add(ref, mul(s.hc, CAM.ahead)), mul(s.u, CAM.drop)), s.u);
 
   drawTerrain();
+  drawDropLine();
 
   // sprites, far to near
   const items = [];

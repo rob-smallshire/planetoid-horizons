@@ -111,8 +111,16 @@ Keys:
 
 Rules (Defender's loop):
 
-* Raiders descend from motherships, grab humans and climb. A human carried
-  above 1.55R is lost, and its raider turns hunter.
+* Raiders pursue their mission and ignore the player. Each descends from a
+  mothership, grabs a human and carries it slowly up (about 19 s) to the
+  nearest living mothership, where the human is lost and the raider docks.
+  So each raider costs at most one human, and destroying motherships slows
+  the abductions. Raiders patrol when no humans are left.
+* Undefended, the planet loses about 6 humans in the first minute, then
+  about 3 a minute, and falls after about 7 minutes. The pacing constants
+  are in `RAIDER` at the top of `game.js`.
+* A dotted blue drop line runs from the ship to the terrain directly
+  beneath it, with a cyan foot mark, to make height readable.
 * Shoot a carrier and its human falls. Catch it (250), then fly low to set
   it down (500). It dies if it falls too fast.
 * Terrain or a raider costs a life. Raider 150, mothership 1000.
