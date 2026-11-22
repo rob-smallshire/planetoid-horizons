@@ -619,18 +619,26 @@ function updateHumans() {
   const s = G.ship;
   for (const h of G.humans) {
     if (h.state === 'carried' && h.carrier) { h.d = h.carrier.d; h.r = h.carrier.alt - 0.02; }
-    else if (h.state === 'falling' || h.state === 'tractor') {
+    else if (h.state === 'tractor') {
+      // Once caught by the beam the human is held in the ship's frame (it moves,
+      // turns and climbs with the ship) and reeled in irrevocably; only the
+      // ship's destruction releases it.
+      if (s.dead > 0) { h.state = 'falling'; h.dropFrom = h.r; h.v = 0; continue; }
+      const side = cross(s.h, s.u);
+      const k = h.offset, d0 = Math.hypot(k[0], k[1], k[2]);
+      const d1 = Math.max(0, d0 - TRACTOR.pull * DT);
+      for (let i = 0; i < 3; i++) k[i] *= d0 > 0 ? d1 / d0 : 0;
+      const np = add(mul(s.u, s.alt), add(mul(s.h, k[0]), add(mul(side, k[1]), mul(s.u, k[2]))));
+      h.r = len(np); h.d = mul(np, 1 / h.r);
+      if (d1 < TRACTOR.capture) { h.state = 'cargo'; s.cargo = h; G.score += 250; }
+    } else if (h.state === 'falling') {
       const ground = terrainR(h.d);
       if (s.dead <= 0 && !s.cargo && inTractorCone(s, mul(h.d, h.r))) {
-        // the tractor beam pulls the human up towards the ship
-        h.state = 'tractor';
-        const shipP = mul(s.u, s.alt), pos = mul(h.d, h.r), toShip = sub(shipP, pos), dist = len(toShip);
-        const np = dist <= TRACTOR.pull * DT ? shipP : add(pos, mul(toShip, TRACTOR.pull * DT / dist));
-        h.r = len(np); h.d = mul(np, 1 / h.r); h.v = 0;
-        if (dist < TRACTOR.capture) { h.state = 'cargo'; s.cargo = h; G.score += 250; }
+        // caught: record the offset in the ship's frame (forward, side, up)
+        const rel = sub(mul(h.d, h.r), mul(s.u, s.alt)), side = cross(s.h, s.u);
+        h.state = 'tractor'; h.v = 0; h.offset = [dot(rel, s.h), dot(rel, side), dot(rel, s.u)];
         continue;
       }
-      if (h.state === 'tractor') { h.state = 'falling'; h.dropFrom = h.r; } // lost the beam: falls again from here
       h.v = Math.min(HUMAN.fallTerminal, h.v + HUMAN.fallAccel * DT); h.r -= h.v * DT;
       if (h.r <= ground) {
         if ((h.dropFrom ?? h.r) - ground > HUMAN.safeDrop) { h.state = 'lost'; G.lost += 1; explode(mul(h.d, ground), [YELLOW, MAGENTA], 6, 0.04); }
@@ -861,7 +869,12 @@ fetch('../out/proto/planetoid.json')
         const sh = G.ship, side = cross(sh.h, sh.u), hu = G.humans[0];
         const p0 = add(mul(sh.u, sh.alt - 0.08), mul(side, 0.03));
         hu.state = 'falling'; hu.r = len(p0); hu.d = mul(p0, 1 / hu.r); hu.v = 0; hu.dropFrom = hu.r;
-        for (let i = 0; i < (Number(new URLSearchParams(location.search).get('tticks')) || 6); i++) update();
+        const fast = new URLSearchParams(location.search).has('tractorfast');
+        if (fast) sh.speed = FLIGHT.maxSpeed;
+        for (let i = 0; i < (Number(new URLSearchParams(location.search).get('tticks')) || 6); i++) {
+          if (fast) { keys.clear(); keys.add('Space'); keys.add('KeyX'); }
+          update();
+        }
       }
       if (new URLSearchParams(location.search).has('raiderbeside')) {
         const sh = G.ship, side = cross(sh.h, sh.u);
