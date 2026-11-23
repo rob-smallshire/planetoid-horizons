@@ -2,6 +2,18 @@
 
 A log of decisions taken, newest first, with the evidence behind them.
 
+## 2026-11-23: a camera that levels with the ship (on trial in the prototype)
+
+The user's idea: high up, the chase camera need not look down on the ship, and a lower camera
+shows the motherships above. In the prototype (labs/prototype; `?cam=classic` for the old
+behaviour), from 1.2 R up to a ceiling raised to 1.7 R the camera blends from the classic view
+to one 0.05 R above the ship, placed back around the sphere (not along the tangent, which
+lifts it), with the ship framed at row 150. The camera then stays below the motherships'
+bottom (1.78 R; they move to the game's 1.9 R in the prototype too), so the ceiling can rise
+without moving them. The cost is geometric: the horizon sinks 54 degrees below level at
+1.7 R, so above about 1.5 R the view is sky only (the user: acceptable). The HUD is the
+game's 32 rows; the beam tilts 12 degrees up or down with the nose-up and nose-down sprites.
+
 ## 2026-11-23: a HUD half as tall
 
 The user's request after flying the game: the scanner and HUD take rows 0-31,

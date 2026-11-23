@@ -7,7 +7,13 @@
 // exact radial terrain index; the oblique stereographic scanner; the
 // altimeter. Data comes from `phgeom proto-data` (labs/out/proto/planetoid.json).
 
-const W = 160, H = 256, SCANNER_ROWS = 64;
+const Q = new URLSearchParams(location.search);
+// ?cam=classic: the original camera, 1.45 R ceiling, 64-row HUD, motherships at 1.65 R, level beam.
+// Otherwise (docs/decisions.md, "a camera that levels with the ship"): the camera drops towards
+// the ship's height as it climbs (?camtop: its height above the ship at the ceiling, R), framing
+// the ship at a screen row (?shiprow); ?ceiling (R); the beam follows the nose (?beampitch, deg).
+const CLASSIC = Q.get('cam') === 'classic';
+const W = 160, H = 256, SCANNER_ROWS = CLASSIC ? 64 : 32;
 const SCALE_X = 6, SCALE_Y = 3;
 const FPS = 25, DT = 1 / FPS;
 const PIXEL_ASPECT = (4 / 3) * (H / W); // MODE 2 pixel width in row heights (~2.13)
@@ -29,14 +35,19 @@ const FLIGHT = {
   // bank as roll. (With a lagged camera the heading swings ahead of the view;
   // because the camera looks almost along the beam, even a few degrees of
   // yaw throw the beam far sideways on screen: ~74 deg at 0.6 s lag.)
-  ceiling: 1.45, cameraLag: Number(new URLSearchParams(location.search).get('camlag') ?? 0) || 0, cameraAltLag: 0.5,
+  ceiling: CLASSIC ? 1.45 : Number(Q.get('ceiling') ?? 1.7), cameraLag: Number(new URLSearchParams(location.search).get('camlag') ?? 0) || 0, cameraAltLag: 0.5,
   assistLook: 1.5, assistClear: 0.04, assistGain: 3.0,
 };
 const SIZES = { raider: 0.012, mothership: 0.07 * 1.6, human: 0.010 };
 const GRAVITY = 0.45;          // R/s^2, towards the centre
 const LASER_RANGE = 0.8, LASER_HIT = 0.03;
 const BOMB_LOFT = 0.6;         // R/s, upward at release
-const MOTHERSHIP_ALT = 1.65, ABDUCT_ALT = 1.55;
+const MOTHERSHIP_ALT = CLASSIC ? 1.65 : 1.9, ABDUCT_ALT = CLASSIC ? 1.55 : 1.78;  // the game's: lost at the mothership's bottom
+// The low camera: from LOW.from up to the ceiling it blends from the classic view (CAM.up above
+// the ship, along the tangent, pitched to keep the ground beneath the ship in view) to one
+// LOW.top above the ship, around the sphere, pitched to keep the ship at screen row LOW.row.
+const LOW = { from: 1.2, top: Number(Q.get('camtop') ?? 0.05), row: Number(Q.get('shiprow') ?? 150) };
+const LASER_PITCH = CLASSIC ? 0 : Number(Q.get('beampitch') ?? 12) * Math.PI / 180;  // up climbing, down diving
 // Released humans drift down slowly (not under the bombs' gravity), giving
 // time to catch them. Dropped from more than safeDrop above the ground, a
 // human dies on landing unless caught first.
@@ -469,9 +480,22 @@ function update() {
 function laserChord(s) {
   const start = mul(s.u, s.alt);
   const phi = LASER_RANGE / s.alt;
-  const target = mul(add(mul(s.u, Math.cos(phi)), mul(s.h, Math.sin(phi))), s.alt);
+  let target = mul(add(mul(s.u, Math.cos(phi)), mul(s.h, Math.sin(phi))), s.alt);
   const chord = len(sub(target, start));
-  return { start, target, chord, dir: mul(sub(target, start), 1 / chord) };
+  let dir = mul(sub(target, start), 1 / chord);
+  // along the nose: tilted up while the climbing sprite shows, down while the diving one does
+  const e = LASER_PITCH * shipPitch(s);
+  if (e) {
+    const n = unit(sub(s.u, mul(dir, dot(s.u, dir))));
+    dir = add(mul(dir, Math.cos(e)), mul(n, Math.sin(e)));
+    target = add(start, mul(dir, chord));
+  }
+  return { start, target, chord, dir };
+}
+
+// The ship's sprite pitch: 1 climbing, -1 diving, 0 level (a quarter of the maximum rate either way).
+function shipPitch(s) {
+  return s.climb > 0.25 * FLIGHT.maxClimb ? 1 : s.climb < -0.25 * FLIGHT.maxDescent ? -1 : 0;
 }
 
 function fireLaser() {
@@ -663,11 +687,19 @@ function render() {
   const footAngle = Math.atan((CAM.up + h) / back);
   // The view also pitches with the ship's (smoothed) vertical speed: up while
   // climbing, down while descending, about 1 degree per 0.017 R/s.
-  const pitch = Math.max(Math.atan((CAM.up + CAM.drop) / (back + CAM.ahead)), footAngle - 0.80 * vhalf)
-    - CAM.pitchPerClimb * s.camClimb;
-  const drop = Math.tan(pitch) * (back + CAM.ahead) - CAM.up;
-  setCamera(add(sub(ref, mul(s.hc, back)), mul(s.u, CAM.up)),
-    sub(add(ref, mul(s.hc, CAM.ahead)), mul(s.u, drop)), s.u);
+  const pitch0 = Math.max(Math.atan((CAM.up + CAM.drop) / (back + CAM.ahead)), footAngle - 0.80 * vhalf);
+  // the low camera's share (0 classic, 1 at the ceiling), eased in and out
+  const t = CLASSIC ? 0 : clamp((s.camAlt - LOW.from) / (FLIGHT.ceiling - LOW.from), 0, 1);
+  const k = t * t * (3 - 2 * t);
+  // the eye in the ship's frame: ex along hc, ey along u from the planet's centre
+  const up = CAM.up + (LOW.top - CAM.up) * k, rr = s.camAlt + up, b = back / rr;
+  const ex = -back + (back - rr * Math.sin(b)) * k, ey = rr + (rr * Math.cos(b) - rr) * k;
+  // the ship's angle above the view's axis: the classic view's, blending to row LOW.row's
+  const shown0 = pitch0 - Math.atan(CAM.up / back);
+  const shown1 = Math.atan(Math.tan(vhalf) * (H / 2 - LOW.row) / (H / 2));
+  const pitch = shown0 + (shown1 - shown0) * k - Math.atan2(s.camAlt - ey, -ex) - CAM.pitchPerClimb * s.camClimb;
+  const eye = add(mul(s.u, ey), mul(s.hc, ex));
+  setCamera(eye, add(eye, sub(mul(s.hc, Math.cos(pitch)), mul(s.u, Math.sin(pitch)))), s.u);
 
   shipDepth = dot(sub(mul(s.u, s.alt), cam.eye), cam.f);
   drawTerrain();
@@ -710,7 +742,7 @@ function render() {
   if (s.dead <= 0 && !(s.invuln > 0 && Math.floor(G.t * 8) % 2)) {
     const pr = project(mul(s.u, s.alt));
     if (pr) {
-      const kind = s.climb > 0.25 * FLIGHT.maxClimb ? 'ship-up' : s.climb < -0.25 * FLIGHT.maxDescent ? 'ship-down' : 'ship';
+      const kind = ['ship-down', 'ship', 'ship-up'][shipPitch(s) + 1];
       // bank shown as roll (the nose stays on the heading, where the laser goes)
       const lean = uprightAngle(mul(s.u, s.alt), s.u, pr) - 30 * s.bank;
       G.noseAngles = G.noseAngles || [];
@@ -737,7 +769,7 @@ function drawHud() {
   for (let x = 0; x < W; x++) fb[(SCANNER_ROWS - 1) * W + x] = BLUE;
   const s = G.ship;
   // scanner: stereographic disc of the ship's hemisphere, viewed obliquely, with height sticks
-  const cx = W / 2, cy = 47, ax = 56 / PIXEL_ASPECT, by = 13;
+  const cx = W / 2, cy = CLASSIC ? 47 : 15, ax = 56 / PIXEL_ASPECT, by = 13, perR = CLASSIC ? 32 : 16;
   for (let k = 0; k < 720; k++) { const t = 2 * Math.PI * k / 720; plot(cx + ax * Math.cos(t), cy - by * Math.sin(t), BLUE, 0); }
   const left = cross(s.u, s.h);
   const contacts = [];
@@ -756,7 +788,7 @@ function drawHud() {
   if (s.dead <= 0) contacts.push({ u: 0, v: 0, hgt: s.alt - D.R, c: WHITE });
   contacts.sort((a, b) => b.v - a.v);
   for (const c of contacts) {
-    const x = cx + c.u * ax, y = cy - c.v * by, top = y - c.hgt * 32;
+    const x = cx + c.u * ax, y = cy - c.v * by, top = Math.max(0, y - c.hgt * perR);
     const st = top >= y ? 1 : -1;
     for (let yy = Math.round(y); yy !== Math.round(top) + st; yy += st) plot(x, yy, c.c, 0);
     plot(x + 1, top, c.c, 0);
@@ -764,13 +796,14 @@ function drawHud() {
   plot(cx - 1, cy, WHITE, 0); plot(cx + 1, cy, WHITE, 0); plot(cx, cy, WHITE, 0); // foot of our stick
 
   // altimeter
-  const x0 = Math.round(0.84 * W), row = (r) => Math.round(57 - (r - 0.95) / 0.5 * 53);
-  for (let y = 4; y <= 57; y++) plot(x0, y, BLUE, 0);
-  for (let r = 1.0; r <= 1.451; r += 0.1) { const y = row(r); plot(x0 - 1, y, BLUE, 0); if (Math.abs(r - 1) < 1e-6) { plot(x0 - 2, y, BLUE, 0); plot(x0 + 1, y, BLUE, 0); plot(x0 + 2, y, BLUE, 0); } }
+  const AB = CLASSIC ? 57 : 28, AR = FLIGHT.ceiling + 0.05;   // the scale's bottom row; its top, R
+  const x0 = Math.round(0.84 * W), row = (r) => Math.round(AB - (r - 0.95) / (AR - 0.95) * (AB - 4));
+  for (let y = 4; y <= AB; y++) plot(x0, y, BLUE, 0);
+  for (let r = 1.0; r <= FLIGHT.ceiling + 0.001; r += 0.1) { const y = row(r); plot(x0 - 1, y, BLUE, 0); if (Math.abs(r - 1) < 1e-6) { plot(x0 - 2, y, BLUE, 0); plot(x0 + 1, y, BLUE, 0); plot(x0 + 2, y, BLUE, 0); } }
   const tr = terrainR(s.u);
-  for (let y = row(Math.min(tr, 1.45)); y <= 57; y++) plot(x0 + 1, y, RED, 0);
+  for (let y = row(Math.min(tr, AR)); y <= AB; y++) plot(x0 + 1, y, RED, 0);
   const warn = s.alt - tr < 0.02 && s.dead <= 0;
-  const yc = row(Math.min(s.alt, 1.45)), cc = warn && (Math.floor(G.t * 6) & 1) ? RED : WHITE;
+  const yc = row(Math.min(s.alt, AR)), cc = warn && (Math.floor(G.t * 6) & 1) ? RED : WHITE;
   for (const [dy, dx] of [[0, 2], [-1, 3], [1, 3], [0, 3], [-2, 4], [2, 4]]) plot(x0 + dx, yc + dy, cc, 0);
 
   // score, lives, status
@@ -781,7 +814,7 @@ function drawHud() {
   // speed bar
   const sb = Math.round(20 * Math.abs(s.speed) / FLIGHT.maxSpeed);
   for (let i = 0; i < sb; i++) plot(4 + i, 28, s.speed < 0 ? MAGENTA : CYAN, 0);
-  if (G.assist) text('ASSIST', 4, 54, CYAN);
+  if (G.assist) text('ASSIST', CLASSIC ? 4 : 20, CLASSIC ? 54 : 20, CYAN);
   if (G.paused) text('PAUSED', 68, 150, WHITE);
   if (G.over) { text('GAME OVER', 62, 140, WHITE); text('ENTER', 70, 150, YELLOW); }
   if (alive === 0 && !G.over) text('PLANET LOST', 58, 140, RED);
