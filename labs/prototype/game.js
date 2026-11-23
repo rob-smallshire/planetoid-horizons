@@ -35,7 +35,7 @@ const FLIGHT = {
   // bank as roll. (With a lagged camera the heading swings ahead of the view;
   // because the camera looks almost along the beam, even a few degrees of
   // yaw throw the beam far sideways on screen: ~74 deg at 0.6 s lag.)
-  ceiling: CLASSIC ? 1.45 : Number(Q.get('ceiling') ?? 1.7), cameraLag: Number(new URLSearchParams(location.search).get('camlag') ?? 0) || 0, cameraAltLag: 0.5,
+  ceiling: CLASSIC ? 1.45 : Number(Q.get('ceiling') ?? 1.65), cameraLag: Number(new URLSearchParams(location.search).get('camlag') ?? 0) || 0, cameraAltLag: 0.5,
   assistLook: 1.5, assistClear: 0.04, assistGain: 3.0,
 };
 const SIZES = { raider: 0.012, mothership: 0.07 * 1.6, human: 0.010 };
@@ -44,9 +44,10 @@ const LASER_RANGE = 0.8, LASER_HIT = 0.03;
 const BOMB_LOFT = 0.6;         // R/s, upward at release
 const MOTHERSHIP_ALT = CLASSIC ? 1.65 : 1.9, ABDUCT_ALT = CLASSIC ? 1.55 : 1.78;  // the game's: lost at the mothership's bottom
 // The low camera: from LOW.from up to the ceiling it blends from the classic view (CAM.up above
-// the ship, along the tangent, pitched to keep the ground beneath the ship in view) to one
-// LOW.top above the ship, around the sphere, pitched to keep the ship at screen row LOW.row.
-const LOW = { from: 1.2, top: Number(Q.get('camtop') ?? 0.05), row: Number(Q.get('shiprow') ?? 150) };
+// the ship, CAM.back + 0.4 clearance behind, pitched to keep the ground beneath the ship in view)
+// to one LOW.top above and LOW.back behind, pitched to keep the ship at screen row LOW.row.
+const LOW = { from: 1.2, top: Number(Q.get('camtop') ?? 0.06), back: Number(Q.get('camback') ?? 0.35),
+  row: Number(Q.get('shiprow') ?? 150) };
 const LASER_PITCH = CLASSIC ? 0 : Number(Q.get('beampitch') ?? 12) * Math.PI / 180;  // up climbing, down diving
 // Released humans drift down slowly (not under the bombs' gravity), giving
 // time to catch them. Dropped from more than safeDrop above the ground, a
@@ -360,7 +361,7 @@ const START_ALT = Number(new URLSearchParams(location.search).get('alt')) || 1.2
 function newGame() {
   const u0 = unit([0.3, 0.8, 0.5]);
   const humans = D.humans.map((d) => ({ d, state: 'ground', r: terrainR(d), carrier: null, v: 0 }));
-  G = {
+  window.G = G = {   // (window.G: for inspection from the console)
     t: 0, score: 0, lives: 3, paused: false, assist: false, over: false,
     ship: { u: u0, h: tangent([1, 0, 0], u0), hc: tangent([1, 0, 0], u0), alt: START_ALT, camAlt: START_ALT, speed: 0, bank: 0,
       climb: 0, dead: 0, invuln: 2, cargo: null, camClear: 0.15, camClimb: 0 },
@@ -409,7 +410,7 @@ function update() {
 
   if (s.dead > 0) {
     s.dead -= DT;
-    if (s.dead <= 0) { s.alt = Math.max(1.25, terrainR(s.u) + 0.1); s.camAlt = s.alt; s.invuln = 2; s.speed = 0; s.climb = 0; }
+    if (s.dead <= 0) { s.alt = Math.max(1.25, terrainR(s.u) + 0.1); s.camAlt = s.alt; s.invuln = 2; s.speed = 0; s.climb = 0; s.rate = 0; }
   } else {
     s.invuln = Math.max(0, s.invuln - DT);
     // controls
@@ -437,7 +438,11 @@ function update() {
       climbCmd = Math.max(climbCmd, clamp(need, -FLIGHT.maxDescent, FLIGHT.maxClimb));
     }
     s.climb += ease(FLIGHT.climbLag) * (climbCmd - s.climb);
+    const alt0 = s.alt;
     s.alt = clamp(s.alt + s.climb * DT, 1.0, FLIGHT.ceiling);
+    // the altitude's actual rate: the camera pitches with it (not the command, which at the
+    // ceiling or the ground goes on holding the nose up or down)
+    s.rate = CLASSIC ? s.climb : (s.alt - alt0) / DT;
     // turn and advance along the great circle
     s.h = rotateAbout(s.h, s.u, s.bank * FLIGHT.maxTurn * DT);
     const d = s.speed * DT;
@@ -460,7 +465,7 @@ function update() {
   }
   s.camAlt += ease(FLIGHT.cameraAltLag) * (s.alt - s.camAlt);
   s.camClear += ease(0.4) * ((s.camAlt - terrainR(s.u)) - s.camClear);
-  s.camClimb += ease(0.3) * (s.climb - s.camClimb);
+  s.camClimb += ease(0.3) * ((s.rate ?? 0) - s.camClimb);
 
   updateRaiders();
   updateMotherships();
@@ -472,7 +477,7 @@ function update() {
   G.particles = G.particles.filter((p) => p.t > 0);
 }
 
-// The laser: a straight beam (it does not follow the curvature), aimed along
+// The laser (?cam=classic): a straight beam (it does not follow the curvature), aimed along
 // the chord to the point at the ship's own altitude at the beam's full range,
 // so it ends level with raiders flying at your height. A truly level beam
 // would climb away from the falling-away planet: by mid-range it is ~0.1 R
@@ -480,17 +485,16 @@ function update() {
 function laserChord(s) {
   const start = mul(s.u, s.alt);
   const phi = LASER_RANGE / s.alt;
-  let target = mul(add(mul(s.u, Math.cos(phi)), mul(s.h, Math.sin(phi))), s.alt);
-  const chord = len(sub(target, start));
-  let dir = mul(sub(target, start), 1 / chord);
-  // along the nose: tilted up while the climbing sprite shows, down while the diving one does
-  const e = LASER_PITCH * shipPitch(s);
-  if (e) {
-    const n = unit(sub(s.u, mul(dir, dot(s.u, dir))));
-    dir = add(mul(dir, Math.cos(e)), mul(n, Math.sin(e)));
-    target = add(start, mul(dir, chord));
+  if (!CLASSIC) {
+    // along the nose: level (the heading) when the ship is, tilted up while the climbing
+    // sprite shows and down while the diving one does; LASER_RANGE long
+    const e = LASER_PITCH * shipPitch(s);
+    const dir = add(mul(s.h, Math.cos(e)), mul(s.u, Math.sin(e)));
+    return { start, target: add(start, mul(dir, LASER_RANGE)), chord: LASER_RANGE, dir };
   }
-  return { start, target, chord, dir };
+  const target = mul(add(mul(s.u, Math.cos(phi)), mul(s.h, Math.sin(phi))), s.alt);
+  const chord = len(sub(target, start));
+  return { start, target, chord, dir: mul(sub(target, start), 1 / chord) };
 }
 
 // The ship's sprite pitch: 1 climbing, -1 diving, 0 level (a quarter of the maximum rate either way).
@@ -691,11 +695,11 @@ function render() {
   // the low camera's share (0 classic, 1 at the ceiling), eased in and out
   const t = CLASSIC ? 0 : clamp((s.camAlt - LOW.from) / (FLIGHT.ceiling - LOW.from), 0, 1);
   const k = t * t * (3 - 2 * t);
-  // the eye in the ship's frame: ex along hc, ey along u from the planet's centre
-  const up = CAM.up + (LOW.top - CAM.up) * k, rr = s.camAlt + up, b = back / rr;
-  const ex = -back + (back - rr * Math.sin(b)) * k, ey = rr + (rr * Math.cos(b) - rr) * k;
+  // the eye in the ship's frame: ex along hc, ey along u from the planet's centre; above the
+  // ship's level (so a level beam runs up the screen), and nearer, to stay below the motherships
+  const up = CAM.up + (LOW.top - CAM.up) * k, ex = -(back + (LOW.back - back) * k), ey = s.camAlt + up;
   // the ship's angle above the view's axis: the classic view's, blending to row LOW.row's
-  const shown0 = pitch0 - Math.atan(CAM.up / back);
+  const shown0 = pitch0 - Math.atan(CAM.up / back);   // (as pitch below: the classic eye)
   const shown1 = Math.atan(Math.tan(vhalf) * (H / 2 - LOW.row) / (H / 2));
   const pitch = shown0 + (shown1 - shown0) * k - Math.atan2(s.camAlt - ey, -ex) - CAM.pitchPerClimb * s.camClimb;
   const eye = add(mul(s.u, ey), mul(s.hc, ex));

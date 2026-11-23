@@ -6,13 +6,22 @@ A log of decisions taken, newest first, with the evidence behind them.
 
 The user's idea: high up, the chase camera need not look down on the ship, and a lower camera
 shows the motherships above. In the prototype (labs/prototype; `?cam=classic` for the old
-behaviour), from 1.2 R up to a ceiling raised to 1.7 R the camera blends from the classic view
-to one 0.05 R above the ship, placed back around the sphere (not along the tangent, which
-lifts it), with the ship framed at row 150. The camera then stays below the motherships'
-bottom (1.78 R; they move to the game's 1.9 R in the prototype too), so the ceiling can rise
-without moving them. The cost is geometric: the horizon sinks 54 degrees below level at
-1.7 R, so above about 1.5 R the view is sky only (the user: acceptable). The HUD is the
-game's 32 rows; the beam tilts 12 degrees up or down with the nose-up and nose-down sprites.
+behaviour), from 1.2 R up to a ceiling raised to 1.65 R the camera blends from the classic view
+to one 0.06 R above the ship and 0.35 R behind (not 0.2 above and up to 0.63 behind, whose
+tangent placement lifts it to 1.735 R at 1.45 R), and the ship's screen row from the classic
+view's to row 150. The camera then stays below the motherships' bottom (at most about
+1.745 R against 1.78 R; they move to the game's 1.9 R in the prototype too), and above the
+ship's level, so that a level beam runs up the screen into the distance (one placed back
+around the sphere sits below the ship's level, and every beam then runs down the screen).
+The horizon sinks 54 degrees below level at 1.65 R, so above about 1.5 R the view is sky
+only (the user: acceptable). The camera pitches with the ship's actual rate of climb, not
+the command, which at the ceiling holds the nose up.
+
+The beam leaves along the nose: level (the heading) when the ship is, 12 degrees up while the
+nose-up sprite shows, down with the nose-down one; 0.8 R straight. From the ceiling, raised,
+it reaches about 1.82 R, above the motherships' bottom, so every raider can be shot. (The
+classic beam aimed along the chord to the point 0.8 R ahead at the ship's altitude, which
+dips 13 degrees below level at 1.65 R.) The HUD is the game's 32 rows.
 
 ## 2026-11-23: a HUD half as tall
 
