@@ -79,8 +79,7 @@ def ease_factor(lag: float) -> int:
     return round((1 - math.exp(-1 / TICK_HZ / lag)) * 65536)
 
 
-# (short lags: the sticks shape the input; the user, for Defender's directness: first 0.4, 0.25)
-EASE_BANK, EASE_CLIMB = ease_factor(0.1), ease_factor(0.06)
+EASE_BANK, EASE_CLIMB = ease_factor(0.4), ease_factor(0.25)
 EASE_CAM_ALT, EASE_CAM_CLEAR, EASE_CAM_CLIMB = ease_factor(0.5), ease_factor(0.4), ease_factor(0.3)
 
 CAM_BACK, CAM_UP, CAM_AHEAD, CAM_DROP = 0.35, 0.20, 0.30, 0.12

@@ -14,9 +14,7 @@ quadratic then capped), but recentring a short time after release. Each axis is 
 stick (flight_ref.stick_axis, flight.s): held, a count t grows a tick and the stick moves
 t/16 of its travel, at most 1/4 (a tap: a little; a hold: all of it in about 0.26 s);
 both keys: it holds; released: held 0.12 s, then recentred in about 0.32 s. (First t/64,
-1/8, 0.24 s and 0.6 s: the user found it slow.) With the sticks shaping the input, the
-bank's and climb's easing time constants are cut from 0.4 s and 0.25 s to 0.1 s and 0.06 s
-(the user: too damped, more Elite than Planetoid or Defender). Bank and climb
+1/8, 0.24 s and 0.6 s: the user found it slow.) Bank and climb
 follow the sticks through their easing, and the beam (and reticle) tilt with the rate of
 climb in proportion (12 degrees at the most; cos from 1 - sin^2 / 2). The ship's sprite
 keeps its three pitches. The camera's yaw stays locked to the heading, so the reticle
