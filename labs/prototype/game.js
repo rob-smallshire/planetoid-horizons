@@ -518,7 +518,8 @@ const FOE = {
   swarmer: { speed: 0.22, points: 250 }, baiter: { speed: 0.3, points: 150 },
 };
 const BAITER = { flank: 0.95, range: 0.2, keepOff: 0.12, sweepRate: 0.5, hold: [4, 7], catchUp: 0.2, settle: 1.5 };
-const ESCORT = { range: [0.15, 0.25], omega: [0.3, 0.6], dz: 0.02, keepOff: 0.1, settle: 0.8, catchUp: 0.25, shoot: 20 };
+const ESCORT = { range: [0.15, 0.25], omega: [0.3, 0.6], dz: 0.02, keepOff: 0.1, settle: 0.8, catchUp: 0.25, shoot: 8,
+  calm: 12, every: 7, max: 4 };   // s of calm before the first (to take in the ring), s between, at once
 const MINE = { max: 3, life: 8, hit: 0.025 };
 const along = (f, a) => {                                        // a radians along its heading
   const d = add(mul(f.d, Math.cos(a)), mul(f.h, Math.sin(a)));
@@ -694,12 +695,12 @@ function updatePlanetLost() {
     G.planetGone = true;
   } else if (G.phase === 'shatter' && G.phaseT >= SPACE.shatter) {
     G.phase = 'space'; G.phaseT = 0;
-    for (const m of G.motherships) { m.hp = SPACE.hp; m.next = Math.min(m.next, 2); }
+    G.motherships.forEach((m, i) => { m.hp = SPACE.hp; m.next = ESCORT.calm + i * ESCORT.every / G.motherships.length; });
   } else if (G.phase === 'space') {
     for (const m of G.motherships) {
       if (m.hp <= 0 || m.left <= 0) continue;
       m.next -= DT;
-      if (m.next <= 0 && G.raiders.length < RAIDER.maxAlive) { spawnRaider(m); m.left -= 1; m.next = 3; }
+      if (m.next <= 0 && G.raiders.length < ESCORT.max) { spawnRaider(m); m.left -= 1; m.next = ESCORT.every; }
     }
     if (G.motherships.every((m) => m.hp <= 0)) {          // won: a new planetoid next level
       G.planetGone = false; G.colourShift = (G.colourShift || 0) + 1; G.raiders = []; G.newPlanet = true;
@@ -1307,6 +1308,14 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyP' && !e.repeat) G.paused = !G.paused;
   if (e.code === 'KeyA' && !e.repeat) G.assist = !G.assist;
   if (e.code === 'KeyD' && !e.repeat) showDropLine = !showDropLine;
+  if (e.code === 'KeyS' && !e.repeat && !G.planetGone && G.phase !== 'tally') {   // testing: straight to space
+    for (const h of G.humans) h.state = 'lost';
+    G.ship.cargo = null; G.raiders = []; G.shots = []; G.foes = []; G.mines = [];
+    planetLost();
+    for (const m of G.motherships) { m.warp = 1; m.left = Math.max(m.left, 4); }
+    G.phase = 'shatter'; G.phaseT = SPACE.shatter;                     // into 'space' on the next tick
+    G.debris = { t: RING.settle[1], segs: ringDebris() }; G.planetGone = true;
+  }
   if (e.code === 'KeyH' && !e.repeat) {               // testing: one human left, the one nearest a mothership
     const ms = G.motherships.filter((m) => m.hp > 0), left = G.humans.filter((h) => h.state !== 'lost');
     const near = (h) => Math.max(...ms.map((m) => dot(h.d, m.d)), -2);
