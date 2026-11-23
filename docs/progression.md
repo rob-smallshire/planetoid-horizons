@@ -68,13 +68,17 @@ humans as their sprite, the score counting up with each.
 
 Planetoid restores its humans every 5th level and turns the surface green; here the
 restoration comes with the change of colour, every 4th. What grows with the level, as in
-Planetoid: the raiders' speed (capped), the bullets' speed (uncapped), the numbers of
+Planetoid: the raiders' speed (from about half the prototype's at level 1, capped), the bullets' speed (uncapped), the numbers of
 bombers and pods (capped), the motherships' complements; and how soon baiters come.
 
 ## The enemies
 
 * **Raiders** (Planetoid's landers). Seek a walking human, descend, carry it up; dock at the
-  mothership. **Shoot only when visible** to the player: on the screen and not hidden by the
+  mothership. **Slow in the first levels** (the user): Planetoid's landers start at less
+  than half their top speed (dX min 10, rising by 2 a level to 22 at level 7); ours start at
+  about half the prototype's speeds (seeking 0.08 rad/s, carrying 0.06, patrolling 0.04)
+  and reach them by about level 6, a little faster after, capped. Slower raiders also take
+  longer to carry a human up, giving the player time to learn the rescue. **Shoot only when visible** to the player: on the screen and not hidden by the
   terrain (the test the sprites already make), so that nothing out of sight can hit you.
   Planetoid's odds: 10/256 an AI tick, within a screen's width of the ship.
 * **Their bullets**, as Planetoid's (`shoot`, `target_ship`, `ai_object`): aimed at where
