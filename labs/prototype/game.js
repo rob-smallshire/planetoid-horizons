@@ -503,11 +503,36 @@ function pSpriteColour(c) {
   if (c === 8) return 8;                                         // opaque black
   return [0, RED, GREEN, YELLOW, BLUE, MAGENTA, CYAN, WHITE][c - 8];
 }
+// In size steps, as the raiders and humans are: Planetoid's proportions against its lander
+// (8 pixels wide; ours, the raider, is drawn as wide as the ship would be at its depth), so a
+// step's scale k = the raider's width there / 8: half (each 2 x 2 block's first visible
+// pixel), Planetoid's own, or double (nearest neighbour), whichever is nearest (by ratio);
+// hidden below a quarter. Upright on the screen (no rotations: the sprites' budget).
+const PSTEPS = [0.5, 1, 2];
+function pSpriteStep(g, step) {
+  if (step === 1) return g;
+  if (step === 2) return g.flatMap((r) => { const w = [...r].map((c) => c + c).join(''); return [w, w]; });
+  const out = [];
+  for (let j = 0; j < g.length; j += 2) {
+    let row = '';
+    for (let i = 0; i < g[j].length; i += 2) {
+      const block = [g[j][i], g[j][i + 1], g[j + 1]?.[i], g[j + 1]?.[i + 1]];
+      row += block.find((c) => c && c !== '.') || '.';
+    }
+    out.push(row);
+  }
+  return out;
+}
+const pSpriteCache = {};
 function drawPSprite(kind, p) {
-  if (len(sub(p, cam.eye)) > 1.6) return;
   const pr = project(p);
-  if (!pr || blocked(cam.eye, p)) return;
-  const g = PSPRITES[kind], x0 = Math.round(pr.x - g[0].length / 2), y0 = Math.round(pr.y - g.length / 2);
+  if (!pr || pr.z <= 0) return;
+  const k = D.widths.ship[0] * shipDepth / pr.z / 8;
+  if (k < 0.25) return;
+  const step = k < Math.SQRT1_2 ? 0.5 : k < Math.SQRT2 ? 1 : 2;
+  if (blocked(cam.eye, p)) return;
+  const g = (pSpriteCache[kind + step] ||= pSpriteStep(PSPRITES[kind], step));
+  const x0 = Math.round(pr.x - g[0].length / 2), y0 = Math.round(pr.y - g.length / 2);
   for (let j = 0; j < g.length; j++) for (let i = 0; i < g[j].length; i++) {
     const ch = g[j][i];
     if (ch !== '.') plot(x0 + i, y0 + j, pSpriteColour(parseInt(ch, 16)));
