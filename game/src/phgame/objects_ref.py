@@ -251,11 +251,25 @@ def particle_lines(g, pose: dict, game) -> list:
     return groups
 
 
+def laser_lines(g, pose: dict, game) -> tuple[int, list]:
+    """The laser's beam while it shows: (colour: white and yellow by turns, a frame each; its
+    line, clipped and projected as the terrain's)."""
+    from .render_ref import clip_camera
+    colour = GR.WHITE if game.frame & 1 else GR.YELLOW
+    if game.beam == 0:
+        return colour, []
+    clipped = clip_camera(g, HR.to_camera(pose, game.beam_a), HR.to_camera(pose, game.beam_b))
+    if clipped is None:
+        return colour, []
+    ea, eb = project_point(g, clipped[0]), project_point(g, clipped[1])
+    return colour, [(ea[0] >> 4, ea[1] >> 4, eb[0] >> 4, eb[1] >> 4)]
+
+
 def frame_lines(g, rad, pose: dict, ships: list, game, ship, ground: int, boxes: Boxes | None = None,
                 cap: int | None = 254) -> list:
     """All the frame's lines as sent (at most cap): the terrain's, the motherships' (yellow,
-    green), the ground cross (cyan, while the ship flies), the particles; each colour group
-    after a colour marker."""
+    green), the ground cross (cyan, while the ship flies), the laser's beam, the particles;
+    each colour group after a colour marker."""
     from . import motherships_ref as MS
     from .render_ref import render_frame
     boxes = boxes or Boxes(g, pose)
@@ -263,5 +277,6 @@ def frame_lines(g, rad, pose: dict, ships: list, game, ship, ground: int, boxes:
     terrain = render_frame(g, pose, skyline=skyline)
     yellow, green = MS.frame_lines(g, pose, ships, skyline)
     cross = cross_lines(g, rad, pose, ship, ground, boxes) if GR.flying(game) else []
-    groups = [(MS.YELLOW, yellow), (MS.GREEN, green), (GR.CYAN, cross)] + particle_lines(g, pose, game)
+    groups = ([(MS.YELLOW, yellow), (MS.GREEN, green), (GR.CYAN, cross), laser_lines(g, pose, game)]
+              + particle_lines(g, pose, game))
     return (terrain + MS.marked(groups))[:cap]

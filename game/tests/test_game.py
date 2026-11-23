@@ -58,7 +58,8 @@ def scenario_play(rad, w):
     s = F.Ship.start(alt=1.2)
 
     def keys(f):
-        return F.KEY_DOWN | F.KEY_THRUST if f % 400 > 300 else demo_keys(2 * f)
+        fire = GR.KEY_FIRE if f % 100 < 60 else 0
+        return (F.KEY_DOWN | F.KEY_THRUST if f % 400 > 300 else demo_keys(2 * f)) | fire
     return g, s, keys
 
 
@@ -96,11 +97,12 @@ def test_scenarios(scenario):
         if GR.flying(g):
             for _ in range(2):
                 ground = F.tick(s, keys(f), lambda d: radius(rad, d))
-        GR.game_frame(g, w, s, ground)
+        GR.game_frame(g, w, s, ground, keys(f))
         seen |= {("dead", g.dead > 0), ("lives", g.lives), *(("human", h) for h in g.humans)}
+        seen |= {("beam", g.beam > 0)}
         seen |= {("particles", any(p[6] for p in g.particles))}
     if scenario is scenario_play:
-        assert ("lives", 0) in seen and ("dead", True) in seen
+        assert ("lives", 0) in seen and ("dead", True) in seen and ("beam", True) in seen
     else:
         assert {("human", GR.MOVED), ("human", GR.FALLING), ("particles", True)} <= seen
         assert g.score >= GR.SCORE_RAIDER
@@ -144,11 +146,11 @@ def test_arm_matches_the_reference(tmp_path, capsys, scenario):
                 if GR.flying(g):
                     for _ in range(2):
                         ground = F.tick(s, keys(f - 1), lambda d: radius(rad, d))
-                fw = F.block_words(s, ground=ground)
+                fw = F.block_words(s, keys=keys(f - 1), ground=ground)
                 bench.poke(flight_address, struct.pack(f"<{len(fw)}i", *fw))
             t = bench.run(b, "game_entry", "game_done", timeout=30, r1=blob_address, r2=flight_address if s else 0,
                           r11=squares, r12=block_address, r13=stack)
-            GR.game_frame(g, w, s, ground)
+            GR.game_frame(g, w, s, ground, keys(f - 1) if s else 0)
             worst = max(worst, t.ticks)
             if f <= 1000 or f % 50 == 0:
                 want = GR.block_words(g)

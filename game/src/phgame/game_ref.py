@@ -12,6 +12,9 @@ rates doubled a step), with these differences:
 * Randomness is a xorshift generator (no multiply on the ARM).
 * A raider's ground is looked up every third frame (the terrain radius is 0.4 ms on the ARM).
 * At most MAX_PARTICLES explosion particles at once.
+* The laser stops at terrain found by LASER_SAMPLES exact inside tests along it, then
+  LASER_REFINE halvings (the prototype marches in 0.008 R steps); it fires every
+  LASER_COOL frames at most (0.24 s, the prototype 0.2 s).
 
 The ship's flight is flight_ref's; the game reads where it is and the ground beneath it,
 kills it (the live program then stops flying it), and respawns it.
@@ -61,6 +64,15 @@ FALL_TERMINAL = round(0.06 * FRAME_DT * A16)
 SAFE_DROP = round(0.12 * A16)    # a human dropped from higher dies on landing
 SCORE_RAIDER = 150
 
+KEY_FIRE, KEY_HUD = 64, 128     # the host's keys byte: L, H (after flight_ref's six)
+LASER_RANGE = 0.8                # R of arc ahead, at the ship's altitude: the beam's far end
+LASER_COOL = 3                   # frames between shots (0.24 s; the prototype's 0.2 s)
+LASER_SHOW = 2                   # frames a beam is drawn
+LASER_SAMPLES = 12               # points along it tested for terrain; then
+LASER_REFINE = 3                 # halvings towards the first inside
+LASER_HIT2 = round(0.03 * S) ** 2
+LASER_ALT_SHIFT = 11             # the aim's table: by (alt - A16) >> this (2048 A16 a step)
+
 MAX_PARTICLES = 48
 RED, GREEN_C, YELLOW, BLUE, MAGENTA, CYAN, WHITE = 1, 2, 3, 4, 5, 6, 7
 SHIP_BURST = ((WHITE, YELLOW, MAGENTA, RED), 30, round(0.2 * FRAME_DT * A16))
@@ -102,6 +114,10 @@ class Game:
     invuln: int = INVULN_FRAMES
     lives: int = LIVES
     shown: int = 1              # the ship drawn this frame (it blinks while invulnerable)
+    cool: int = 0               # frames until the laser may fire again
+    beam: int = 0               # frames the last beam is still drawn
+    beam_a: tuple = (0, 0, 0)   # its ends, world units
+    beam_b: tuple = (0, 0, 0)
     spawn: list = field(default_factory=list)       # frames to each mothership's next raider
     humans: list = field(default_factory=list)      # each human's state
     hd: list = field(default_factory=list)          # each human's direction (1.14)
@@ -173,6 +189,7 @@ class World:
     ms_dirs: list
     ms_docks: list
     radius: object
+    rad: object = None          # the radial index (radial_ref), for inside_terrain
 
 
 def new_game(world: World, seed: int = 0x2545F491) -> Game:
@@ -219,13 +236,14 @@ def ship_point(ship) -> tuple:
     return tuple(m16(c >> 14, a) >> 14 for c in ship.u)
 
 
-def game_frame(g: Game, world: World, ship=None, ground: int = 0) -> None:
-    """One frame of the game: the ship (with ship, flight_ref's, and the ground beneath it,
-    world units), spawning, each raider in turn, the falling humans, the particles."""
+def game_frame(g: Game, world: World, ship=None, ground: int = 0, keys: int = 0) -> None:
+    """One frame of the game: the ship (with ship, flight_ref's, the ground beneath it, world
+    units, and the keys as its last tick had them), spawning, each raider in turn, the
+    falling humans, the particles."""
     g.frame += 1
     g.frame3 = g.frame3 + 1 if g.frame3 < GROUND_EVERY - 1 else 0
     if ship is not None:
-        ship_frame(g, ship, ground)
+        ship_frame(g, world, ship, ground, keys)
     for m in range(len(world.ms_dirs)):
         g.spawn[m] -= 1
         if g.spawn[m] <= 0 and alive(g) < MAX_RAIDERS:
@@ -251,7 +269,11 @@ def game_frame(g: Game, world: World, ship=None, ground: int = 0) -> None:
     g.shown = int(flying(g) and (g.invuln == 0 or g.frame & 2 == 0))
 
 
-def ship_frame(g: Game, ship, ground: int) -> None:
+def ship_frame(g: Game, world: "World", ship, ground: int, keys: int) -> None:
+    if g.cool > 0:
+        g.cool -= 1
+    if g.beam > 0:
+        g.beam -= 1
     if g.dead > 0:
         g.dead -= 1
         if g.dead == 0 and g.lives > 0:
@@ -263,8 +285,85 @@ def ship_frame(g: Game, ship, ground: int) -> None:
     elif g.lives > 0:
         if g.invuln > 0:
             g.invuln -= 1
+        if keys & KEY_FIRE and g.cool == 0:
+            fire_laser(g, world, ship)
+            g.cool = LASER_COOL
         if g.invuln == 0 and ship.alt < ground * 16:
             kill_ship(g, ship)
+
+
+def laser_aim(alt16: int) -> tuple[int, int]:
+    """(cos, sin) 1.14 of the beam's arc at a height: LASER_RANGE of arc at its middle."""
+    k = max(0, alt16 - A16) >> LASER_ALT_SHIFT
+    alt = (A16 + (k << LASER_ALT_SHIFT) + (1 << LASER_ALT_SHIFT - 1)) / A16
+    phi = LASER_RANGE / alt
+    return round(math.cos(phi) * (1 << 14)), round(math.sin(phi) * (1 << 14))
+
+
+LASER_AIMS = [laser_aim(A16 + (k << LASER_ALT_SHIFT)) for k in range(32)]
+
+
+def inside_terrain(world: "World", x) -> bool:
+    """Is the point x (world units) inside the terrain: beneath every core plane of its cell,
+    or inside one of the cell's pyramids (within its walls, beneath its gauges)?"""
+    from .humans_ref import ONE, plane_value
+    from .radial_ref import cell
+    rad = world.rad
+    c = cell(rad, x)
+    if all(plane_value(rad.core_m[k], x) < ONE for k in rad.cells_core[c]):
+        return True
+    for k in rad.cells_pyr[c]:
+        pyr = rad.pyramids[k]
+        if all(plane_value(w, x) > 0 for w in pyr["walls"]) and all(plane_value(m, x) < ONE for m in pyr["m"]):
+            return True
+    return False
+
+
+def fire_laser(g: Game, world: "World", ship) -> None:
+    """The beam: from the ship along the chord to the point LASER_RANGE of arc ahead at its
+    altitude; stopped by the terrain (the first of LASER_SAMPLES points inside, then
+    LASER_REFINE halvings) or the nearest raider within reach of it (destroyed)."""
+    u = tuple(c >> 14 for c in ship.u)
+    h = tuple(c >> 14 for c in ship.h)
+    a = ship.alt >> 4
+    cos14, sin14 = LASER_AIMS[min(31, max(0, ship.alt - A16) >> LASER_ALT_SHIFT)]
+    start = tuple(m16(c, a) >> 14 for c in u)
+    far = tuple(m16((m16(uc, cos14) + m16(hc, sin14)) >> 14, a) >> 14 for uc, hc in zip(u, h))
+    d = [b - a_ for a_, b in zip(start, far)]
+    end = far
+    prev = 0
+    for i in range(1, LASER_SAMPLES + 1):
+        t = (i << 12) // LASER_SAMPLES                      # 0.12
+        if inside_terrain(world, [s_ + (m16(c, t) >> 12) for s_, c in zip(start, d)]):
+            lo, hi = prev, t
+            for _ in range(LASER_REFINE):
+                mid = (lo + hi) >> 1
+                if inside_terrain(world, [s_ + (m16(c, mid) >> 12) for s_, c in zip(start, d)]):
+                    hi = mid
+                else:
+                    lo = mid
+            end = tuple(s_ + (m16(c, hi) >> 12) for s_, c in zip(start, d))
+            break
+        prev = t
+    seg = [b - a_ for a_, b in zip(start, end)]
+    length = isqrt(dot28(seg, seg))
+    best, best_t = None, None
+    if length > 0:
+        unit = [idiv(c << 14, length, 15) for c in seg]
+        for r in g.raiders:
+            if r.state == FREE:
+                continue
+            off = [p - s_ for p, s_ in zip(position(r), start)]
+            t = dot28(off, unit) >> 14
+            if t < 0 or t > length:
+                continue
+            miss = [o - (m16(c, t) >> 14) for o, c in zip(off, unit)]
+            if dot28(miss, miss) < LASER_HIT2 and (best is None or t < best_t):
+                best, best_t = r, t
+        if best is not None:
+            end = tuple(s_ + (m16(c, best_t) >> 14) for s_, c in zip(start, unit))
+            kill_raider(g, best)
+    g.beam, g.beam_a, g.beam_b = LASER_SHOW, start, end
 
 
 def kill_ship(g: Game, ship) -> None:
@@ -386,7 +485,7 @@ NHUMANS = 24
 RAIDER_WORDS = 12               # state, d (3), alt, target, carrying, phase, ground, wander (3)
 PARTICLE_WORDS = 8              # x, y, z, vx, vy, vz, life, colour
 BLOCK = dict(RNG=0, FRAME=4, FRAME3=8, LOST=12, SCORE=16, DEAD=20, INVULN=24, LIVES=28, SHOWN=32,
-             SPAWN=36)
+             COOL=36, BEAM=40, BEAM_A=44, BEAM_B=56, SPAWN=68)
 BLOCK["HUMANS"] = BLOCK["SPAWN"] + 4 * NSHIPS
 BLOCK["HD"] = BLOCK["HUMANS"] + 4 * NHUMANS
 BLOCK["HR"] = BLOCK["HD"] + 12 * NHUMANS
@@ -399,7 +498,7 @@ BLOCK_BYTES = BLOCK["PARTICLES"] + 4 * PARTICLE_WORDS * MAX_PARTICLES
 
 def block_words(g: Game) -> list[int]:
     out = [g.rng - (1 << 32) if g.rng >= 1 << 31 else g.rng, g.frame, g.frame3, g.lost, g.score, g.dead,
-           g.invuln, g.lives, g.shown, *g.spawn, *g.humans, *[c for d in g.hd for c in d], *g.hr, *g.hv, *g.hdrop]
+           g.invuln, g.lives, g.shown, g.cool, g.beam, *g.beam_a, *g.beam_b, *g.spawn, *g.humans, *[c for d in g.hd for c in d], *g.hr, *g.hv, *g.hdrop]
     for r in g.raiders:
         out += [r.state, *r.d, r.alt, r.target, r.carrying, r.phase, r.ground, *r.wander]
     for p in g.particles:
@@ -411,7 +510,8 @@ def game_from_words(words: list[int]) -> Game:
     at = lambda name: BLOCK[name] // 4
     n = NHUMANS
     g = Game(rng=words[0] & 0xFFFFFFFF, frame=words[1], frame3=words[2], lost=words[3], score=words[4],
-             dead=words[5], invuln=words[6], lives=words[7], shown=words[8],
+             dead=words[5], invuln=words[6], lives=words[7], shown=words[8], cool=words[9], beam=words[10],
+             beam_a=tuple(words[11:14]), beam_b=tuple(words[14:17]),
              spawn=list(words[at("SPAWN"):at("SPAWN") + NSHIPS]), humans=list(words[at("HUMANS"):at("HUMANS") + n]),
              hd=[tuple(words[at("HD") + 3 * i:at("HD") + 3 * i + 3]) for i in range(n)],
              hr=list(words[at("HR"):at("HR") + n]), hv=list(words[at("HV"):at("HV") + n]),
@@ -446,6 +546,9 @@ def write_asm_tables(dirpath, world: World) -> None:
                   RESPAWN_CLEAR=RESPAWN_CLEAR, SHIP_HIT2=SHIP_HIT2, FALL_ACCEL=FALL_ACCEL,
                   FALL_TERMINAL=FALL_TERMINAL, SAFE_DROP=SAFE_DROP, SCORE_RAIDER=SCORE_RAIDER,
                   MAX_PARTICLES=MAX_PARTICLES, PARTICLE_BYTES=4 * PARTICLE_WORDS,
+                  KEY_FIRE=KEY_FIRE, KEY_HUD=KEY_HUD, LASER_COOL=LASER_COOL, LASER_SHOW=LASER_SHOW,
+                  LASER_SAMPLES=LASER_SAMPLES, LASER_REFINE=LASER_REFINE, LASER_HIT2=LASER_HIT2,
+                  LASER_ALT_SHIFT=LASER_ALT_SHIFT,
                   GROUND=GROUND, CARRIED=CARRIED, LOST=LOST, FALLING=FALLING, MOVED=MOVED,
                   **{f"G_{k}": v for k, v in BLOCK.items()}, G_BYTES=BLOCK_BYTES)
     lines += [f"        .equ    {k}, {v}" for k, v in consts.items()]
@@ -453,6 +556,8 @@ def write_asm_tables(dirpath, world: World) -> None:
     lines += [f"        .word   {q(d)}, {q(k)}, {isqrt(dot28(k, k)) * 16}" for d, k in zip(world.ms_dirs, world.ms_docks)]
     lines.append("g_bob:")
     lines.append("        .word   " + q(BOB))
+    lines.append("g_aims:                                 @ the laser's (cos, sin) by height step")
+    lines += [f"        .word   {c}, {sn}" for c, sn in LASER_AIMS]
     lines.append("g_bursts:                               @ count, speed, colours (4 bytes, 0 past the last)")
     for colours, n, base in (SHIP_BURST, RAIDER_BURST, HUMAN_BURST):
         cs = list(colours) + [0] * (4 - len(colours))
@@ -470,4 +575,4 @@ def world_from(doc: dict, g, rad) -> World:
     from .radial_ref import radius
     ships = MS.build(doc)
     return World(HR.starts(doc, rad, g), [tuple(round(c * (1 << 14)) for c in d) for d in doc["motherships"]],
-                 [s.verts[1] for s in ships], lambda d: radius(rad, d))
+                 [s.verts[1] for s in ships], lambda d: radius(rad, d), rad)

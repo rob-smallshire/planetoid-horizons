@@ -26,6 +26,8 @@
         .equ    CTX_ORDER, 244
         .equ    CTX_LINES, 184
         .equ    CTX_LPTR, 188
+        .equ    CTX_A, 100
+        .equ    CTX_B, 112
         .equ    CYAN, 6
         .equ    PLAYFIELD_TOP, 64
         .equ    ONE, 1 << 27            @ a gauge plane: m . x = ONE (1.14 x world units)
@@ -1297,7 +1299,48 @@ effect_lines:
         add     r1, r5, #2
         orr     r0, r0, r1, lsl #24
         bl      emit_line
-x_none: mov     r9, #1                  @ the particles, colour by colour
+x_none: ldr     r0, =ev                 @ the laser's beam, while it shows
+        ldr     r8, [r0, #0]
+        ldr     r1, [r8, #G_BEAM]
+        cmp     r1, #0
+        beq     l_none
+        add     r0, r8, #G_BEAM_A
+        bl      cam_point
+        add     r0, r10, #CTX_A
+        stmia   r0, {r5, r6, r7}
+        ldr     r0, =ev
+        ldr     r8, [r0, #0]
+        add     r0, r8, #G_BEAM_B
+        bl      cam_point
+        add     r0, r10, #CTX_B
+        stmia   r0, {r5, r6, r7}
+        bl      clip_camera
+        cmp     r0, #0
+        blt     l_none
+        add     r0, r10, #CTX_A
+        ldmia   r0, {r5, r6, r7}
+        bl      project
+        mov     r4, r5, asr #4          @ x0 | y0 << 8
+        mov     r1, r6, asr #4
+        orr     r4, r4, r1, lsl #8
+        stmfd   r13!, {r4}
+        add     r0, r10, #CTX_B
+        ldmia   r0, {r5, r6, r7}
+        bl      project
+        ldr     r0, =ev                 @ white and yellow by turns
+        ldr     r8, [r0, #0]
+        ldr     r0, [r8, #G_FRAME]
+        tst     r0, #1
+        movne   r0, #7
+        moveq   r0, #3
+        bl      emit_marker
+        ldmfd   r13!, {r4}
+        mov     r5, r5, asr #4
+        mov     r6, r6, asr #4
+        orr     r0, r4, r5, lsl #16
+        orr     r0, r0, r6, lsl #24
+        bl      emit_line
+l_none: mov     r9, #1                  @ the particles, colour by colour
 p_colour:
         ldr     r0, =ev
         str     r9, [r0, #16]

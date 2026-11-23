@@ -28,6 +28,8 @@
         .equ    S_DOCKALT, 24
         .equ    BURST_BYTES, 12         @ g_bursts: count, speed, 4 colours
         .equ    FL_U, 0                 @ the flight block (flight_ref.BLOCK)
+        .equ    FL_H, 12
+        .equ    FL_KEYS, 52
         .equ    FL_ALT, 24
         .equ    FL_SPEED, 28
         .equ    FL_CLIMB, 36
@@ -42,6 +44,13 @@
         .equ    GV_BURST, 20
         .equ    GV_N, 24
         .equ    GV_C, 28
+        .equ    GV_LEN, 32              @ the laser: its length, then (in lv) its vectors
+        .equ    GV_BEST, 36
+        .equ    GV_BESTT, 40
+        .equ    GV_I, 44
+        .equ    GV_LO, 48
+        .equ    GV_HI, 52
+        .equ    ONE, 1 << 27
 
         .text
         .global game_frame, g_ships, g_bob
@@ -177,6 +186,12 @@ flying:
 ship_frame:
         stmfd   r13!, {r14}
         mov     r9, r0
+        ldr     r1, [r12, #G_COOL]      @ the laser's timers
+        subs    r1, r1, #1
+        strge   r1, [r12, #G_COOL]
+        ldr     r1, [r12, #G_BEAM]
+        subs    r1, r1, #1
+        strge   r1, [r12, #G_BEAM]
         ldr     r1, [r12, #G_DEAD]
         cmp     r1, #0
         beq     2f
@@ -208,6 +223,18 @@ ship_frame:
         subs    r0, r0, #1
         movlt   r0, #0
         str     r0, [r12, #G_INVULN]
+        ldr     r0, [r9, #FL_KEYS]      @ fire, if the laser is ready
+        tst     r0, #KEY_FIRE
+        beq     3f
+        ldr     r0, [r12, #G_COOL]
+        cmp     r0, #0
+        bne     3f
+        stmfd   r13!, {r9}
+        bl      fire_laser
+        ldmfd   r13!, {r9}
+        mov     r0, #LASER_COOL
+        str     r0, [r12, #G_COOL]
+3:      ldr     r0, [r12, #G_INVULN]
         cmp     r0, #0
         ldmnefd r13!, {pc}
         ldr     r0, [r9, #FL_GROUND]    @ below the ground: destroyed
@@ -216,6 +243,295 @@ ship_frame:
         ldmgefd r13!, {pc}
         bl      kill_ship
         ldmfd   r13!, {pc}
+
+
+@ R9 -> the flight block: the laser fired, as game_ref.fire_laser: from the ship
+@ along the chord to LASER_RANGE of arc ahead at its altitude; stopped by the
+@ terrain (LASER_SAMPLES inside tests, then LASER_REFINE halvings) or the
+@ nearest raider within reach (destroyed). Corrupts R0-R10.
+fire_laser:
+        stmfd   r13!, {r14}
+        ldr     r10, =lv                @ lv: u, h, start, d, end, unit (3 words each)
+        .irp    c, 0, 4, 8
+        ldr     r0, [r9, #FL_U + \c]
+        mov     r0, r0, asr #14
+        str     r0, [r10, #\c]
+        ldr     r0, [r9, #FL_H + \c]
+        mov     r0, r0, asr #14
+        str     r0, [r10, #12 + \c]
+        .endr
+        ldr     r0, [r9, #FL_ALT]       @ its aim: by the height's step
+        sub     r1, r0, #1 << 17        @ (A16)
+        movs    r1, r1, asr #LASER_ALT_SHIFT
+        movlt   r1, #0
+        cmp     r1, #31
+        movgt   r1, #31
+        ldr     r2, =g_aims
+        add     r2, r2, r1, lsl #3
+        ldmia   r2, {r7, r8}            @ cos, sin
+        mov     r6, r0, asr #4          @ a, world units
+        mov     r5, #0
+1:      ldr     r0, [r10, r5]           @ start = u a; d = (u cos + h sin) a - start
+        qmul    r1, r0, r6, r2, r3
+        mov     r1, r1, asr #14
+        add     r4, r10, r5
+        str     r1, [r4, #24]
+        qmul    r0, r0, r7, r2, r3
+        ldr     r2, [r4, #12]
+        qmul    r2, r2, r8, r3, r4
+        add     r0, r0, r2
+        mov     r0, r0, asr #14
+        qmul    r0, r0, r6, r2, r3
+        mov     r0, r0, asr #14
+        add     r4, r10, r5
+        str     r0, [r4, #48]           @ (the far end, as the end so far)
+        sub     r0, r0, r1
+        str     r0, [r4, #36]
+        add     r5, r5, #4
+        cmp     r5, #12
+        blo     1b
+        mov     r0, #0                  @ along it: the first point inside the terrain
+        ldr     r1, =gv
+        str     r0, [r1, #GV_LO]
+        str     r0, [r1, #GV_I]
+2:      ldr     r1, =gv
+        ldr     r0, [r1, #GV_I]
+        cmp     r0, #LASER_SAMPLES
+        bhs     l_raiders
+        add     r2, r0, #1
+        str     r2, [r1, #GV_I]
+        ldr     r2, =g_lsamp
+        ldr     r0, [r2, r0, lsl #2]    @ t, 0.12
+        str     r0, [r1, #GV_HI]
+        bl      beam_inside
+        ldr     r1, =gv
+        ldrne   r0, [r1, #GV_HI]        @ outside: on
+        strne   r0, [r1, #GV_LO]
+        bne     2b
+        mov     r8, #LASER_REFINE       @ inside: halvings between the last outside and it
+3:      ldr     r1, =gv
+        ldr     r0, [r1, #GV_LO]
+        ldr     r2, [r1, #GV_HI]
+        add     r0, r0, r2
+        mov     r0, r0, asr #1
+        stmfd   r13!, {r0, r8}
+        bl      beam_inside
+        ldmfd   r13!, {r0, r8}
+        ldr     r1, =gv
+        streq   r0, [r1, #GV_HI]
+        strne   r0, [r1, #GV_LO]
+        subs    r8, r8, #1
+        bne     3b
+        ldr     r0, [r1, #GV_HI]        @ the end: there
+        bl      beam_point
+        ldr     r0, =lv + 48
+        stmia   r0, {r4, r5, r6}
+l_raiders:
+        ldr     r10, =lv                @ seg = end - start, its length, its unit
+        ldr     r0, [r10, #48]
+        ldr     r1, [r10, #24]
+        sub     r4, r0, r1
+        ldr     r0, [r10, #52]
+        ldr     r1, [r10, #28]
+        sub     r5, r0, r1
+        ldr     r0, [r10, #56]
+        ldr     r1, [r10, #32]
+        sub     r6, r0, r1
+        add     r0, r10, #60
+        stmia   r0, {r4, r5, r6}
+        qmul    r0, r4, r4, r1, r2
+        qmul    r1, r5, r5, r2, r3
+        add     r0, r0, r1
+        qmul    r1, r6, r6, r2, r3
+        add     r0, r0, r1
+        bl      isqrt
+        ldr     r1, =gv
+        str     r0, [r1, #GV_LEN]
+        movs    r7, r0
+        beq     l_done
+        mov     r6, #0
+4:      add     r0, r10, #60
+        ldr     r0, [r0, r6]
+        mov     r1, r7
+        bl      sdiv15
+        add     r1, r10, #60
+        str     r0, [r1, r6]
+        add     r6, r6, #4
+        cmp     r6, #12
+        blo     4b
+        mvn     r0, #0                  @ the nearest raider within reach
+        ldr     r1, =gv
+        str     r0, [r1, #GV_BEST]
+        mov     r8, #0
+5:      add     r9, r12, #G_RAIDERS
+        mov     r0, #RAIDER_BYTES
+        qmul    r0, r0, r8, r1, r2
+        add     r9, r9, r0
+        ldr     r0, [r9, #R_STATE]
+        cmp     r0, #FREE
+        beq     6f
+        bl      game_position           @ off = it - start
+        ldr     r10, =lv
+        ldr     r0, [r10, #24]
+        sub     r4, r4, r0
+        ldr     r0, [r10, #28]
+        sub     r5, r5, r0
+        ldr     r0, [r10, #32]
+        sub     r6, r6, r0
+        ldr     r0, =lw
+        stmia   r0, {r4, r5, r6}
+        add     r1, r10, #60
+        dot28   r7, r0, r1, r2, r3, r4, r5 @ t = off . unit >> 14
+        mov     r7, r7, asr #14
+        cmp     r7, #0
+        blt     6f
+        ldr     r1, =gv
+        ldr     r1, [r1, #GV_LEN]
+        cmp     r7, r1
+        bgt     6f
+        ldr     r0, =lw                 @ miss = off - unit t
+        add     r1, r10, #60
+        mov     r6, #0
+7:      ldr     r2, [r1, r6]
+        qmul    r2, r2, r7, r3, r4
+        ldr     r3, [r0, r6]
+        sub     r3, r3, r2, asr #14
+        str     r3, [r0, r6]
+        add     r6, r6, #4
+        cmp     r6, #12
+        blo     7b
+        dot28   r2, r0, r0, r3, r4, r5, r6
+        ldr     r3, =LASER_HIT2
+        cmp     r2, r3
+        bge     6f
+        ldr     r1, =gv                 @ the nearest so far?
+        ldr     r0, [r1, #GV_BEST]
+        cmp     r0, #0
+        blt     8f
+        ldr     r0, [r1, #GV_BESTT]
+        cmp     r7, r0
+        bge     6f
+8:      str     r9, [r1, #GV_BEST]
+        str     r7, [r1, #GV_BESTT]
+6:      add     r8, r8, #1
+        cmp     r8, #MAX_RAIDERS
+        blo     5b
+        ldr     r1, =gv
+        ldr     r9, [r1, #GV_BEST]
+        cmp     r9, #0
+        blt     l_done
+        ldr     r7, [r1, #GV_BESTT]     @ the end: at it; it destroyed
+        ldr     r10, =lv
+        mov     r6, #0
+9:      add     r0, r10, #60
+        ldr     r0, [r0, r6]
+        qmul    r0, r0, r7, r2, r3
+        add     r1, r10, #24
+        ldr     r1, [r1, r6]
+        add     r0, r1, r0, asr #14
+        add     r1, r10, #48
+        str     r0, [r1, r6]
+        add     r6, r6, #4
+        cmp     r6, #12
+        blo     9b
+        bl      kill_raider
+l_done: ldr     r10, =lv                @ the beam, to draw
+        mov     r0, #LASER_SHOW
+        str     r0, [r12, #G_BEAM]
+        ldr     r0, [r10, #24]
+        ldr     r1, [r10, #28]
+        ldr     r2, [r10, #32]
+        add     r3, r12, #G_BEAM_A
+        stmia   r3, {r0, r1, r2}
+        ldr     r0, [r10, #48]
+        ldr     r1, [r10, #52]
+        ldr     r2, [r10, #56]
+        add     r3, r12, #G_BEAM_B
+        stmia   r3, {r0, r1, r2}
+        ldmfd   r13!, {pc}
+
+@ R0 = t (0.12) -> R4 R5 R6 = start + (d t >> 12), world units. Corrupts R0-R3, R7.
+beam_point:
+        ldr     r7, =lv
+        .irp    c, 0, 4, 8
+        ldr     r1, [r7, #36 + \c]
+        qmul    r1, r1, r0, r2, r3
+        ldr     r2, [r7, #24 + \c]
+        .if     \c == 0
+        add     r4, r2, r1, asr #12
+        .elseif \c == 4
+        add     r5, r2, r1, asr #12
+        .else
+        add     r6, r2, r1, asr #12
+        .endif
+        .endr
+        mov     pc, r14
+
+@ R0 = t (0.12): EQ if the beam's point there is inside the terrain, else NE.
+@ Corrupts R0-R10.
+beam_inside:
+        stmfd   r13!, {r14}
+        bl      beam_point
+        bl      inside_terrain
+        ldmfd   r13!, {pc}
+
+@ R4 R5 R6 = a point (world units): EQ if inside the terrain (game_ref.
+@ inside_terrain: beneath every core plane of its cell, or inside one of its
+@ pyramids), else NE. Corrupts R0-R10.
+inside_terrain:
+        stmfd   r13!, {r12, r14}
+        ldr     r12, =gv
+        ldr     r12, [r12, #GV_BLOB]
+        bl      radial_cell             @ R7 = the cell's word, R8 -> its entries
+        mov     r9, r7, lsr #3
+        and     r9, r9, #15             @ the core: beneath every candidate plane?
+1:      subs    r9, r9, #1
+        blt     it_in
+        ldr     r0, [r8], #4
+        add     r0, r12, r0
+        bl      plane_at
+        cmp     r1, #ONE
+        blt     1b
+        add     r8, r8, r9, lsl #2      @ (past the core's other entries)
+        and     r9, r7, #7              @ the pyramids
+2:      subs    r9, r9, #1
+        blt     it_out
+        ldr     r10, [r8], #4
+        add     r10, r12, r10
+        mov     r7, #4                  @ within its walls
+3:      mov     r0, r10
+        bl      plane_at
+        cmp     r1, #0
+        ble     2b
+        add     r10, r10, #12
+        subs    r7, r7, #1
+        bne     3b
+        mov     r7, #4                  @ beneath its gauges
+4:      mov     r0, r10
+        bl      plane_at
+        cmp     r1, #ONE
+        bge     2b
+        add     r10, r10, #12
+        subs    r7, r7, #1
+        bne     4b
+it_in:  cmp     r0, r0
+        ldmfd   r13!, {r12, pc}
+it_out: movs    r0, #1
+        ldmfd   r13!, {r12, pc}
+
+@ R0 -> a plane (1.14), R4 R5 R6 = a point -> R1 = their dot product. Corrupts R2, R3.
+plane_at:
+        stmfd   r13!, {r0, r14}
+        ldr     r14, [r0]
+        qmul    r1, r14, r4, r2, r3
+        ldr     r14, [r0, #4]
+        qmul    r14, r14, r5, r2, r3
+        add     r1, r1, r14
+        ldr     r14, [r0, #8]
+        qmul    r14, r14, r6, r2, r3
+        add     r1, r1, r14
+        ldmfd   r13!, {r0, pc}
+        .ltorg
 
 @ R9 -> the flight block -> R4 R5 R6 = where the ship is, world units. Corrupts R0-R3.
 ship_point:
@@ -927,6 +1243,10 @@ carry_step:
         .word   CARRY_COS14, CARRY_SIN14, CARRY_COS28
 patrol_step:
         .word   PATROL_COS14, PATROL_SIN14, PATROL_COS28
-gv:     .space  32
+gv:     .space  56
+lv:     .space  72                      @ the laser: u, h, start, d, end, unit
+lw:     .space  12
+g_lsamp:                                @ the laser's samples along it, 0.12
+        .word   341, 682, 1024, 1365, 1706, 2048, 2389, 2730, 3072, 3413, 3754, 4096
 wv:     .space  12
 pv:     .space  12

@@ -34,15 +34,16 @@ def played(frames: int, every: int, alt: float = 1.2, dive_every: int = 0):
     ground = radius(rad, F.hi(s.u))
     out = []
     tick = 0
+    keys = 0
     for f in range(frames):
         if GR.flying(game):
             for k in range(2):
-                keys = demo_keys(tick)
+                keys = demo_keys(tick) | (GR.KEY_FIRE if f % 50 < 30 else 0)
                 if dive_every and f % dive_every >= dive_every - 100:
                     keys = F.KEY_DOWN | F.KEY_THRUST
                 ground = F.tick(s, keys, lambda d: radius(rad, d))
                 tick += 1
-        GR.game_frame(game, w, s, ground)
+        GR.game_frame(game, w, s, ground, keys)
         if f % every == every - 1:
             out.append((F.camera_pose(s), F.ship_from_words(F.block_words(s)), ground,
                         GR.game_from_words(GR.block_words(game))))
