@@ -245,6 +245,8 @@ def main(argv: list[str] | None = None) -> int:
     gg.add_argument("--scale", type=int, default=8192, help="world units per R")
     gg.add_argument("-o", "--output", type=Path, default=OUT_DIRPATH / "game" / "planetoid-1.geometry.json")
 
+    ss = sub.add_parser("ship-sheet", help="the ship's 3D model rendered to MODE 2 sprites: a contact sheet (needs Pillow)")
+    ss.add_argument("-o", "--output", type=Path, default=OUT_DIRPATH / "ship" / "ship-sheet.png")
     gs = sub.add_parser("game-sprites", help="the prototype's sprites for the game (MODE 2, every size step and rotation)")
     gs.add_argument("-o", "--output", type=Path, default=OUT_DIRPATH / "game" / "sprites.json")
 
@@ -444,6 +446,17 @@ def main(argv: list[str] | None = None) -> int:
                                 "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "12", str(out)], check=True)
                 print(out)
         print(stats)
+        return 0
+    if a.cmd == "ship-sheet":
+        import json
+
+        from .shipmodel import contact_sheet
+        doc = json.loads((Path(__file__).resolve().parents[4] / "game" / "data" / "sprites.json").read_text())
+        current = [[[int(c) for c in row] for row in e["px"]]
+                   for kind in ("ship", "ship-up", "ship-down") for e in doc["sprites"][kind][0]]
+        a.output.parent.mkdir(parents=True, exist_ok=True)
+        contact_sheet(a.output, current)
+        print(a.output)
         return 0
     if a.cmd == "game-sprites":
         import json
