@@ -2,6 +2,7 @@
 frame (arm/game.s) against the reference, bit for bit."""
 
 import json
+import math
 import os
 import struct
 from functools import lru_cache
@@ -135,6 +136,103 @@ def test_tally_sprites():
     assert {c for sp in words[:13] for row in sp.px for c in row} == {0, SP.TALLY_COLOUR}
 
 
+def fire_setup(level: int, ahead: float = 0.3):
+    """A level's game, the ship hovering at 1.2 R, raider 5 patrolling ``ahead`` R in front
+    of it at its height."""
+    import math
+    from phgame import flight_ref as F
+    rad, w = world()
+    g = GR.new_game(w)
+    GR.start_level(g, w, level)
+    g.invuln = 0
+    s = F.Ship.start(alt=1.2)
+    u = [c / (1 << 28) for c in s.u]
+    h = [c / (1 << 28) for c in s.h]
+    d = [uc * math.cos(ahead / 1.2) + hc * math.sin(ahead / 1.2) for uc, hc in zip(u, h)]
+    r = g.raiders[5]
+    r.state, r.d, r.alt = GR.PATROL, tuple(round(c * (1 << 14)) for c in d), s.alt
+    return w, g, s, r
+
+
+def test_raider_fire_rules():
+    """Planetoid's odds, a frame (10/256 an AI tick of 50/6 a second), for a raider seen within
+    1 R of the flying ship, from level 2; never seen, at level 1, out of range, the ship dead;
+    at most two bullets, each aimed at the ship at the distance over 1.28 s or the level's
+    least speed (0.12 R/s at level 2, 0.03 more a level), living 3.2 s; Planetoid's sound."""
+    assert GR.plan_of(world()[1], 1).shoot == 0 and GR.plan_of(world()[1], 2).shoot == 1
+    assert [GR.plan_of(world()[1], n).shot_speed for n in (2, 3, 9, 12)] == [
+        round(v * GR.S * GR.FRAME_DT * 16) for v in (0.12, 0.15, 0.33, 0.33)]
+    assert abs(GR.SHOT_ODDS / 2 ** 32 - 10 / 256 * 50 / 6 * 0.08) < 1e-9
+
+    def tries(level, seen=1, ahead=0.3, dead=0, n=4000):
+        w, g, s, r = fire_setup(level, ahead)
+        g.seen[5], g.dead = seen, dead
+        fired = 0
+        for _ in range(n):
+            g.shots[0][6] = g.shots[1][6] = 0
+            g.sounds = 0
+            GR.maybe_shoot(g, w, 5, r, s)
+            if g.shots[0][6]:
+                fired += 1
+                assert g.sounds == 1 << GR.SND_FIRE and g.shots[0][6] == GR.SHOT_LIFE
+        return fired
+    p = GR.SHOT_ODDS / 2 ** 32
+    assert 0.6 * 4000 * p < tries(2) < 1.4 * 4000 * p
+    assert tries(1) == tries(2, seen=0) == tries(2, ahead=1.1) == tries(2, dead=5) == 0
+    w, g, s, r = fire_setup(2, 0.3)                    # aimed: its speed and heading
+    g.seen[5] = 1
+    while not g.shots[0][6]:
+        GR.maybe_shoot(g, w, 5, r, s)
+    v, gap = g.shots[0][3:6], [a - b for a, b in zip(GR.ship_point(s), GR.position(r))]
+    dist = math.sqrt(sum(c * c for c in gap))
+    assert abs(math.sqrt(sum(c * c for c in v)) - dist) < 4          # 0.3 R in 1.28 s: the distance a frame (16ths)
+    assert sum(a * b for a, b in zip(v, gap)) > 0.9999 * dist * math.sqrt(sum(c * c for c in v))
+    for _ in range(1000):                              # two at most
+        GR.maybe_shoot(g, w, 5, r, s)
+    assert all(b[6] for b in g.shots)
+    w, g, s, r = fire_setup(9, 0.05)                   # near: the level's least speed
+    g.seen[5] = 1
+    while not g.shots[0][6]:
+        GR.maybe_shoot(g, w, 5, r, s)
+    spd = GR.plan_of(w, 9).shot_speed                  # (to the integer distance's truncation)
+    assert abs(math.sqrt(sum(c * c for c in g.shots[0][3:6])) - spd) < 0.005 * spd
+
+
+def test_bullets_fly():
+    """A bullet flies straight at its speed for SHOT_LIFE frames, then is gone; one inside the
+    terrain is gone at once; one that steps through the ship (no end within reach of it) hits
+    it: 25, then its death; not while it is invulnerable; and the tally clears them."""
+    from phgame import flight_ref as F
+    w, g, s, r = fire_setup(2)
+    r.state = GR.FREE
+    p = [c * 16 for c in GR.ship_point(s)]
+    up = [c >> 14 for c in s.u]
+    g.shots[0][:] = [p[k] + 16 * up[k] // 8 for k in range(3)] + [16 * c // 256 for c in up] + [GR.SHOT_LIFE]
+    g.ship_at = GR.ship_point(s)
+    for f in range(GR.SHOT_LIFE):
+        assert g.shots[0][6] == GR.SHOT_LIFE - f
+        GR.shots_frame(g, w, s)
+    assert g.shots[0][6] == 0 and g.dead == 0
+    down = [-c for c in up]                            # into the ground beneath
+    g.shots[0][:] = [c * 16 * 1000 // 1200 for c in GR.ship_point(s)] + [16 * c // 64 for c in down] + [9]
+    GR.shots_frame(g, w, s)
+    assert g.shots[0][6] == 0 and g.dead == 0
+    h = [c >> 14 for c in s.h]                         # through the ship between frames
+    step = round(0.08 * GR.S)
+    start = [a * 16 - 16 * step * c // 2 // (1 << 14) for a, c in zip(GR.ship_point(s), h)]
+    v = [16 * step * c // (1 << 14) for c in h]
+    for invuln in (5, 0):
+        g.invuln, g.score = invuln, 0
+        g.shots[0][:] = start + v + [9]
+        GR.shots_frame(g, w, s)
+        if invuln:
+            assert g.shots[0][6] == 8 and g.dead == 0
+    assert g.shots[0][6] == 0 and g.score == GR.SCORE_SHOT and g.dead == GR.DEAD_FRAMES
+    g.shots[1][:] = start + v + [9]
+    GR.start_tally(g)
+    assert g.shots == [[0] * GR.SHOT_WORDS] * GR.MAX_SHOTS
+
+
 def test_block_round_trip():
     rad, w = world()
     g = GR.new_game(w)
@@ -231,6 +329,44 @@ def scenario_levels(rad, w):
 
 scenario_levels.quick = True
 scenario_levels.frames = 3000
+scenario_levels.seen = lambda f: [1] * GR.MAX_RAIDERS      # (every raider seen: level 1's still never shoot)
+
+
+def scenario_fire(rad, w):
+    """Level 2, the ship hovering, a raider 0.3 R ahead at its height: seen and not by turns
+    (each raider half the time), it shoots; a bullet hits the ship (25, its death); again
+    after its return."""
+    import math
+    from phgame import flight_ref as F
+    g = GR.new_game(w)
+    GR.start_level(g, w, 2)
+    s = F.Ship.start(alt=1.2)
+    g.invuln = 0
+    u = [c / (1 << 28) for c in s.u]
+    h = [c / (1 << 28) for c in s.h]
+    a = 0.3 / 1.2
+    d = [uc * math.cos(a) + hc * math.sin(a) for uc, hc in zip(u, h)]
+    r = g.raiders[5]
+    r.state, r.d, r.alt, r.target, r.carrying = GR.PATROL, tuple(round(c * (1 << 14)) for c in d), s.alt, -1, -1
+    r.ground = w.radius(r.d) * 16
+    return g, s, lambda f: 0
+
+
+scenario_fire.seen = lambda f: [(f // 50 + k) % 2 for k in range(GR.MAX_RAIDERS)]
+
+
+def scenario_flak(rad, w):
+    """Level 9 (the bullets fastest), every raider seen, the ship flying the demo route low:
+    bullets miss and run out of time, fly out of the band, or into the terrain."""
+    from phgame import flight_ref as F
+    from phgame.live import demo_keys
+    g = GR.new_game(w)
+    GR.start_level(g, w, 9)
+    s = F.Ship.start(alt=1.1)
+    return g, s, lambda f: demo_keys(2 * f)
+
+
+scenario_flak.seen = lambda f: [1] * GR.MAX_RAIDERS
 
 
 def scenario_restore(rad, w):
@@ -250,8 +386,32 @@ def scenario_restore(rad, w):
     return g, s, lambda f: 0
 
 
+def shot_events(g: GR.Game, w, before: list, score: int, dead: int) -> set:
+    """What the frame did to the bullets (before: their slots before it): ("shot", level, by
+    a raider seen), ("hit",), ("expired",), ("terrain",), ("far",)."""
+    out = set()
+    for b0, b1 in zip(before, g.shots):
+        if b0[6] == 0 and b1[6] > 0:
+            p16 = [a - v for a, v in zip(b1[0:3], b1[3:6])]
+            by = [k for k, r in enumerate(g.raiders) if [c * 16 for c in GR.position(r)] == p16]
+            out.add(("shot", g.level, bool(by) and all(g.seen[k] for k in by)))
+            assert b1[6] == GR.SHOT_LIFE - 1 and g.sounds & 1 << GR.SND_FIRE
+        elif b0[6] > 0 and b1[6] == 0:
+            p = [c >> 4 for c in b1[0:3]]
+            if g.dead == GR.DEAD_FRAMES and not dead and g.score >= score + GR.SCORE_SHOT:
+                out.add(("hit",))
+            elif any(abs(c) >= GR.SHOT_FAR for c in p):
+                out.add(("far",))
+            elif GR.inside_terrain(w, p):
+                out.add(("terrain",))
+            else:
+                assert b0[6] == 1, (b0, b1)
+                out.add(("expired",))
+    return out
+
+
 @pytest.mark.parametrize("scenario", [scenario_play, scenario_collide, scenario_rescue, scenario_shoot,
-                                      scenario_levels, scenario_restore])
+                                      scenario_levels, scenario_restore, scenario_fire, scenario_flak])
 def test_scenarios(scenario):
     """The scenarios do what they are for, in the reference."""
     from phgame import flight_ref as F
@@ -264,16 +424,28 @@ def test_scenarios(scenario):
         if GR.ship_flies(g):
             for _ in range(2):
                 ground = F.tick(s, keys(f), lambda d: radius(rad, d))
+        if hasattr(scenario, "seen"):
+            g.seen = scenario.seen(f + 1)
+        before, score, dead = [list(b) for b in g.shots], g.score, g.dead
         GR.game_frame(g, w, s, ground, keys(f))
+        seen |= shot_events(g, w, before, score, dead)
+        assert sum(b[6] > 0 for b in g.shots) <= GR.MAX_SHOTS
         if g.cool == GR.LASER_COOL:                    # just fired
             seen.add(("fired", F.ship_pitch(s)))
         seen |= {("dead", g.dead > 0), ("lives", g.lives), *(("human", h) for h in g.humans)}
         seen |= {("beam", any(b[9] for b in g.beams))}
         seen |= {("particles", any(p[6] for p in g.particles)), ("level", g.level, g.phase)}
         seen |= {("reward", bool(g.sounds & 1 << GR.SND_REWARD))}
+    fired = {e for e in seen if e[0] == "shot"}
+    assert all(by_seen for _, _, by_seen in fired), fired     # only from raiders seen
+    assert all(level >= 2 for _, level, _ in fired), fired    # and never at level 1
     if scenario is scenario_levels:
         assert {("level", n, p) for n in (1, 2) for p in range(4)} <= seen and ("level", 3, GR.ATTACK) in seen
-        assert g.lives > 0
+        assert g.lives > 0 and fired
+    elif scenario is scenario_fire:
+        assert ("hit",) in seen and g.lives < GR.LIVES and g.score >= GR.SCORE_SHOT, seen
+    elif scenario is scenario_flak:
+        assert {("expired",), ("terrain",), ("far",)} <= seen and len(fired) == 1, seen
     elif scenario is scenario_restore:
         assert {("level", 4, GR.TALLY), ("level", 5, GR.ATTACK), ("reward", True)} <= seen
         assert g.level == 5 and g.lives == 4 and any(r.state != GR.FREE for r in g.raiders)
@@ -293,7 +465,7 @@ def test_scenarios(scenario):
 @pytest.mark.emulator
 @pytest.mark.skipif(not os.environ.get("BEEBIUM_AES_SERVER"), reason="BEEBIUM_AES_SERVER not set")
 @pytest.mark.parametrize("scenario", [None, scenario_play, scenario_collide, scenario_rescue, scenario_shoot,
-                                      scenario_levels, scenario_restore])
+                                      scenario_levels, scenario_restore, scenario_fire, scenario_flak])
 def test_arm_matches_the_reference(tmp_path, capsys, scenario):
     """The ARM's game frame and the reference's, frame by frame: their blocks, and the ship's
     fields a return sets. (No scenario: the game without a ship.)"""
@@ -331,6 +503,9 @@ def test_arm_matches_the_reference(tmp_path, capsys, scenario):
                         ground = F.tick(s, keys(f - 1), lambda d: radius(rad, d))
                 fw = F.block_words(s, keys=keys(f - 1), ground=ground)
                 bench.poke(flight_address, struct.pack(f"<{len(fw)}i", *fw))
+            if hasattr(scenario, "seen"):              # (as the frame's drawing would have them)
+                g.seen = scenario.seen(f)
+                bench.poke(block_address + GR.BLOCK["SEEN"], struct.pack(f"<{GR.MAX_RAIDERS}i", *g.seen))
             t = bench.run(b, "game_entry", "game_done", timeout=30, r1=blob_address, r2=flight_address if s else 0,
                           r11=squares, r12=block_address, r13=stack)
             GR.game_frame(g, w, s, ground, keys(f - 1) if s else 0)

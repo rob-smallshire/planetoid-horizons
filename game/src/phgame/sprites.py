@@ -107,11 +107,21 @@ def game_sprites(data: dict | None = None) -> list[Sprite]:
     size step (4, 6, 8 rows) * 5 + rotation), the raiders' 25 (60-84: the first five of
     their six size steps; the sixth's variants overflow the host's 256 bytes), the score
     popups' 2 (85, 86: 250, 500), the shrapnel's block (87: Planetoid's imgShrapnel, 2 x 4,
-    in METAL), the aiming reticle (88), the tally's (89-102: tally_sprites)."""
+    in METAL), the aiming reticle (88), the tally's (89-102: tally_sprites), the raiders'
+    bullet (103: Planetoid's imgKugel)."""
     data = data or load()
     return (ship_sprites(data) + [trimmed(data["human"][k][r]) for k in range(3) for r in range(ROTATIONS)]
             + [trimmed(data["raider"][k][r]) for k in range(5) for r in range(ROTATIONS)] + popup_sprites()
-            + [Sprite(2, 4, 1, 2, [[METAL] * 2] * 4)] + [reticle()] + tally_sprites())
+            + [Sprite(2, 4, 1, 2, [[METAL] * 2] * 4)] + [reticle()] + tally_sprites() + [bullet()])
+
+
+BULLET_WHITE = 7
+
+
+def bullet() -> Sprite:
+    """The raiders' bullet: Planetoid's imgKugel, a MODE 2 byte wide and two rows high (2 x 2
+    pixels), white; anchored at its top left (where the prototype plots its two pixels)."""
+    return Sprite(2, 2, 0, 0, [[BULLET_WHITE] * 2] * 2)
 
 
 # Acornsoft Planetoid's tally screen (done_level; docs/progression.md): its words in its custom
@@ -162,6 +172,7 @@ RETICLE_SPRITE = SHRAP_SPRITE + 1
 TALLY_FIRST = RETICLE_SPRITE + 1  # the tally's words (ATTACK WAVE, COMPLETED, BONUS X),
 TALLY_DIGITS = TALLY_FIRST + 3  # its digits 0-9,
 TALLY_MAN = TALLY_DIGITS + 10   # its humanoid
+BULLET_SPRITE = TALLY_MAN + 1   # the raiders' bullet
 MAX_SPRITES = 64                # a frame's sprites, at most (live.s sprites, host/hframe.asm)
 
 

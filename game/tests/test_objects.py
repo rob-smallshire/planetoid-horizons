@@ -1,6 +1,6 @@
 """The frame's sprites with the game playing (phgame.objects_ref): the humans on the ground,
-the raiders and their captives, far to near; the ARM's (humans.s object_sprites) against
-the reference, bit for bit."""
+the raiders and their captives, the bullets, far to near, and which raiders were seen; the
+ARM's (humans.s object_sprites) against the reference, bit for bit."""
 
 import json
 import os
@@ -22,11 +22,13 @@ GAME_DIRPATH = Path(__file__).resolve().parents[1]
 GEOMETRY_FILEPATH = GAME_DIRPATH / "data" / "planetoid-1.geometry.json"
 
 
-def played(frames: int, every: int, alt: float = 1.2, dive_every: int = 0, rescue_at: int = -1, level: int = 6):
+def played(frames: int, every: int, alt: float = 1.2, dive_every: int = 0, rescue_at: int = -1, level: int = 6,
+           fire: bool = False):
     """The demo route flown (diving into the terrain for 100 frames in every dive_every, if
     any; at frame rescue_at, a human dropped just beneath the ship, for the tractor beam) and
     the game played from the start of a level (6: three motherships, the raiders at the
-    prototype's speeds): (pose, ship, ground, game) every ``every`` frames."""
+    prototype's speeds; with ``fire``, every raider taken as seen, so that they shoot):
+    (pose, ship, ground, game) every ``every`` frames."""
     doc = json.loads(GEOMETRY_FILEPATH.read_text())
     g = Geometry.load(GEOMETRY_FILEPATH)
     rad = Radial.from_geometry(doc)
@@ -50,6 +52,8 @@ def played(frames: int, every: int, alt: float = 1.2, dive_every: int = 0, rescu
             game.humans[7] = GR.FALLING
             game.hd[7] = F.hi(s.u)
             game.hr[7] = game.hdrop[7] = s.alt - round(0.08 * GR.A16)
+        if fire:
+            game.seen = [1] * GR.MAX_RAIDERS
         GR.game_frame(game, w, s, ground, keys)
         if f % every == every - 1:
             out.append((F.camera_pose(s), F.ship_from_words(F.block_words(s)), ground,
@@ -67,6 +71,19 @@ def test_raiders_are_drawn():
     assert raiders > 5
 
 
+def far_side(pose: dict, s, ahead: float = 0.0) -> tuple:
+    """The point 1.1 R from the centre where the line of sight to the planetoid's 1 R sphere
+    beneath the ship (or ``ahead`` rad ahead of it) comes out of the far side."""
+    import math
+    e = [c / GR.S for c in pose["eye"]]
+    f = [(u * math.cos(ahead) + h * math.sin(ahead)) / (1 << 28) - a for u, h, a in zip(s.u, s.h, e)]
+    n = math.sqrt(sum(c * c for c in f))
+    f = [c / n for c in f]
+    b = sum(a * c for a, c in zip(e, f))
+    t = -b + math.sqrt(b * b - (sum(a * a for a in e) - 1.1 ** 2))
+    return tuple(round((a + c * t) * GR.S) for a, c in zip(e, f))
+
+
 @pytest.mark.emulator
 @pytest.mark.skipif(not os.environ.get("BEEBIUM_AES_SERVER"), reason="BEEBIUM_AES_SERVER not set")
 def test_arm_matches_the_reference(tmp_path, capsys):
@@ -75,7 +92,7 @@ def test_arm_matches_the_reference(tmp_path, capsys):
     from phgame.armgeom import CTX, Layout, context, geometry_blob
     from phgame.armtime import ArmBench
     from phgame.emu import Machine
-    g, rad, w, frames = played(1000, 2, dive_every=500, rescue_at=100)
+    g, rad, w, frames = played(1000, 2, dive_every=500, rescue_at=100, fire=True)
     sprites = game_sprites()
     hz = HR.horizon(rad, w.humans)
     from phgame import motherships_ref as MS
@@ -95,6 +112,7 @@ def test_arm_matches_the_reference(tmp_path, capsys):
     blob_address, list_address, game_address, flight_address = 0x300000, 0x2F0000, 0x2E0000, 0x2D0000
     blob = blob_words(rad)
     drawn = worst = effects = terrain_differs = popups = shrapnel = reticles = brackets = 0
+    bullets = hidden_bullets = seen = 0
     from phgame.render_ref import render_frame
     with Machine() as m:
         m.boot()
@@ -113,6 +131,8 @@ def test_arm_matches_the_reference(tmp_path, capsys):
             ctx[CTX["TOP"]:CTX["TOP"] + 4] = struct.pack("<i", HUD.TOP_Y16 if game.hud else 0)
             bench.poke(lay.ctx, bytes(ctx))
             OR.set_top(g, game)
+            if stamp % 5 == 0 and game.shots[1][6] == 0:  # a bullet beyond the planetoid, ahead: hidden
+                game.shots[1][:] = [c * 16 for c in far_side(pose, s)] + [0, 0, 0, 5]
             words = GR.block_words(game)
             bench.poke(game_address, struct.pack(f"<{len(words)}i", *words))
             fw = F.block_words(s, ground=ground)
@@ -148,6 +168,13 @@ def test_arm_matches_the_reference(tmp_path, capsys):
             popups += sum(1 for _, _, k in listed if SP.POPUP_FIRST <= k < SP.SHRAP_SPRITE)
             want = [(left, top, k, sprites[k].w, sprites[k].h) for left, top, k in listed]
             assert got == want, (stamp, got, want)
+            got_seen = list(struct.unpack(f"<{GR.MAX_RAIDERS}i", bench.peek(game_address + GR.BLOCK["SEEN"],
+                                                                         4 * GR.MAX_RAIDERS)))
+            assert got_seen == game.seen, (stamp, got_seen, game.seen)        # (frame_sprites sets them)
+            seen += sum(game.seen)
+            bullets += sum(1 for _, _, k in listed if k == SP.BULLET_SPRITE)
+            hidden_bullets += sum(1 for c in OR.object_candidates(g, pose, game, sprites, OR.ship_depth(pose, s))
+                                  if c[1][2] == SP.BULLET_SPRITE) - sum(1 for _, _, k in listed if k == SP.BULLET_SPRITE)
             (n,) = struct.unpack("<i", bench.peek(places["lines"], 4))
             raw = bench.peek(places["lines"] + 4, 4 * n)
             got_lines = [tuple(raw[4 * i:4 * i + 4]) for i in range(n)]
@@ -166,5 +193,7 @@ def test_arm_matches_the_reference(tmp_path, capsys):
     with capsys.disabled():
         print(f"\nobjects on the ARM: {len(frames)} frames, {drawn} raiders drawn, {effects} effect groups; "
               f"at most {worst * 50e-6:.2f} ms a frame; terrain differs on {terrain_differs} frames; "
-              f"{popups} score popups, {shrapnel} blocks of shrapnel, {reticles} reticles, about {brackets} brackets drawn")
-    assert popups > 0 and shrapnel > 0 and reticles > 0 and brackets > 0
+              f"{popups} score popups, {shrapnel} blocks of shrapnel, {reticles} reticles, about {brackets} brackets drawn; "
+              f"{bullets} bullets drawn, {hidden_bullets} hidden; {seen} raiders seen")
+    assert popups > 0 and shrapnel > 0 and reticles > 0 and brackets > 0 and bullets > 0 and hidden_bullets > 0
+    assert seen > 0

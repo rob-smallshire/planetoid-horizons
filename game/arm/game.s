@@ -2,7 +2,8 @@
 @ collisions, deaths and returns; the level (its motherships arriving,
 @ launching their raiders, departing; the tally; the next level); each
 @ raider seeking a human, taking it and carrying it to a mothership, or
-@ patrolling, and colliding with the ship; falling humans; the particles;
+@ patrolling, shooting (from level 2, if seen) and colliding with the ship;
+@ the laser's beams and the raiders' bullets; falling humans; the particles;
 @ extra lives.
 @
 @ game_frame: R12 -> the game's block (game_ref.BLOCK), R1 -> the radial
@@ -53,6 +54,9 @@
         .equ    GV_I, 44
         .equ    GV_LO, 48
         .equ    GV_HI, 52
+        .equ    GV_SPD, 56              @ a bullet's speed, its ship's part (raider_shoots)
+        .equ    GV_VMAG, 60
+        .equ    SH_LIFE, 24             @ a bullet: x y z, vx vy vz (sixteenths), frames left
         .equ    ONE, 1 << 27
 
         .text
@@ -160,6 +164,7 @@ r_loop: add     r9, r12, #G_RAIDERS
         str     r8, [r0, #GV_K]
         str     r9, [r0, #GV_REC]
         bl      raider_frame
+        bl      raider_shoots
         bl      raider_hits_ship
         ldr     r0, =gv
         ldr     r8, [r0, #GV_K]
@@ -167,6 +172,7 @@ r_next: add     r8, r8, #1
         cmp     r8, #MAX_RAIDERS
         blo     r_loop
         bl      beams_frame             @ the laser's beams in flight
+        bl      shots_frame             @ the raiders' bullets
         mov     r8, #0                  @ the humans: in the tractor beam, falling, cargo
 h_loop: add     r0, r12, #G_HUMANS
         ldr     r0, [r0, r8, lsl #2]
@@ -805,6 +811,282 @@ raider_hits_ship:
         bl      kill_ship
         ldmfd   r13!, {pc}
 
+@ GV_REC -> a raider, GV_K its slot: perhaps it fires (game_ref.maybe_shoot): if
+@ it is still about, its level's raiders shoot, the ship flies, the raider was
+@ seen (drawn) last frame, a bullet's slot is free and the ship within
+@ SHOT_RANGE, then with odds SHOT_ODDS: a bullet from it aimed at the ship, at
+@ max(the distance, the level's least speed) sixteenths a frame, the ship's
+@ velocity added; Planetoid's shooting sound. Corrupts R0-R10.
+raider_shoots:
+        stmfd   r13!, {r14}
+        ldr     r9, =gv
+        ldr     r9, [r9, #GV_REC]
+        ldr     r0, [r9, #R_STATE]
+        cmp     r0, #FREE
+        ldmeqfd r13!, {pc}
+        bl      plan_row
+        ldr     r1, [r0, #PL_SHOOT]
+        cmp     r1, #0
+        ldmeqfd r13!, {pc}
+        ldr     r0, [r0, #PL_SHOT_SPEED]
+        ldr     r1, =gv
+        str     r0, [r1, #GV_SPD]
+        ldr     r0, [r1, #GV_FLIGHT]
+        cmp     r0, #0
+        ldmeqfd r13!, {pc}
+        bl      flying
+        ldmnefd r13!, {pc}
+        ldr     r1, =gv                 @ seen last frame?
+        ldr     r0, [r1, #GV_K]
+        add     r2, r12, #G_SEEN
+        ldr     r2, [r2, r0, lsl #2]
+        cmp     r2, #0
+        ldmeqfd r13!, {pc}
+        add     r10, r12, #G_SHOTS      @ a free slot
+        mov     r1, #MAX_SHOTS
+1:      ldr     r2, [r10, #SH_LIFE]
+        cmp     r2, #0
+        beq     2f
+        add     r10, r10, #SHOT_BYTES
+        subs    r1, r1, #1
+        bne     1b
+        ldmfd   r13!, {pc}
+2:      bl      game_position           @ the raider's point
+        ldr     r0, =sw
+        stmia   r0, {r4, r5, r6}
+        ldr     r9, =gv
+        ldr     r9, [r9, #GV_FLIGHT]
+        bl      ship_point
+        ldr     r0, =sw
+        ldmia   r0, {r1, r2, r3}
+        sub     r4, r4, r1              @ the gap, to the ship
+        sub     r5, r5, r2
+        sub     r6, r6, r3
+        mov     r7, #SHOT_RANGE         @ each coordinate within range,
+        .irp    rc, r4, r5, r6
+        cmp     \rc, r7
+        ldmgtfd r13!, {pc}
+        cmn     \rc, r7
+        ldmltfd r13!, {pc}
+        .endr
+        add     r0, r0, #12
+        stmia   r0, {r4, r5, r6}
+        qmul    r7, r4, r4, r1, r2      @ then the distance
+        qmul    r8, r5, r5, r1, r2
+        add     r7, r7, r8
+        qmul    r8, r6, r6, r1, r2
+        adds    r7, r7, r8
+        ldmeqfd r13!, {pc}
+        ldr     r1, =SHOT_RANGE2
+        cmp     r7, r1
+        ldmgtfd r13!, {pc}
+        bl      rand                    @ the odds
+        ldr     r1, =SHOT_ODDS
+        cmp     r0, r1
+        ldmhsfd r13!, {pc}
+        mov     r0, r7
+        bl      isqrt
+        mov     r8, r0                  @ the distance
+        ldr     r1, =gv                 @ the speed: at least the level's
+        ldr     r0, [r1, #GV_SPD]
+        cmp     r8, r0
+        movgt   r0, r8
+        str     r0, [r1, #GV_SPD]
+        ldr     r0, [r9, #FL_SPEED]     @ the ship's speed: (speed (alt >> 4) >> 16) SHIP_V_K >> 14
+        ldr     r2, [r9, #FL_ALT]
+        mov     r2, r2, asr #4
+        qmul    r0, r0, r2, r3, r4
+        mov     r0, r0, asr #16
+        ldr     r2, =SHIP_V_K
+        qmul    r0, r0, r2, r3, r4
+        mov     r0, r0, asr #14
+        str     r0, [r1, #GV_VMAG]
+        mov     r5, #0                  @ each coordinate
+3:      ldr     r0, =sw + 12
+        ldr     r0, [r0, r5]
+        mov     r1, r8
+        bl      sdiv15                  @ the gap's unit, 1.14
+        ldr     r1, =gv
+        ldr     r2, [r1, #GV_SPD]
+        qmul    r0, r0, r2, r3, r4
+        mov     r6, r0, asr #14
+        add     r0, r9, #FL_H           @ plus the ship's: h vmag >> 14
+        ldr     r0, [r0, r5]
+        mov     r0, r0, asr #14
+        ldr     r2, [r1, #GV_VMAG]
+        qmul    r0, r0, r2, r3, r4
+        add     r6, r6, r0, asr #14
+        add     r0, r10, #12
+        str     r6, [r0, r5]
+        ldr     r0, =sw                 @ from the raider (sixteenths)
+        ldr     r0, [r0, r5]
+        mov     r0, r0, lsl #4
+        str     r0, [r10, r5]
+        add     r5, r5, #4
+        cmp     r5, #12
+        blo     3b
+        mov     r0, #SHOT_LIFE
+        str     r0, [r10, #SH_LIFE]
+        sound   SND_FIRE
+        ldmfd   r13!, {pc}
+
+@ Each bullet in flight, as game_ref.shots_frame: a step, a frame less to live;
+@ gone when SHOT_FAR out or inside the terrain; else, hitting the flying ship
+@ (not invulnerable): gone, SCORE_SHOT, the ship destroyed. Then where the ship
+@ is, for the next frame's. Corrupts R0-R10.
+shots_frame:
+        stmfd   r13!, {r14}
+        add     r10, r12, #G_SHOTS
+        mov     r0, #MAX_SHOTS
+        ldr     r1, =gv
+        str     r0, [r1, #GV_I]
+sh_loop:
+        ldr     r0, [r10, #SH_LIFE]
+        cmp     r0, #0
+        beq     sh_next
+        sub     r0, r0, #1
+        str     r0, [r10, #SH_LIFE]
+        ldmia   r10, {r0-r5}            @ x y z, vx vy vz
+        mov     r7, r0, asr #4          @ where it was (world)
+        mov     r8, r1, asr #4
+        mov     r9, r2, asr #4
+        ldr     r6, =sw
+        stmia   r6, {r7, r8, r9}
+        add     r0, r0, r3              @ its step
+        add     r1, r1, r4
+        add     r2, r2, r5
+        stmia   r10, {r0, r1, r2}
+        mov     r4, r0, asr #4          @ where it is
+        mov     r5, r1, asr #4
+        mov     r6, r2, asr #4
+        mov     r7, #SHOT_FAR           @ far out: gone
+        .irp    rc, r4, r5, r6
+        cmp     \rc, r7
+        bge     sh_gone
+        cmn     \rc, r7
+        ble     sh_gone
+        .endr
+        ldr     r0, =sw + 12
+        stmia   r0, {r4, r5, r6}
+        stmfd   r13!, {r10}
+        bl      inside_terrain          @ in the terrain: gone
+        ldmfd   r13!, {r10}
+        beq     sh_gone
+        ldr     r9, =gv                 @ the ship hit?
+        ldr     r9, [r9, #GV_FLIGHT]
+        cmp     r9, #0
+        beq     sh_next
+        bl      flying
+        bne     sh_next
+        ldr     r0, [r12, #G_INVULN]
+        cmp     r0, #0
+        bne     sh_next
+        stmfd   r13!, {r10}
+        bl      shot_hits
+        ldmfd   r13!, {r10}
+        bne     sh_next
+        mov     r0, #0
+        str     r0, [r10, #SH_LIFE]
+        ldr     r0, [r12, #G_SCORE]
+        add     r0, r0, #SCORE_SHOT
+        str     r0, [r12, #G_SCORE]
+        ldr     r9, =gv
+        ldr     r9, [r9, #GV_FLIGHT]
+        stmfd   r13!, {r10}
+        bl      kill_ship
+        ldmfd   r13!, {r10}
+        b       sh_next
+sh_gone:
+        mov     r0, #0
+        str     r0, [r10, #SH_LIFE]
+sh_next:
+        add     r10, r10, #SHOT_BYTES
+        ldr     r1, =gv
+        ldr     r0, [r1, #GV_I]
+        subs    r0, r0, #1
+        str     r0, [r1, #GV_I]
+        bne     sh_loop
+        ldr     r9, [r1, #GV_FLIGHT]    @ where the ship is, for the next frame's
+        cmp     r9, #0
+        ldmeqfd r13!, {pc}
+        bl      ship_point
+        add     r0, r12, #G_SHIP_AT
+        stmia   r0, {r4, r5, r6}
+        ldmfd   r13!, {pc}
+
+@ sw -> a bullet's step (where it was, where it is: world units), R9 -> the
+@ flight block: EQ if it passes within SHOT_HIT of the ship's step (G_SHIP_AT
+@ to now), as game_ref.shot_hits; else NE. Corrupts R0-R9.
+shot_hits:
+        stmfd   r13!, {r14}
+        bl      ship_point
+        ldr     r8, =sw
+        ldr     r0, [r8, #12]           @ r1 = now's, relative to the ship
+        sub     r4, r0, r4
+        ldr     r0, [r8, #16]
+        sub     r5, r0, r5
+        ldr     r0, [r8, #20]
+        sub     r6, r0, r6
+        add     r0, r12, #G_SHIP_AT     @ r0 = then's, relative to the ship then
+        ldmia   r0, {r0, r1, r2}
+        ldr     r3, [r8]
+        sub     r0, r3, r0
+        ldr     r3, [r8, #4]
+        sub     r1, r3, r1
+        ldr     r3, [r8, #8]
+        sub     r2, r3, r2
+        mov     r3, #SHOT_NEAR          @ either far from the ship: no
+        .irp    rc, r0, r1, r2, r4, r5, r6
+        cmp     \rc, r3
+        bge     shh_no
+        cmn     \rc, r3
+        ble     shh_no
+        .endr
+        sub     r4, r4, r0              @ d = r1 - r0
+        sub     r5, r5, r1
+        sub     r6, r6, r2
+        add     r3, r8, #24
+        stmia   r3, {r0, r1, r2, r4, r5, r6}
+        add     r0, r8, #36
+        dot28   r7, r0, r0, r1, r2, r3, r4 @ dd
+        add     r6, r8, #24
+        dot28   r9, r6, r0, r1, r2, r3, r4 @ -ed
+        rsbs    r0, r9, #0
+        movle   r0, #0                  @ t (0.12): 0, 1, or ed / dd
+        ble     2f
+        cmp     r0, r7
+        movge   r0, #4096
+        bge     2f
+1:      cmp     r7, #0x8000             @ (humans_ref.crossing: halved to fit 15 bits)
+        movhs   r0, r0, asr #1
+        movhs   r7, r7, asr #1
+        bhs     1b
+        mov     r0, r0, lsl #12
+        mov     r1, r7
+        bl      udiv16
+2:      mov     r9, r0
+        mov     r7, #0                  @ x = r0 + (d t >> 12); |x|^2
+        mov     r5, #0
+3:      add     r6, r8, #36
+        ldr     r0, [r6, r5]
+        qmul    r0, r0, r9, r1, r2
+        add     r6, r8, #24
+        ldr     r1, [r6, r5]
+        add     r0, r1, r0, asr #12
+        qmul    r0, r0, r0, r1, r2
+        add     r7, r7, r0
+        add     r5, r5, #4
+        cmp     r5, #12
+        blo     3b
+        ldr     r0, =SHOT_HIT2
+        cmp     r7, r0
+        bge     shh_no
+        cmp     r0, r0
+        ldmfd   r13!, {pc}
+shh_no: movs    r0, #1
+        ldmfd   r13!, {pc}
+        .ltorg
+
 @ R9 -> a raider: destroyed, scoring; its captive falls. Corrupts R0-R8.
 kill_raider:
         stmfd   r13!, {r9, r14}
@@ -1319,6 +1601,10 @@ spawn:
         bne     1b
         ldmfd   r13!, {r9, pc}
 2:      sound   SND_WARP
+        rsb     r3, r2, #MAX_RAIDERS    @ (its slot) not yet seen
+        add     r4, r12, #G_SEEN
+        mov     r5, #0
+        str     r5, [r4, r3, lsl #2]
         ldr     r1, =g_ships
         mov     r2, #SHIP_BYTES
         qmul    r0, r0, r2, r3, r4
@@ -1562,7 +1848,7 @@ lf_depart:
 
 @ Planetoid's tally begins (game_ref.start_tally): the humans not lost to
 @ count, the bonus each (100 a level, 500 from level 5); the beams,
-@ particles and popups gone. Corrupts R0-R3.
+@ particles, popups and bullets gone. Corrupts R0-R3.
 start_tally:
         stmfd   r13!, {r14}
         mov     r0, #TALLY
@@ -1593,6 +1879,9 @@ start_tally:
         bl      zero
         add     r0, r12, #G_POPUPS
         mov     r1, #POPUP_BYTES * MAX_POPUPS
+        bl      zero
+        add     r0, r12, #G_SHOTS
+        mov     r1, #SHOT_BYTES * MAX_SHOTS
         bl      zero
         ldmfd   r13!, {pc}
 
@@ -2021,7 +2310,8 @@ t_there:
 
         .ltorg
         .align  2
-gv:     .space  56
+gv:     .space  64
+sw:     .space  48                      @ a bullet's: its two points; then r0, d (shot_hits)
 lv:     .space  72                      @ the laser: u, h, start, d, end, unit
 lw:     .space  12
 tv:     .space  48                      @ the ship's frame: h, side, u, its point

@@ -149,7 +149,8 @@ extra with each life, and its hyperspace: candidates for later.)
 
 Roughly in the order to build them; each first in the prototype where the pacing is to be
 felt, then in the game, bit for bit on the ARM. **On the BBC** marks what the game has
-(2026-11-23: items 1-5 and the extra lives; decisions.md, "levels in the game").
+(2026-11-23: items 1-6 and the extra lives; decisions.md, "levels in the game" and "raider fire in the
+game").
 
 1. **Levels.** *On the BBC: game_ref.level_plans / start_level / level_frame, game.s.* A level state (number, phase: arriving, attacking, departing, tally) and the
    level's parameters from a table (motherships, complements, launch interval, which types,
@@ -169,6 +170,9 @@ felt, then in the game, bit for bit on the ARM. **On the BBC** marks what the ga
    colour 13.*
 6. **Raider fire**: the visibility test (as the sprites'), Planetoid's bullets (two at most,
    aimed, straight, decaying), their sprite, the ship's death by them; `_shootspeed` by level.
+   *On the BBC: game_ref.maybe_shoot / shots_frame, game.s; a raider shoots only if it was
+   drawn the frame before (objects_ref.frame_sprites, humans.s: G_SEEN); the bullet sprite
+   103; the hit swept over the frame.*
 8. **Bombers and mines**: the sprite (decoded from `imgBomber`, in our rotating colours), the
    sine flight, mines in the air (their sprite, collision).
 9. **Pods and swarmers**: pods' drift, their burst into swarmers, the swarmers' swing.

@@ -17,6 +17,15 @@ rates doubled a step), with these differences:
   last. Every 4th level (5, 9, ...) the humans are restored and the planetoid changes colour
   (LAND_COLOURS; the terrain's logical colour TERRAIN, set by the palette).
 * An extra life every EXTRA_LIFE points (Planetoid's: with its reward sound).
+* Raider fire (the prototype's SHOT, maybeShoot, updateShots; Planetoid's shoot): from level
+  2 (a plan's ``shoot``), a raider seen (drawn: Game.seen, which the frame's drawing sets,
+  objects_ref.frame_sprites, so the previous frame's) within SHOT_RANGE of the flying ship
+  fires with Planetoid's odds (SHOT_ODDS a frame); at most MAX_SHOTS bullets; each aimed at
+  the ship plus its velocity, at max(the distance over 1.28 s, the level's ``shot_speed``),
+  straight, for SHOT_LIFE frames or until inside the terrain (or SHOT_FAR out); a hit
+  scores SCORE_SHOT, then the ship dies. The hit is swept (the bullet's step against the
+  ship's over the frame, within SHOT_HIT): at 12.5 Hz a bullet steps up to 0.1 R a frame,
+  past the prototype's point test's reach.
 * Raiders spawn from a mothership's lowest point (its green apex, motherships_ref), not
   jittered about its centre; and dock at the nearest present one.
 * The motherships stay at their stations (docs/decisions.md; the prototype's drift slowly)
@@ -124,6 +133,21 @@ MAX_PARTICLES = 48
 # events, sent as pseudo-lines (objects_ref.sound_lines)
 SND_START, SND_HIT, SND_LASER, SND_WARP, SND_FIRE, SND_EXPLODE, SND_SHIP = 0, 3, 4, 6, 8, 10, 12
 SND_CAUGHT, SND_LANDED, SND_MUTANT, SND_REWARD, SND_SWARMER = 14, 15, 16, 18, 19
+# raider fire (the prototype's SHOT, shotOdds; Planetoid's shoot, target_ship)
+MAX_SHOTS = 2                    # Planetoid's: two bullets at once
+SHOT_WORDS = 7                   # x, y, z, vx, vy, vz (sixteenths of world units; a frame), frames left
+SHOT_LIFE = round(3.2 / FRAME_DT)            # 40 frames (Planetoid's 160 at 50 Hz)
+SHOT_ARRIVE = round(1.28 / FRAME_DT)         # 16 frames: aimed to arrive in 1.28 s (Planetoid's 64)
+assert SHOT_ARRIVE == 16                     # so the distance (world) is the speed in sixteenths a frame
+SHOT_ODDS = round(10 / 256 * 50 / 6 * FRAME_DT * (1 << 32))   # Planetoid's 10/256 an AI tick, a frame
+SHOT_RANGE = S                   # the ship within 1.0 R (each coordinate, then the distance)
+SHOT_RANGE2 = SHOT_RANGE * SHOT_RANGE
+SHOT_HIT2 = round(0.025 * S) ** 2
+SHOT_NEAR = S // 4               # a step's ends this far from the ship's (a coordinate): no hit
+SHOT_FAR = 2 * S                 # a bullet this far out (a coordinate) is gone
+SCORE_SHOT = 25                  # Planetoid's: the bullet scores, then the ship dies
+SHIP_V_K = round(16 * FRAME_DT * (1 << 14))  # the ship's speed (2^-16 rad/s) x height (world) >> 16, x this
+                                 # >> 14: its velocity, sixteenths of world units a frame
 MAX_POPUPS = 3                   # Planetoid's: three slots (shared there with bullets)
 POPUP_WORDS = 5                  # x, y, z (world units), kind, frames left
 POPUP_FRAMES = 40                # 3.2 s: Planetoid's 160 frames at 50 Hz
@@ -207,6 +231,9 @@ class Game:
     bonus: int = 0                                  # the bonus each
     left: list = field(default_factory=list)        # each mothership's raiders still to launch
     present: list = field(default_factory=list)     # each mothership here (1) or not (0)
+    seen: list = field(default_factory=list)        # each raider drawn last frame (1) or not (0)
+    shots: list = field(default_factory=list)       # [x, y, z, vx, vy, vz, frames left] (SHOT_WORDS)
+    ship_at: tuple = (0, 0, 0)                      # where the ship was last frame (world units)
 
 
 def xorshift(x: int) -> int:
@@ -272,14 +299,17 @@ class Plan:
     patrol: tuple               # patrolling
     climb: int                  # A16 a frame, seeking (patrolling: CLIMB, as the prototype)
     carry_climb: int
+    shoot: int = 0              # its raiders shoot (1) or not
+    shot_speed: int = 0         # the bullets' least speed, sixteenths of world units a frame
 
 
 def level_plan(n: int, nships: int, quick: bool = False) -> Plan:
     """Level n's plan: motherships min(nships, 1 at level 1, 2 to level 4, then 3); raiders
     min(24, 8 + 2 (n - 1)) shared among them, launched over LAUNCHING (each mothership's
     first FIRST_LAUNCH after arriving, staggered by an interval over the motherships); the
-    raiders' speeds min(1.2, 0.5 + 0.1 (n - 1)) of the prototype's. quick (for trying the
-    levels out): a raider a mothership."""
+    raiders' speeds min(1.2, 0.5 + 0.1 (n - 1)) of the prototype's; from level 2 they shoot,
+    the bullets at least 0.12 + 0.03 (n - 2) R/s. quick (for trying the levels out): a raider
+    a mothership."""
     ships = min(nships, 1 if n == 1 else 2 if n <= 4 else 3)
     raiders = ships if quick else min(24, 8 + 2 * (n - 1))
     per_ship = -(-raiders // ships)
@@ -289,7 +319,8 @@ def level_plan(n: int, nships: int, quick: bool = False) -> Plan:
     first = [round((FIRST_LAUNCH + i * interval / ships) / FRAME_DT) if i < ships else 0 for i in range(nships)]
     return Plan(ships, round(interval / FRAME_DT), left, first, step_consts(SEEK_STEP * speed),
                 step_consts(CARRY_STEP * speed), step_consts(PATROL_STEP * speed),
-                round(0.08 * speed * FRAME_DT * A16), round(0.035 * speed * FRAME_DT * A16))
+                round(0.08 * speed * FRAME_DT * A16), round(0.035 * speed * FRAME_DT * A16),
+                int(n >= 2), round((0.12 + 0.03 * (n - 2)) * S * FRAME_DT * 16) if n >= 2 else 0)
 
 
 def level_plans(nships: int, quick: bool = False) -> list[Plan]:
@@ -335,7 +366,8 @@ def new_game(world: World, seed: int = 0x2545F491) -> Game:
              particles=[[0] * 8 for _ in range(MAX_PARTICLES)],
              popups=[[0] * POPUP_WORDS for _ in range(MAX_POPUPS)],
              shrap=[[0, 0] for _ in range(NSHRAP)], beams=[[0] * BEAM_WORDS for _ in range(MAX_BEAMS)],
-             spawn=[0] * len(world.ms_dirs), left=[0] * len(world.ms_dirs), present=[0] * len(world.ms_dirs))
+             spawn=[0] * len(world.ms_dirs), left=[0] * len(world.ms_dirs), present=[0] * len(world.ms_dirs),
+             seen=[0] * MAX_RAIDERS, shots=[[0] * SHOT_WORDS for _ in range(MAX_SHOTS)])
     start_level(g, world, 1)
     return g
 
@@ -398,7 +430,7 @@ def level_frame(g: Game, world: World) -> None:
 
 def start_tally(g: Game) -> None:
     """Planetoid's tally (done_level) begins: the humans not lost to count, the bonus each
-    (100 a level, 500 from level 5); the beams, particles and popups gone."""
+    (100 a level, 500 from level 5); the beams, particles, popups and bullets gone."""
     g.phase, g.phase_t = TALLY, 0
     g.men = sum(1 for st in g.humans if st != LOST)
     g.tallied = 0
@@ -409,6 +441,8 @@ def start_tally(g: Game) -> None:
         p[:] = [0] * PARTICLE_WORDS
     for p in g.popups:
         p[:] = [0] * POPUP_WORDS
+    for b in g.shots:
+        b[:] = [0] * SHOT_WORDS
 
 
 def tally_frame(g: Game, world: World) -> None:
@@ -432,9 +466,11 @@ def extra_lives(g: Game) -> None:
 
 
 def spawn(g: Game, world: World, m: int) -> bool:
-    """A raider from mothership m's lowest point, into the first free slot (if any)."""
-    for r in g.raiders:
+    """A raider from mothership m's lowest point, into the first free slot (if any), not yet
+    seen."""
+    for k, r in enumerate(g.raiders):
         if r.state == FREE:
+            g.seen[k] = 0
             dock = world.ms_docks[m]
             r.state, r.d, r.target, r.carrying, r.phase = SEEK, tuple(world.ms_dirs[m]), -1, -1, 0
             r.alt = isqrt(dot28(dock, dock)) * 16
@@ -483,8 +519,8 @@ def ship_point(ship) -> tuple:
 def game_frame(g: Game, world: World, ship=None, ground: int = 0, keys: int = 0) -> None:
     """One frame of the game: the ship (with ship, flight_ref's, the ground beneath it, world
     units, and the keys as its last tick had them), the level (launching), each raider in
-    turn, the falling humans, the particles; or, in the tally, only that (the world frozen);
-    then any extra life."""
+    turn (each perhaps shooting), the laser's beams, the bullets, the falling humans, the
+    particles; or, in the tally, only that (the world frozen); then any extra life."""
     g.frame += 1
     g.sounds = 1 << SND_START if g.frame == 1 else 0
     g.frame3 = g.frame3 + 1 if g.frame3 < GROUND_EVERY - 1 else 0
@@ -504,12 +540,15 @@ def game_frame(g: Game, world: World, ship=None, ground: int = 0, keys: int = 0)
     for k, r in enumerate(g.raiders):
         if r.state != FREE:
             raider_frame(g, world, k, r)
+            if r.state != FREE:
+                maybe_shoot(g, world, k, r, ship)
             if r.state != FREE and ship is not None and flying(g) and g.invuln == 0:
                 off = [a - b for a, b in zip(position(r), ship_point(ship))]
                 if dot28(off, off) < SHIP_HIT2:
                     kill_raider(g, r)
                     kill_ship(g, ship)
     beams_frame(g)
+    shots_frame(g, world, ship)
     for i in range(len(g.humans)):
         if g.humans[i] == TRACTOR:
             human_reeled(g, ship, i)
@@ -662,6 +701,81 @@ def beams_frame(g: Game) -> None:
             kill_raider(g, best)
             b[6] = b[7] = best_t
             b[8] = min(b[8], best_t)
+
+
+def ship_velocity(ship) -> list:
+    """The ship's velocity (the prototype's h speed alt), sixteenths of world units a frame."""
+    from . import flight_ref as F
+    vmag = m16(m16(ship.speed, ship.alt >> 4) >> 16, SHIP_V_K) >> 14
+    return [m16(c, vmag) >> 14 for c in F.hi(ship.h)]
+
+
+def maybe_shoot(g: Game, world: World, k: int, r: Raider, ship) -> None:
+    """Raider k fires, perhaps (the prototype's maybeShoot): if its level's raiders shoot, the
+    ship flies, the raider was seen (drawn) last frame, a bullet's slot is free and the ship
+    within SHOT_RANGE, then with odds SHOT_ODDS: a bullet from the raider aimed at the ship,
+    at the larger of the distance over SHOT_ARRIVE and the level's least speed, the ship's
+    velocity added; Planetoid's shooting sound."""
+    plan = plan_of(world, g.level)
+    if not plan.shoot or ship is None or not flying(g) or not g.seen[k]:
+        return
+    slot = next((b for b in g.shots if b[6] == 0), None)
+    if slot is None:
+        return
+    p = position(r)
+    gap = [a - b for a, b in zip(ship_point(ship), p)]
+    if any(abs(c) > SHOT_RANGE for c in gap):
+        return
+    dd = dot28(gap, gap)
+    if dd == 0 or dd > SHOT_RANGE2:
+        return
+    if rand(g) >= SHOT_ODDS:
+        return
+    dist = isqrt(dd)
+    spd = max(dist, plan.shot_speed)                # (the distance over 16 frames, in sixteenths)
+    v = [(m16(idiv(c << 14, dist, 15), spd) >> 14) + w for c, w in zip(gap, ship_velocity(ship))]
+    slot[:] = [*(c * 16 for c in p), *v, SHOT_LIFE]
+    g.sounds |= 1 << SND_FIRE
+
+
+def shot_hits(old, new, was, now) -> bool:
+    """Does a bullet's step (old to new) pass within SHOT_HIT of the ship's (was to now), all
+    world units: the nearest point to the ship of the bullet's path relative to it? Either
+    end SHOT_NEAR or further from it (a coordinate): no."""
+    from .humans_ref import crossing
+    r0 = [a - b for a, b in zip(old, was)]
+    r1 = [a - b for a, b in zip(new, now)]
+    if any(abs(c) >= SHOT_NEAR for c in r0 + r1):
+        return False
+    d = [b - a for a, b in zip(r0, r1)]
+    dd = dot28(d, d)
+    ed = -dot28(r0, d)
+    t = 0 if ed <= 0 else 4096 if ed >= dd else crossing(ed, dd)
+    x = [a + (m16(c, t) >> 12) for a, c in zip(r0, d)]
+    return dot28(x, x) < SHOT_HIT2
+
+
+def shots_frame(g: Game, world: World, ship) -> None:
+    """Each bullet in flight (the prototype's updateShots): a step, a frame less to live; gone
+    when SHOT_FAR out or inside the terrain; else, hitting the flying ship (not invulnerable):
+    gone, SCORE_SHOT, the ship destroyed. Then where the ship is, for the next frame's."""
+    now = ship_point(ship) if ship is not None else None
+    for b in g.shots:
+        if b[6] == 0:
+            continue
+        old = [c >> 4 for c in b[0:3]]
+        for c in range(3):
+            b[c] += b[c + 3]
+        b[6] -= 1
+        p = [c >> 4 for c in b[0:3]]
+        if any(abs(c) >= SHOT_FAR for c in p) or inside_terrain(world, p):
+            b[6] = 0
+        elif now is not None and flying(g) and g.invuln == 0 and shot_hits(old, p, g.ship_at, now):
+            b[6] = 0
+            g.score += SCORE_SHOT
+            kill_ship(g, ship)
+    if now is not None:
+        g.ship_at = now
 
 
 def kill_ship(g: Game, ship) -> None:
@@ -890,14 +1004,17 @@ BLOCK["HK"] = BLOCK["HDROP"] + 4 * NHUMANS
 
 
 # a level's plan as arm/game.s keeps it (words): ships, interval, complements (NSHIPS), first
-# launches (NSHIPS), the seek, carry and patrol steps (3 each), climb, carry climb
+# launches (NSHIPS), the seek, carry and patrol steps (3 each), climb, carry climb, shoot,
+# shot speed
 PLAN_AT = dict(SHIPS=0, INTERVAL=1, LEFT=2, FIRST=2 + NSHIPS, SEEK=2 + 2 * NSHIPS, CARRY=5 + 2 * NSHIPS,
-               PATROL=8 + 2 * NSHIPS, CLIMB=11 + 2 * NSHIPS, CARRY_CLIMB=12 + 2 * NSHIPS)
-PLAN_WORDS = 13 + 2 * NSHIPS
+               PATROL=8 + 2 * NSHIPS, CLIMB=11 + 2 * NSHIPS, CARRY_CLIMB=12 + 2 * NSHIPS, SHOOT=13 + 2 * NSHIPS,
+               SHOT_SPEED=14 + 2 * NSHIPS)
+PLAN_WORDS = 15 + 2 * NSHIPS
 
 
 def plan_words(p: Plan) -> list[int]:
-    return [p.ships, p.interval, *p.left, *p.first, *p.seek, *p.carry, *p.patrol, p.climb, p.carry_climb]
+    return [p.ships, p.interval, *p.left, *p.first, *p.seek, *p.carry, *p.patrol, p.climb, p.carry_climb,
+            p.shoot, p.shot_speed]
 
 
 def arm_immediate(v: int) -> bool:
@@ -924,7 +1041,10 @@ for _k, _name in enumerate(("PHASE", "PHASE_T", "NEXT_LIFE", "MEN", "TALLIED", "
     BLOCK[_name] = BLOCK["LEVEL"] + 4 * (_k + 1)
 BLOCK["LEFT"] = section(BLOCK["BONUS"] + 4)
 BLOCK["PRESENT"] = section(BLOCK["LEFT"] + 4 * NSHIPS)
-BLOCK_BYTES = BLOCK["PRESENT"] + 4 * NSHIPS
+BLOCK["SEEN"] = section(BLOCK["PRESENT"] + 4 * NSHIPS)
+BLOCK["SHOTS"] = section(BLOCK["SEEN"] + 4 * MAX_RAIDERS)
+BLOCK["SHIP_AT"] = section(BLOCK["SHOTS"] + 4 * SHOT_WORDS * MAX_SHOTS)
+BLOCK_BYTES = BLOCK["SHIP_AT"] + 12
 # (the level's scalars are only loaded and stored, at offsets: the rest are added too)
 assert all(arm_immediate(v) for k, v in BLOCK.items() if k not in ("PHASE", "PHASE_T", "NEXT_LIFE", "MEN", "TALLIED",
                                                                    "BONUS"))
@@ -960,6 +1080,13 @@ def block_words(g: Game) -> list[int]:
     out += g.left
     out += [0] * (BLOCK["PRESENT"] // 4 - len(out))
     out += g.present
+    out += [0] * (BLOCK["SEEN"] // 4 - len(out))
+    out += g.seen
+    out += [0] * (BLOCK["SHOTS"] // 4 - len(out))
+    for b in g.shots:
+        out += b
+    out += [0] * (BLOCK["SHIP_AT"] // 4 - len(out))
+    out += list(g.ship_at)
     return out
 
 
@@ -995,6 +1122,10 @@ def game_from_words(words: list[int]) -> Game:
     g.level, g.phase, g.phase_t, g.next_life, g.men, g.tallied, g.bonus = words[at("LEVEL"):at("LEVEL") + 7]
     g.left = list(words[at("LEFT"):at("LEFT") + NSHIPS])
     g.present = list(words[at("PRESENT"):at("PRESENT") + NSHIPS])
+    g.seen = list(words[at("SEEN"):at("SEEN") + MAX_RAIDERS])
+    k = at("SHOTS")
+    g.shots = [list(words[k + SHOT_WORDS * j:k + SHOT_WORDS * (j + 1)]) for j in range(MAX_SHOTS)]
+    g.ship_at = tuple(words[at("SHIP_AT"):at("SHIP_AT") + 3])
     return g
 
 
@@ -1030,7 +1161,10 @@ def write_asm_tables(dirpath, world: World) -> None:
                   POPUP_FRAMES=POPUP_FRAMES, POPUP_UP=POPUP_UP, P250=P250, P500=P500,
                   TRACTOR_RANGE=TRACTOR_RANGE, TRACTOR_TAN=TRACTOR_TAN, TRACTOR_BASE=TRACTOR_BASE,
                   TRACTOR_PULL=TRACTOR_PULL, TRACTOR_CAPTURE=TRACTOR_CAPTURE, CARGO_BELOW=CARGO_BELOW,
-                  DELIVER=DELIVER,
+                  DELIVER=DELIVER, MAX_SHOTS=MAX_SHOTS, SHOT_BYTES=4 * SHOT_WORDS, SHOT_LIFE=SHOT_LIFE,
+                  SHOT_ODDS=SHOT_ODDS, SHOT_RANGE=SHOT_RANGE, SHOT_RANGE2=SHOT_RANGE2, SHOT_HIT2=SHOT_HIT2,
+                  SHOT_NEAR=SHOT_NEAR, SHOT_FAR=SHOT_FAR, SCORE_SHOT=SCORE_SHOT, SHIP_V_K=SHIP_V_K,
+                  SND_FIRE=SND_FIRE,
                   **{f"G_{k}": v for k, v in BLOCK.items()}, G_BYTES=BLOCK_BYTES)
     lines += [f"        .equ    {k}, {v}" for k, v in consts.items()]
     lines.append("g_ships:                                @ direction (1.14), dock (world), dock height (A16),")

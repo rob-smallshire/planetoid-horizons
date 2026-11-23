@@ -2,6 +2,36 @@
 
 A log of decisions taken, newest first, with the evidence behind them.
 
+## 2026-11-23: raider fire in the game (progression stage 2)
+
+The prototype's raider fire (SHOT, maybeShoot, updateShots), bit for bit on the ARM (game_ref,
+game.s), with these choices for the BBC:
+
+* **Seen means drawn.** The visibility test is the raiders' sprite test (humans.s
+  object_sprites, objects_ref.frame_sprites): drawing the frame sets a flag a raider
+  (`G_SEEN`), and the next frame's game uses it, as the prototype uses its last frame's
+  camera. A raider not drawn (off the screen, behind the scanner, under half the smallest
+  sprite, hidden by the terrain) does not shoot; the range test (1.0 R) is the game's,
+  exact. A newly launched raider starts unseen.
+* **Odds a frame**: Planetoid's 10/256 an AI tick at 50/6 ticks a second over the 0.08-s
+  frame (2.6%), as a 32-bit threshold on the xorshift generator, drawn only when every other
+  condition holds (so level 1's random sequence is as before).
+* **Units**: a bullet's point and velocity in sixteenths of world units (a frame), so the
+  aiming speed, the distance over 16 frames (1.28 s), is the distance's own number; the
+  ship's velocity is h speed alt (2^-16 rad/s times world units, scaled). The integer
+  distance's truncation makes a bullet up to half a percent fast at short range.
+* **A swept hit.** At 12.5 Hz a bullet steps up to about 0.1 R a frame against the hit
+  radius of 0.025 R, so the prototype's test of the bullet's point would let most pass
+  through the ship: the game tests the nearest approach of the bullet's step relative to
+  the ship's (`G_SHIP_AT`, where it was the frame before), each end within 0.25 R of it.
+* **Gone far out**: a bullet 2 R or more from the centre (a coordinate) is gone before the
+  terrain test (keeping the ARM's 16-bit products in range); the ship and its view are
+  within 1.65 R, so such a bullet is at least 0.35 R from the ship.
+* **Drawn as a sprite** (103, Planetoid's 2 x 2 imgKugel, white, its top left at its point),
+  with the other moving objects, far to near, hidden by the terrain by the same test.
+  object_sprites' candidate list is now sized for every moving object at once (6 raiders,
+  24 humans, 2 bullets: it held 12, which many humans set down elsewhere could overflow).
+
 ## 2026-11-23: levels in the game (progression stage 1)
 
 The prototype's levels, bit for bit on the ARM (game_ref, game.s), with these choices:

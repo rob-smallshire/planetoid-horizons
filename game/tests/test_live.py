@@ -212,3 +212,80 @@ def test_tally_screen(tmp_path):
     assert got == want
     assert {2, 3, 5, 12} <= set(got.values())          # the humans' colours, the text's flashing one
     assert GR.TERRAIN not in got.values()               # (no terrain)
+
+
+def test_bullet(tmp_path):
+    """A raider's bullet on the host: one hanging 0.15 R ahead of where the demo route takes the
+    ship by the last frame (250), another beyond the planetoid; the last frame pixel for pixel as
+    phgame.objects_ref has it: the first drawn (Planetoid's 2 x 2 imgKugel, white), the second
+    hidden by the terrain."""
+    import json
+    from phgame import flight_ref as F
+    from phgame import game_ref as GR
+    from phgame import motherships_ref as MS
+    from phgame import objects_ref as OR
+    from phgame.emu import Machine
+    from phgame.hwdiscs import fly_aes
+    from phgame.live import FLY_START_ALT, GEOMETRY_FILEPATH, demo_keys
+    from phgame.radial_ref import Radial, radius
+    from phgame.sprites import BULLET_SPRITE, draw, game_sprites, reticle_sprite, ship_sprite
+    doc = json.loads(GEOMETRY_FILEPATH.read_text())
+    g = Geometry.load(GEOMETRY_FILEPATH)
+    rad = Radial.from_geometry(doc)
+    world = GR.world_from(doc, g, rad)
+
+    def fly(game):
+        s = F.Ship.start(alt=FLY_START_ALT)
+        ground, tick = radius(rad, F.hi(s.u)), 0
+        for frame in range(250):
+            if GR.ship_flies(game):
+                for _ in range(2):
+                    ground = F.tick(s, demo_keys(tick), lambda d: radius(rad, d))
+                    tick += 1
+            GR.game_frame(game, world, s, ground)
+        return s, ground
+    s, _ = fly(GR.new_game(world))                      # where the ship will be
+    u, h = F.hi(s.u), F.hi(s.h)
+    ahead = [(c * (s.alt >> 4) >> 14) + (k * round(0.15 * GR.S) >> 14) for c, k in zip(u, h)]
+    from test_objects import far_side
+    beyond = far_side(F.camera_pose(s), s, 0.3)         # in line with the ground ahead of the ship
+    start = GR.new_game(world)
+    start.shots = [[c * 16 for c in ahead] + [0, 0, 0, 255], [c * 16 for c in beyond] + [0, 0, 0, 255]]
+    game = GR.game_from_words(GR.block_words(start))
+    s, ground = fly(game)
+    assert GR.flying(game)
+    assert [b[6] for b in game.shots] == [5, 5]
+    pose = F.camera_pose(s)
+    boxes = OR.Boxes(g, pose)
+    want_lines = OR.frame_lines(g, rad, pose, MS.build(doc), game, s, ground, boxes)
+    sprites = game_sprites()
+    ship = ship_sprite(g, s, pose, sprites) if game.shown else None
+    on_screen = OR.frame_sprites(g, rad, pose, world.humans, game, sprites, ship, OR.ship_depth(pose, s), boxes=boxes)
+    reticle = reticle_sprite(g, s, pose, sprites) if GR.flying(game) else None
+    on_screen += [reticle] if reticle else []
+    on_screen += OR.shrapnel_sprites(g, pose, game, sprites, len(on_screen))
+    on_screen += OR.popup_sprites(g, pose, game, sprites, len(on_screen))
+    assert sum(1 for _, _, n in on_screen if n == BULLET_SPRITE) == 1
+    assert sum(1 for c in OR.object_candidates(g, pose, game, sprites, OR.ship_depth(pose, s))
+               if c[1][2] == BULLET_SPRITE) == 2                      # (the other on the screen, but hidden)
+    disc_filepath = fly_aes(tmp_path, game=start)
+    h2 = hostbuild.build(GAME_DIRPATH / "host" / "hframe.asm", tmp_path / "h2", "hframe.bin")
+    with Machine(disc_filepath) as m:
+        m.boot()
+        m.shift_break()
+        m.bbc.debugger.run_to(h2.symbols["finish"] + 8, timeout=600)
+        screen = bytes(m.host_peek(0x3000, 0x5000))
+        m.bbc.debugger.ensure_running()
+        m.settle(1.0)
+        f = m.host_peek(0x71, 2)
+    assert f[0] | f[1] << 8 == 250
+    mem = [0] * 0x10000
+    mem[0x3000:0x8000] = list(screen)
+    got = {p: c for p, c in mode2_pixels(mem).items() if p[1] >= TEXT_ROWS and c}
+    want_px = expected_pixels(want_lines, tmp_path)
+    for left, top, n in on_screen:
+        draw(want_px, sprites[n], left, top)
+    want = {p: c for p, c in want_px.items() if p[1] >= TEXT_ROWS and c}
+    assert got == want
+    left, top, _ = next(sp for sp in on_screen if sp[2] == BULLET_SPRITE)
+    assert all(got.get((left + i, top + j)) == 7 for i in range(2) for j in range(2))

@@ -432,6 +432,11 @@ def write_asm_tables(dirpath, humans: list[Human], rad) -> None:
              f"        .equ    MOVED, {GR.MOVED}",
              f"        .equ    TRACTOR, {GR.TRACTOR}",
              f"        .equ    CROSS_UP, {round(0.003 * S)}",
+             f"        .equ    G_SEEN, {GR.BLOCK['SEEN']}",
+             f"        .equ    G_SHOTS, {GR.BLOCK['SHOTS']}",
+             f"        .equ    MAX_SHOTS, {GR.MAX_SHOTS}",
+             f"        .equ    SHOT_BYTES, {4 * GR.SHOT_WORDS}",
+             f"        .equ    BULLET_SPRITE, {SP.BULLET_SPRITE}",
              "human_table:"]
     for k in range(0, len(words), HUMAN_WORDS):
         lines.append("        .word   " + ", ".join(str(w) for w in words[k:k + HUMAN_WORDS]))

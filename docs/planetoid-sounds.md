@@ -45,7 +45,7 @@ pitch of 230, or a duration of 255, gets &FF as its high byte).
 | 3 | the laser hits a unit (`hitfound`): the noise channel silenced | a raider destroyed (with 10) |
 | 4 | the laser fires (`fire_laser`) | a beam fired |
 | 6 | a unit warps in (`anim_warp`) | a raider launched from a mothership; a mothership warping in or out |
-| 8 | an enemy shoots (`shootchance`) | (raiders' fire: to come) |
+| 8 | an enemy shoots (`shootchance`) | a raider fires (from level 2) |
 | 10 | a unit destroyed (`kill_unit`) | a raider destroyed; a human dying on landing |
 | 12 | the ship destroyed (`do_death`, as the shrapnel bursts) | the same: the shrapnel's first frame |
 | 14 | a falling human caught (`collision`) | a human caught by the tractor beam |

@@ -144,7 +144,8 @@ circles. There are no global directions.
 
 ## Raiders
 
-Raiders pursue their mission and ignore the player.
+Raiders pursue their mission and do not hunt the player; from level 2 they
+shoot at it when it can see them.
 
 * Launched from the level's motherships (progression.md): each carries its
   share of the level's raiders (8 at level 1, 2 more a level, to 24) and
@@ -167,6 +168,19 @@ Raiders pursue their mission and ignore the player.
 * Each raider costs at most one human, so a level's complement sets the
   most it can cost: undefended, level 1 (8 raiders) ends after about 3.5
   minutes with 8 humans lost.
+* **Shoot** from level 2 (Planetoid's `shootchance`, `shoot`): a raider that
+  can be seen (on the screen below the scanner, not hidden by the terrain,
+  within 1.0 R of the living ship: nothing shoots you that you cannot see)
+  fires with Planetoid's odds, 10/256 an AI tick of its 50/6 a second (about
+  a third a second). At most two bullets at once. Each is aimed at where the
+  ship is, its velocity added, at the larger of the distance over 1.28 s
+  (Planetoid's 64 frames) and the level's least speed (0.12 R/s at level 2,
+  0.03 more a level, uncapped: Planetoid's `_shootspeed`); straight, at a
+  constant speed; gone after 3.2 s or in the terrain. Drawn as Planetoid's
+  `imgKugel`: 2 x 2 pixels, white (hidden by the terrain as the raiders
+  are). A hit (within 0.025 R; not while invulnerable) scores 25, then the
+  ship is destroyed. The game's hit is swept over its 12.5 Hz frame; the
+  game's bullets also go when 2 R from the centre. The tally clears them.
 * Shot or bombed: +150; a carried human is released (and falls). Flying into
   a raider destroys both.
 * Raiders bob slightly (±0.006 R).
@@ -270,6 +284,7 @@ prototype's first, 250 for a catch and nothing for a safe landing.
 | Falling human caught | 500 |
 | Human delivered | 500 |
 | Human lands safely by itself | 250 |
+| Hit by a raider's bullet (then destroyed) | 25 |
 | Mothership destroyed | 1000 |
 
 In the game each of the humans' three shows Planetoid's own floating "500" or
