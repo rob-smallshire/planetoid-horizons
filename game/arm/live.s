@@ -48,6 +48,9 @@ start:
         ldr     r0, =radial_blob        @ the ship looks up the ground beneath it
         ldr     r1, =flight_block
         str     r0, [r1, #FL_RADIAL]
+        ldr     r0, =game_block + G_HUMANS @ the humans drawn on the ground: those the game says
+        ldr     r1, =human_states
+        str     r0, [r1]
         .endif
         mov     r12, #TUBE
         adr     r4, vdu_setup           @ MODE 2, cursor off, then take R1
@@ -84,6 +87,9 @@ frame:
         bl      flight_tick
         .endif
         bl      camera_pose
+        ldr     r12, =game_block        @ the game's frame: the raiders
+        ldr     r1, =radial_blob
+        bl      game_frame
         ldmfd   r13!, {r7, r8}
         .else
         ldr     r0, =poses              @ the recorded orbit's next pose
@@ -105,6 +111,11 @@ rendered:
         str     r0, [r9]
         ldr     r12, =radial_blob
         bl      human_sprites
+        ldr     r9, =sprites            @ the raiders and their captives, then all far to near
+        ldr     r12, =radial_blob
+        ldr     r8, =game_block
+        ldr     r7, =flight_block
+        bl      object_sprites
         ldr     r9, =sprites
         ldr     r12, =flight_block
         bl      ship_sprite
@@ -269,10 +280,10 @@ vdu_setup_end:
         .align  2
         .ltorg
 sprites:                                @ the frame's sprites (humans.s, sprite.s): a count, then
-        .word   0                       @ 5 words each; at most 12 humans and the ship
-        .space  5 * 4 * 16
+        .word   0                       @ 5 words each; at most 12 humans, 6 raiders, 6 captives,
+        .space  5 * 4 * 32              @ and the ship
 sendbuf:                                @ a frame to send: count, lines, sprites, clear
-        .space  4 + 4 * 254 + 2 + 1 + 3 * 16 + 1 + 3 * 200 + 4
+        .space  4 + 4 * 254 + 2 + 1 + 3 * 32 + 1 + 3 * 200 + 4
         .align  2
 clears:                                 @ two run lists (phgame.dirty), 1 KB apart
         .byte   255
@@ -289,6 +300,8 @@ flight_block:
         .incbin "live-flight.bin"
 radial_blob:                            @ the terrain index (radial.s)
         .incbin "live-radial.bin"
+game_block:                             @ the game (game.s), as game_ref.new_game starts it
+        .incbin "live-game.bin"
         .endif
 ctx_template:
         .incbin "live-context.bin"

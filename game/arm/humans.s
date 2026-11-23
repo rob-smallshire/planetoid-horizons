@@ -19,9 +19,11 @@
 
         .include "humans-tables.s"
 
+        .equ    CTX_FRAME, 0
         .equ    CTX_EYE, 4
         .equ    CTX_BASIS, 16
         .equ    CTX_ZNEAR, 60
+        .equ    CTX_ORDER, 244
         .equ    PLAYFIELD_TOP, 64
         .equ    ONE, 1 << 27            @ a gauge plane: m . x = ONE (1.14 x world units)
 
@@ -61,7 +63,7 @@
         .equ    HV_DRAWN, 80            @ MAX_DRAWN candidate pointers
 
         .text
-        .global human_sprites
+        .global human_sprites, object_sprites, human_states, sprite_depths
 
         .macro  qmul rd, ra, rb, t1, t2
         add     \t1, \ra, \rb
@@ -111,7 +113,13 @@ human_sprites:
         ldr     r12, =human_table + H_D @ those not beyond it (d . e >= T) onto a list:
         mov     r8, #0                  @ (the human, its index); the eye in R4-R6
         ldr     r14, =hlist
-0:      ldmia   r12, {r1, r2, r3}
+0:      ldr     r1, =human_states       @ (on the ground only, if the game says)
+        ldr     r1, [r1]
+        cmp     r1, #0
+        ldrne   r1, [r1, r8, lsl #2]
+        cmpne   r1, #0
+        bne     5f
+        ldmia   r12, {r1, r2, r3}
         qmul    r0, r1, r4, r7, r0
         qmul    r1, r2, r5, r7, r1
         add     r0, r0, r1
@@ -120,7 +128,7 @@ human_sprites:
         cmp     r0, r9
         subge   r1, r12, #H_D
         stmgeia r14!, {r1, r8}
-        add     r12, r12, #HUMAN_BYTES
+5:      add     r12, r12, #HUMAN_BYTES
         add     r8, r8, #1
         cmp     r8, #HUMANS
         blt     0b
@@ -334,16 +342,12 @@ a_loop:
         add     r0, r0, r6, lsl #4
         ldr     r7, [r0, #8]            @ w
         ldr     r8, [r0, #12]           @ h
-        ldr     r0, [r9]
-        add     r12, r0, #1
-        str     r12, [r9]
-        add     r0, r0, r0, lsl #2
-        add     r0, r9, r0, lsl #2
-        add     r0, r0, #4
-        stmia   r0, {r4, r5, r6, r7, r8} @ left, top, number, width, height
+        ldr     r0, [r3, #C_DEPTH]      @ (its depth, for sorting with the moving objects)
+        bl      append_sprite
         b       a_loop
 done:
         ldmfd   r13!, {r9, r10, r11, pc}
+        .ltorg
 
 @ R0 -> a world point -> R5 R6 R7 = camera x y z, as humans_ref.to_camera.
 @ Corrupts R0-R4, R8, R9.
@@ -437,8 +441,21 @@ core_hides:
         ldmia   r0, {r4, r5, r6}        @ e
         dot     r7, r1, r0, r2, r3
         cmp     r7, #ONE
-        bgt     ch_out                  @ the eye outside it: no
+        movgt   r0, #0                  @ the eye outside it: no
+        ldmgtfd r13!, {r10, r12, pc}
         add     r0, r12, #H_TOP
+        bl      core_segment
+        ldmfd   r13!, {r10, r12, pc}
+        .ltorg
+
+@ R0 -> a point (world): R0 = 1 if the segment from the eye to it enters the
+@ core: its point nearest the centre within the core's inscribed sphere, or
+@ beneath every core plane of its cell (objects_ref.core_hides_point).
+@ Corrupts R1-R9.
+core_segment:
+        stmfd   r13!, {r10, r12, r14}
+        add     r1, r10, #CTX_EYE
+        ldmia   r1, {r4, r5, r6}        @ e
         ldmia   r0, {r7, r8, r9}
         sub     r7, r7, r4              @ d = p - e
         sub     r8, r8, r5
@@ -578,9 +595,596 @@ crossing:
         bl      udiv16
         ldmfd   r13!, {pc}
 
+
+@ ---- the moving objects: the raiders and their captives (objects_ref)
+
+        .equ    OV_GAME, 0              @ the working variables (ov)
+        .equ    OV_ZS, 4
+        .equ    OV_K, 8
+        .equ    OV_REC, 12
+        .equ    OV_A, 16
+        .equ    OV_P, 20                @ 3 words
+        .equ    OV_X16, 32
+        .equ    OV_Y16, 36
+        .equ    OV_IZ, 40
+        .equ    OV_STEP, 44
+        .equ    OV_CEND, 48
+        .equ    OV_BOXED, 52
+        .equ    OV_NBOX, 56
+        .equ    OV_TOPP, 60             @ 3 words: a captive's test point
+        .equ    OV_LEFT, 72             @ a candidate's sprite's left and top
+        .equ    OV_TOPY, 76
+        .equ    OV_BOXES, 80            @ the boxed pyramids' indices
+        .equ    OC_BYTES, 36            @ a candidate: depth, left, top, n, point (3), x16, y16
+        .equ    R_STATE, 0
+        .equ    R_D, 4
+        .equ    R_ALT, 16
+        .equ    R_CARRY, 24
+        .equ    R_PHASE, 28
+        .equ    FL_U, 0
+        .equ    FL_ALT, 24
+
+@ object_sprites: R10 = the context (after render_frame), R11 = the squares,
+@ R9 -> the sprite list (humans' already on it, with their depths), R12 -> the
+@ radial index, R8 -> the game's block, R7 -> the flight block. Appends the
+@ raiders and captives in sight, then sorts the list far to near (stably):
+@ as objects_ref.frame_sprites, but for the ship. Corrupts R0-R8, R12.
+object_sprites:
+        stmfd   r13!, {r9, r10, r11, r14}
+        ldr     r0, =hv
+        str     r12, [r0, #HV_BLOB]
+        str     r9, [r0, #HV_LIST]
+        ldr     r0, =ov
+        str     r8, [r0, #OV_GAME]
+        ldr     r1, =ocands
+        str     r1, [r0, #OV_CEND]
+        mvn     r1, #0
+        str     r1, [r0, #OV_BOXED]
+        ldr     r4, [r7, #FL_ALT]       @ the ship's depth, as sprite.s places it
+        mov     r4, r4, asr #4
+        add     r9, r0, #OV_P
+        .irp    c, 0, 4, 8
+        ldr     r1, [r7, #FL_U + \c]
+        mov     r1, r1, asr #14
+        qmul    r1, r1, r4, r2, r3
+        mov     r1, r1, asr #14
+        str     r1, [r9, #\c]
+        .endr
+        mov     r0, r9
+        bl      cam_point
+        ldr     r0, =ov
+        str     r7, [r0, #OV_ZS]
+        mov     r1, #0
+        str     r1, [r0, #OV_K]
+o_loop: ldr     r0, =ov                 @ each raider
+        ldr     r1, [r0, #OV_K]
+        cmp     r1, #MAX_RAIDERS
+        bhs     o_test
+        ldr     r2, [r0, #OV_GAME]
+        add     r2, r2, #G_RAIDERS
+        mov     r3, #RAIDER_BYTES
+        qmul    r3, r3, r1, r4, r5
+        add     r12, r2, r3
+        str     r12, [r0, #OV_REC]
+        add     r1, r1, #1
+        str     r1, [r0, #OV_K]
+        ldr     r1, [r12, #R_STATE]
+        cmp     r1, #0
+        beq     o_loop
+        ldr     r1, [r12, #R_PHASE]     @ the raider: a = (alt + bob) >> 4
+        ldr     r2, =g_bob
+        ldr     r1, [r2, r1, lsl #2]
+        ldr     r2, [r12, #R_ALT]
+        add     r1, r1, r2
+        mov     r1, r1, asr #4
+        bl      object_at               @ on the screen? -> R5 R6 R7
+        bne     o_captive
+        ldr     r0, =ov                 @ its size step, relative to the ship's
+        ldr     r0, [r0, #OV_ZS]
+        qmul    r0, r0, r7, r1, r2
+        mov     r0, r0, asr #15
+        ldr     r1, =sprite_sizes
+        ldr     r2, [r1, #2 * 16 + 8]   @ the ship's width
+        mov     r2, r2, lsl #4
+        qmul    r0, r0, r2, r3, r4
+        mov     r0, r0, asr #6          @ the target width, 16ths of a pixel
+        ldr     r1, =sprite_sizes + (RAIDER_FIRST + 2) * 16 + 8
+        ldr     r2, [r1]                @ the smallest step's width
+        cmp     r0, r2, lsl #3          @ under half of it: none
+        blt     o_captive
+        mov     r3, #0                  @ the nearest step (the first of equals)
+        subs    r4, r0, r2, lsl #4
+        rsbmi   r4, r4, #0
+        mov     r5, #1
+1:      add     r1, r1, #5 * 16
+        ldr     r2, [r1]
+        subs    r2, r0, r2, lsl #4
+        rsbmi   r2, r2, #0
+        cmp     r2, r4
+        movlt   r4, r2
+        movlt   r3, r5
+        add     r5, r5, #1
+        cmp     r5, #RAIDER_STEPS
+        blo     1b
+        add     r3, r3, r3, lsl #2
+        add     r3, r3, #RAIDER_FIRST
+        ldr     r0, =ov
+        str     r3, [r0, #OV_STEP]
+        bl      object_sprite           @ rotated, placed: a candidate
+        bne     o_captive
+        ldr     r0, =ov                 @ its point: the raider's
+        add     r0, r0, #OV_P
+        bl      add_candidate
+o_captive:
+        ldr     r0, =ov
+        ldr     r12, [r0, #OV_REC]
+        ldr     r1, [r12, #R_CARRY]
+        cmp     r1, #0
+        blt     o_loop
+        ldr     r1, [r12, #R_ALT]       @ the captive: a = (alt - HOVER) >> 4
+        ldr     r2, =HOVER
+        sub     r1, r1, r2
+        mov     r1, r1, asr #4
+        bl      object_at
+        bne     o_loop
+        ldr     r0, =SIZE_K             @ sized as a human
+        qmul    r0, r0, r7, r1, r2
+        mov     r0, r0, asr #18
+        cmp     r0, #SMALLEST
+        blt     o_loop
+        mov     r3, #HUMAN_FIRST
+        cmp     r0, #STEP_LIMIT_A
+        addgt   r3, r3, #5
+        cmp     r0, #STEP_LIMIT_B
+        addgt   r3, r3, #5
+        ldr     r0, =ov
+        str     r3, [r0, #OV_STEP]
+        bl      object_sprite
+        bne     o_loop
+        ldr     r0, =ov                 @ its test point, TEST_UP above its feet
+        ldr     r12, [r0, #OV_REC]
+        ldr     r1, [r0, #OV_A]
+        add     r1, r1, #TEST_UP
+        add     r0, r12, #R_D
+        ldr     r2, =ov + OV_TOPP
+        bl      along
+        ldr     r0, =ov + OV_TOPP
+        bl      cam_point
+        bl      in_view
+        bne     o_loop
+        bl      project
+        ldr     r0, =ov
+        str     r5, [r0, #OV_X16]
+        str     r6, [r0, #OV_Y16]
+        add     r0, r0, #OV_TOPP
+        bl      add_candidate
+        b       o_loop
+
+o_test: ldr     r0, =ov                 @ the candidates in sight onto the list
+        ldr     r12, =ocands
+1:      ldr     r1, [r0, #OV_CEND]
+        cmp     r12, r1
+        bhs     o_sort
+        stmfd   r13!, {r12}
+        add     r0, r12, #16            @ its point, x16, y16
+        ldr     r1, [r12, #28]
+        ldr     r2, [r12, #32]
+        bl      visible_point
+        ldmfd   r13!, {r12}
+        cmp     r0, #0
+        beq     2f
+        ldmia   r12, {r0, r4, r5, r6}   @ depth, left, top, n
+        ldr     r1, =sprite_sizes
+        add     r1, r1, r6, lsl #4
+        ldr     r7, [r1, #8]
+        ldr     r8, [r1, #12]
+        ldr     r9, =hv
+        ldr     r9, [r9, #HV_LIST]
+        stmfd   r13!, {r12}
+        bl      append_sprite
+        ldmfd   r13!, {r12}
+2:      add     r12, r12, #OC_BYTES
+        ldr     r0, =ov
+        b       1b
+o_sort: ldr     r9, =hv
+        ldr     r9, [r9, #HV_LIST]
+        bl      sort_sprites
+        ldmfd   r13!, {r9, r10, r11, pc}
+        .ltorg
+
+@ OV_REC -> a raider, R1 = a height (world): its point there (OV_P, OV_A),
+@ projected if on the screen: EQ and R5 R6 R7 = X16 Y16 iz (also OV_X16 OV_Y16
+@ OV_IZ), else NE. Corrupts R0-R9, R12.
+object_at:
+        stmfd   r13!, {r14}
+        ldr     r0, =ov
+        str     r1, [r0, #OV_A]
+        ldr     r12, [r0, #OV_REC]
+        add     r0, r12, #R_D
+        ldr     r2, =ov + OV_P
+        bl      along
+        ldr     r0, =ov + OV_P
+        bl      cam_point
+        ldr     r0, [r10, #CTX_ZNEAR]   @ on the screen (humans_ref.on_screen)
+        cmp     r7, r0
+        ble     9f
+        movs    r0, r5
+        rsbmi   r0, r0, #0
+        add     r1, r7, r7, lsl #2
+        cmp     r1, r0, lsl #3
+        ble     9f
+        movs    r0, r6
+        rsbmi   r0, r0, #0
+        cmp     r7, r0, lsl #1
+        ble     9f
+        bl      project
+        cmp     r5, #0                  @ and not clamped
+        ble     9f
+        ldr     r0, =2559
+        cmp     r5, r0
+        bge     9f
+        cmp     r6, #0
+        ble     9f
+        ldr     r0, =4095
+        cmp     r6, r0
+        bge     9f
+        ldr     r0, =ov
+        str     r5, [r0, #OV_X16]
+        str     r6, [r0, #OV_Y16]
+        str     r7, [r0, #OV_IZ]
+        cmp     r0, r0
+        ldmfd   r13!, {pc}
+9:      movs    r0, #1
+        ldmfd   r13!, {pc}
+
+@ OV_STEP = a sprite's first rotation (its kind and size step), OV_REC, OV_A,
+@ OV_X16 OV_Y16: its rotation from its radial's tip, then placed wholly on the
+@ screen below the scanner: EQ, OV_STEP = the sprite, OV_LEFT OV_TOPY its
+@ left and top; else NE. Corrupts R0-R9, R12.
+object_sprite:
+        stmfd   r13!, {r14}
+        ldr     r0, =ov
+        ldr     r12, [r0, #OV_REC]
+        ldr     r1, [r0, #OV_A]
+        add     r1, r1, #TIP_UP
+        add     r0, r12, #R_D
+        ldr     r2, =otip
+        bl      along
+        ldr     r0, =otip
+        bl      cam_point
+        bl      in_view
+        bne     9f
+        bl      project
+        ldr     r0, =ov
+        ldr     r1, [r0, #OV_X16]
+        sub     r5, r5, r1              @ dx
+        ldr     r1, [r0, #OV_Y16]
+        sub     r6, r6, r1              @ dy
+        bl      rot_of
+        ldr     r1, =ov
+        ldr     r2, [r1, #OV_STEP]
+        add     r2, r2, r0
+        str     r2, [r1, #OV_STEP]
+        ldr     r0, =sprite_sizes
+        add     r0, r0, r2, lsl #4
+        ldmia   r0, {r0, r1, r2, r3}    @ ax ay w h
+        ldr     r4, =ov
+        ldr     r5, [r4, #OV_X16]
+        add     r5, r5, #8
+        rsb     r5, r0, r5, asr #4
+        ldr     r6, [r4, #OV_Y16]
+        add     r6, r6, #8
+        rsb     r6, r1, r6, asr #4
+        cmp     r5, #0
+        blt     9f
+        add     r0, r5, r2
+        cmp     r0, #160
+        bgt     9f
+        cmp     r6, #PLAYFIELD_TOP
+        blt     9f
+        add     r0, r6, r3
+        cmp     r0, #256
+        bgt     9f
+        str     r5, [r4, #OV_LEFT]
+        str     r6, [r4, #OV_TOPY]
+        cmp     r0, r0
+        ldmfd   r13!, {pc}
+9:      movs    r0, #1
+        ldmfd   r13!, {pc}
+
+@ R0 -> its point; OV_LEFT OV_TOPY, OV_IZ, OV_IZ, OV_STEP (the sprite), and for a
+@ captive OV_X16 OV_Y16 of its point: a candidate (ocands). Corrupts R0-R4.
+add_candidate:
+        ldr     r1, =ov
+        ldr     r2, [r1, #OV_CEND]
+        ldr     r3, [r1, #OV_IZ]
+        str     r3, [r2], #4            @ depth
+        ldr     r3, [r1, #OV_LEFT]
+        ldr     r4, [r1, #OV_TOPY]
+        stmia   r2!, {r3, r4}           @ left, top
+        ldr     r3, [r1, #OV_STEP]
+        str     r3, [r2], #4            @ the sprite
+        ldmia   r0, {r3, r4}
+        stmia   r2!, {r3, r4}
+        ldr     r3, [r0, #8]
+        str     r3, [r2], #4            @ the point
+        ldr     r3, [r1, #OV_X16]
+        str     r3, [r2], #4
+        ldr     r3, [r1, #OV_Y16]
+        str     r3, [r2], #4
+        str     r2, [r1, #OV_CEND]
+        mov     pc, r14
+
+@ R0 -> a direction (1.14), R1 = a height (world), R2 -> out: the point there,
+@ as humans_ref.along. Corrupts R3-R6.
+along:
+        mov     r6, #3
+1:      ldr     r3, [r0], #4
+        qmul    r3, r3, r1, r4, r5
+        mov     r3, r3, asr #14
+        str     r3, [r2], #4
+        subs    r6, r6, #1
+        bne     1b
+        mov     pc, r14
+
+@ R5 = dx, R6 = dy (a radial's tip less its foot, on the screen, 16ths) ->
+@ R0 = the rotation, as humans_ref.rotation. Corrupts R1-R3, R6, R9.
+rot_of:
+        rsbs    r1, r6, #0              @ b = -dy: up the screen
+        ble     3f
+        movs    r0, r5                  @ a = |dx|
+        rsbmi   r0, r0, #0
+        ldr     r2, =ROT_NEAR
+        qmul    r2, r0, r2, r3, r9
+        mov     r6, #1000
+        qmul    r6, r1, r6, r3, r9      @ 1000 b
+        cmp     r2, r6
+        movlt   r0, #2
+        movlt   pc, r14
+        ldr     r2, =ROT_FAR
+        qmul    r2, r0, r2, r3, r9
+        cmp     r2, r6
+        bge     2f
+        cmp     r5, #0
+        movgt   r0, #3
+        movle   r0, #1
+        mov     pc, r14
+2:      cmp     r5, #0
+        movgt   r0, #4
+        movle   r0, #0
+        mov     pc, r14
+3:      cmp     r5, #0
+        movge   r0, #4
+        movlt   r0, #0
+        mov     pc, r14
+
+@ R0 = depth, R4-R8 = a sprite (left, top, number, width, height), R9 -> the
+@ sprite list: appended, its depth alongside. Corrupts R0, R12.
+append_sprite:
+        stmfd   r13!, {r1}
+        ldr     r1, [r9]
+        ldr     r12, =sprite_depths
+        str     r0, [r12, r1, lsl #2]
+        add     r0, r1, #1
+        str     r0, [r9]
+        add     r1, r1, r1, lsl #2
+        add     r1, r9, r1, lsl #2
+        add     r1, r1, #4
+        stmia   r1, {r4, r5, r6, r7, r8}
+        ldmfd   r13!, {r1}
+        mov     pc, r14
+
+@ R9 -> the sprite list: sorted by depth (ascending iz: far first), stably.
+@ Corrupts R0-R8, R12.
+sort_sprites:
+        stmfd   r13!, {r10, r11, r14}
+        ldr     r12, [r9]               @ n
+        ldr     r2, =sprite_depths
+        mov     r3, #1                  @ i
+1:      cmp     r3, r12
+        ldmgefd r13!, {r10, r11, pc}
+        ldr     r0, [r2, r3, lsl #2]    @ its depth
+        add     r10, r3, r3, lsl #2
+        add     r10, r9, r10, lsl #2
+        add     r10, r10, #4
+        ldmia   r10, {r4-r8}            @ and its sprite, aside
+        ldr     r11, =stmp
+        stmia   r11, {r4-r8}
+        mov     r1, r3                  @ j
+2:      cmp     r1, #0
+        beq     3f
+        sub     r11, r1, #1
+        ldr     r11, [r2, r11, lsl #2]
+        cmp     r11, r0
+        ble     3f
+        str     r11, [r2, r1, lsl #2]   @ depth[j] = depth[j - 1], and the sprite
+        add     r10, r1, r1, lsl #2
+        add     r10, r9, r10, lsl #2
+        add     r10, r10, #4
+        sub     r11, r10, #20
+        ldmia   r11, {r4-r8}
+        stmia   r10, {r4-r8}
+        sub     r1, r1, #1
+        b       2b
+3:      str     r0, [r2, r1, lsl #2]
+        add     r10, r1, r1, lsl #2
+        add     r10, r9, r10, lsl #2
+        add     r10, r10, #4
+        ldr     r11, =stmp
+        ldmia   r11, {r4-r8}
+        stmia   r10, {r4-r8}
+        add     r3, r3, #1
+        b       1b
+
+@ R0 -> a point (world), R1 R2 = its x16 y16: R0 = 1 if the terrain leaves
+@ it in sight, as objects_ref.visible_point. Corrupts R1-R9, R12.
+visible_point:
+        stmfd   r13!, {r14}
+        ldr     r3, =opt
+        stmia   r3, {r1, r2}
+        ldmia   r0, {r1, r2, r3}
+        ldr     r0, =opt + 8
+        stmia   r0, {r1, r2, r3}
+        bl      core_segment
+        cmp     r0, #0
+        bne     8f
+        ldr     r0, =ov                 @ the boxes, made once a frame when needed
+        ldr     r1, [r0, #OV_BOXED]
+        ldr     r2, [r10, #CTX_FRAME]
+        cmp     r1, r2
+        blne    make_boxes
+        mov     r1, #0
+1:      ldr     r0, =ov
+        ldr     r2, [r0, #OV_NBOX]
+        cmp     r1, r2
+        bge     9f
+        add     r2, r0, #OV_BOXES
+        ldr     r0, [r2, r1, lsl #2]    @ a pyramid
+        add     r1, r1, #1
+        stmfd   r13!, {r1}
+        ldr     r2, =boxes
+        add     r2, r2, r0, lsl #4
+        ldmib   r2, {r3, r4, r5}        @ x16 least, most, y16 least
+        ldr     r6, =opt
+        ldmia   r6, {r6, r7}            @ the point's x16 y16
+        cmp     r6, r3
+        blt     2f
+        cmp     r6, r4
+        bgt     2f
+        cmp     r5, r7
+        bge     2f
+        bl      clip_point
+        cmp     r0, #0
+        addne   r13, r13, #4
+        bne     8f
+2:      ldmfd   r13!, {r1}
+        b       1b
+8:      mov     r0, #0
+        ldmfd   r13!, {pc}
+9:      mov     r0, #1
+        ldmfd   r13!, {pc}
+
+@ R0 = a pyramid, opt + 8 -> a point: does the segment from the eye to it pass
+@ through the pyramid? (its 8 planes' values at the point, then clip_k).
+@ Corrupts R1-R9.
+clip_point:
+        stmfd   r13!, {r0, r14}
+        ldr     r1, =hv
+        ldr     r2, [r1, #HV_BLOB]
+        ldr     r3, [r2, #16]
+        add     r2, r2, r3
+        add     r0, r0, r0, lsl #1
+        add     r9, r2, r0, lsl #5      @ its planes
+        ldr     r0, =opt + 8
+        ldmia   r0, {r4, r5, r6}
+        ldr     r8, =ptmp
+        ldr     r0, =NATURAL_ORDER
+        str     r0, [r8], #4
+        mov     r7, #0
+1:      dot     r0, r9, r1, r2, r3
+        cmp     r7, #4
+        rsbhs   r0, r0, #ONE
+        str     r0, [r8], #4
+        add     r9, r9, #12
+        add     r7, r7, #1
+        cmp     r7, #8
+        blo     1b
+        ldmfd   r13!, {r0}
+        ldr     r1, =ptmp
+        bl      clip_k
+        ldmfd   r13!, {pc}
+
+@ The pyramids' screen boxes (stamp, x16 least, most, y16 least) from the
+@ frame's ordered groups: each pyramid's entries on screen with a front face in
+@ it; and the list of the pyramids boxed (OV_BOXES). Made once a frame, when
+@ first needed. Corrupts R0-R9.
+make_boxes:
+        stmfd   r13!, {r10, r11, r12, r14}
+        ldr     r0, =ov
+        ldr     r9, [r10, #CTX_FRAME]
+        str     r9, [r0, #OV_BOXED]
+        mov     r1, #0
+        str     r1, [r0, #OV_NBOX]
+        ldr     r0, [r10, #CTX_ORDER]
+        ldr     r8, [r0], #4            @ the order's end
+b_group:
+        cmp     r0, r8
+        bhs     b_done
+        ldr     r4, [r0], #4            @ a group
+        ldr     r1, [r4, #8]            @ a pyramid?
+        cmp     r1, #NPYR
+        bhs     b_group
+        ldr     r12, =boxes
+        add     r12, r12, r1, lsl #4
+        ldr     r5, [r4, #20]           @ its entries
+        ldr     r6, [r4, #24]
+        mvn     r4, #0x80000000         @ its box, in R4 R10 R11 (least, most, top):
+        mvn     r10, #0                 @ none yet (x16 is never negative)
+        mov     r11, r4
+b_entry:
+        subs    r6, r6, #1
+        blt     b_end
+        ldmia   r5!, {r1, r2, r3, r7, r14} @ record|drawable, frontA, faceA, frontB, faceB
+        bic     r1, r1, #1
+        ldr     r3, [r1]                @ on screen
+        cmp     r3, r9
+        bne     b_entry
+        ldr     r3, [r2]                @ with a front face in the group
+        cmp     r3, r9
+        ldrne   r3, [r7]
+        cmpne   r3, r9
+        bne     b_entry
+        ldr     r2, [r1, #4]            @ xa ya, xb yb
+        ldr     r3, [r1, #8]
+        ldr     r7, [r1, #16]
+        ldr     r14, [r1, #20]
+        cmp     r2, r4
+        movlt   r4, r2
+        cmp     r7, r4
+        movlt   r4, r7
+        cmp     r2, r10
+        movgt   r10, r2
+        cmp     r7, r10
+        movgt   r10, r7
+        cmp     r3, r11
+        movlt   r11, r3
+        cmp     r14, r11
+        movlt   r11, r14
+        b       b_entry
+b_end:  cmp     r10, #0
+        blt     b_group                 @ nothing on screen with a front face
+        mov     r1, r9                  @ stamp, least, most, top (STM stores in
+        mov     r2, r4                  @ register order)
+        mov     r3, r10
+        mov     r7, r11
+        stmia   r12, {r1, r2, r3, r7}
+        ldr     r1, =ov                 @ and the pyramid onto the list
+        ldr     r2, [r1, #OV_NBOX]
+        add     r3, r1, #OV_BOXES
+        ldr     r7, =boxes
+        sub     r7, r12, r7
+        mov     r7, r7, lsr #4
+        str     r7, [r3, r2, lsl #2]
+        add     r2, r2, #1
+        str     r2, [r1, #OV_NBOX]
+        b       b_group
+b_done:
+        ldmfd   r13!, {r10, r11, r12, pc}
+
         .ltorg
         .align  2
 hv:     .space  HV_DRAWN + 4 * MAX_DRAWN
 cands:  .space  32 * HUMANS
 cptrs:  .space  4 * HUMANS
 hlist:  .space  8 * HUMANS
+human_states:                           @ -> the game's humans' states (0: on the ground), or 0
+        .word   0
+sprite_depths:                          @ each sprite's depth (iz), alongside the sprite list
+        .space  4 * 32
+ov:     .space  OV_BOXES + 4 * NPYR
+ocands: .space  OC_BYTES * 2 * MAX_RAIDERS
+otip:   .space  12
+opt:    .space  20                      @ a point's x16 y16, then the point
+ptmp:   .space  36                      @ a point's values: the order, then 8
+stmp:   .space  20
+boxes:  .fill   4 * NPYR, 4, -1         @ stamp (never a frame's, at first), x least, most, y least

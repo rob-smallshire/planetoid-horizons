@@ -17,7 +17,7 @@ from .render_ref import Geometry
 GAME_DIRPATH = Path(__file__).resolve().parents[2]
 GEOMETRY_FILEPATH = GAME_DIRPATH / "data" / "planetoid-1.geometry.json"
 LOAD_ADDRESS = 0x8000
-LAYOUT = Layout(ctx=0xA0000, stack_top=0x9FF00, work=0xA1000, geom=0xA000, squares=0x200000)
+LAYOUT = Layout(ctx=0xC0000, stack_top=0xBFF00, work=0xC1000, geom=0xA000, squares=0x200000)
 
 
 FLY_START_ALT = 1.36  # R: the demo route clears every mountain by 0.045 R (nothing stops the ship yet)
@@ -61,10 +61,16 @@ def build_live(out_dirpath: Path, loops: int = 1, name: str = "live", extra_defi
         SP.write_asm_tables(data_dirpath)
         HR.write_asm_tables(data_dirpath, HR.starts(json.loads(GEOMETRY_FILEPATH.read_text()), rad, g), rad)
         from . import motherships_ref as MS
-        MS.write_asm_tables(data_dirpath, MS.build(json.loads(GEOMETRY_FILEPATH.read_text())))
+        from . import game_ref as GR
+        doc = json.loads(GEOMETRY_FILEPATH.read_text())
+        MS.write_asm_tables(data_dirpath, MS.build(doc))
+        world = GR.world_from(doc, g, rad)
+        GR.write_asm_tables(data_dirpath, world)
+        (data_dirpath / "live-game.bin").write_bytes(words(GR.block_words(GR.new_game(world))))
         sources += [arm_dirpath() / "flight.s", arm_dirpath() / "radial.s", arm_dirpath() / "sprite.s",
-                    arm_dirpath() / "humans.s", arm_dirpath() / "motherships.s"]
+                    arm_dirpath() / "humans.s", arm_dirpath() / "motherships.s", arm_dirpath() / "game.s"]
         extra_defines = {**(extra_defines or {}), "FLY": 1, "FL_KEYS": F.BLOCK["KEYS"], "FL_RADIAL": F.BLOCK["RADIAL"],
+                         "G_HUMANS": GR.BLOCK["HUMANS"],
                          "KEY_THRUST": F.KEY_THRUST, "KEY_LEFT": F.KEY_LEFT, "KEY_RIGHT": F.KEY_RIGHT}
         if demo:
             extra_defines["DEMO"] = 1

@@ -136,8 +136,11 @@ def test_arm_matches_the_reference(tmp_path, capsys):
     arm = GAME_DIRPATH / "arm"
     SP.write_asm_tables(tmp_path)
     HR.write_asm_tables(tmp_path, humans, rad)
+    from phgame import game_ref as GR
+    GR.write_asm_tables(tmp_path, GR.world_from(json.loads(GEOMETRY_FILEPATH.read_text()), g, rad))
     b = build([arm / "bench" / "humans.s", arm / "render.s", arm / "radial.s", arm / "humans.s", arm / "sprite.s",
-               arm / "qsmul.s", arm / "udiv.s"], tmp_path, "humans", 0x20000, include_dirpaths=[tmp_path])
+               arm / "game.s", arm / "qsmul.s", arm / "udiv.s"], tmp_path, "humans", 0x20000,
+              include_dirpaths=[tmp_path])
     lay = Layout()
     places = lay.place(g)
     blob_address, list_address = 0x300000, 0x2F0000

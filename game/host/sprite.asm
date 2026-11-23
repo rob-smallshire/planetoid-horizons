@@ -28,10 +28,13 @@ s_rom = SPRITE_ZP + 9   \ the bank that was paged in
 s_tab = SPRITE_ZP + 10  \ 2 bytes: the variant's table entry
 
 .draw_sprite
-        ASL A : STA s_t                                 \ the variant: 2 n + parity (below 128)
+        ASL A : STA s_t                                 \ the variant v: 2 n + parity (below 128)
         LDA s_x : AND #1 : ORA s_t
-        STA s_t : ASL A : ADC s_t : ASL A               \ 6 bytes a variant: 6 v, to 9 bits
-        STA s_tab : LDA #HI(SPRITE_TABLE) : ADC #0 : STA s_tab+1  \ (SPRITE_TABLE page-aligned)
+        ASL A : STA s_t                                 \ 2 v (below 256)
+        LDA #0 : STA s_tab+1
+        LDA s_t : ASL A : ROL s_tab+1                   \ 4 v, to 9 bits
+        CLC : ADC s_t : STA s_tab                       \ 6 v: 6 bytes a variant
+        LDA s_tab+1 : ADC #HI(SPRITE_TABLE) : STA s_tab+1  \ (SPRITE_TABLE page-aligned)
         LDA ROMSEL_RAM : STA s_rom                      \ the sprites' bank in
         LDA #SPRITE_BANK : STA ROMSEL_RAM : STA ROMSEL
         LDY #0 : LDA (s_tab),Y : STA sp_and+1 : INY : LDA (s_tab),Y : STA sp_and+2

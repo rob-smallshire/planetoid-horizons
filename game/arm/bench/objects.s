@@ -1,0 +1,24 @@
+@ Bench entry points for the frame's sprites: humans, raiders, captives (phgame.armtime).
+        .text
+        .global start
+start:
+init_entry:
+        bl      init_squares
+init_done:
+        mov     r0, r0
+render_entry:
+        bl      render_frame
+render_done:
+        mov     r0, r0
+humans_entry:
+        bl      human_sprites
+humans_done:
+        mov     r0, r0
+objects_entry:
+        bl      object_sprites
+objects_done:
+        mov     r0, r0
+game_entry:
+        bl      game_frame
+game_done:
+        mov     r0, r0

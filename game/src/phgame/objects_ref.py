@@ -1,0 +1,164 @@
+"""The moving objects' sprites: the raiders and the humans they carry, in integers, exactly as
+the ARM draws them (arm/objects.s); and the frame's sprites all together.
+
+As the prototype (docs/gameplay.md):
+
+* A raider is sized relative to the ship as a depth cue: at the ship's depth it is as wide
+  as the ship (11 pixels upright), scaling as 1/depth; the nearest of its size steps (the
+  first five of the prototype's six: the sixth is too big for the host's sprites), none
+  under half the smallest. It bobs (game_ref.BOB).
+* A carried human hangs below its raider (game_ref.HOVER), drawn as the humans are.
+* Rotation, placement and order as the humans (humans_ref): far to near by depth, all
+  sprites together, the ship last.
+
+Hidden or not: the segment from the eye to the object's point (a raider's centre, a
+human's point TEST_UP above its feet) against the core (the segment's point nearest the
+centre: inside the core's inscribed sphere, or beneath every core plane of its cell), then
+each pyramid whose screen box (humans' pyramid_boxes: its front faces' edges on screen)
+covers the point's column above it, clipped exactly. Moving, they cannot have the static
+humans' fixed blockers.
+"""
+
+from __future__ import annotations
+
+from . import game_ref as GR
+from . import humans_ref as HR
+from .radial_ref import cell
+from .render_ref import m16, project_edges, project_point
+
+RAIDER_FIRST = 30               # sprite numbers: the ship's 15, the humans' 15, then the raiders' 25
+RAIDER_STEPS = 5
+
+
+def raider_widths(sprites) -> list[int]:
+    """Each raider size step's width upright (the middle rotation)."""
+    return [sprites[RAIDER_FIRST + k * 5 + 2].w for k in range(RAIDER_STEPS)]
+
+
+def ship_width(sprites) -> int:
+    return sprites[2].w
+
+
+def raider_step(widths: list[int], ship_w: int, zs: int, iz: int) -> int:
+    """The raider size step nearest the ship's width at the ship's depth zs scaled to the
+    raider's (iz = 2^21 / z), in sixteenths of a pixel; -1 under half the smallest."""
+    target = m16(m16(zs, iz) >> 15, 16 * ship_w) >> 6
+    if 2 * target < 16 * widths[0]:
+        return -1
+    best = 0
+    for k, w in enumerate(widths):
+        if abs(16 * w - target) < abs(16 * widths[best] - target):
+            best = k
+    return best
+
+
+def core_hides_point(rad, e, p) -> bool:
+    """Does the segment e -> p enter the core (its point nearest the centre inside it)?"""
+    d = [b - a for a, b in zip(e, p)]
+    dd = m16(d[0], d[0]) + m16(d[1], d[1]) + m16(d[2], d[2])
+    ed = -(m16(e[0], d[0]) + m16(e[1], d[1]) + m16(e[2], d[2]))
+    t = 0 if ed <= 0 else 4096 if ed >= dd else HR.crossing(ed, dd)
+    x = [a + (m16(c, t) >> 12) for a, c in zip(e, d)]
+    if m16(x[0], x[0]) + m16(x[1], x[1]) + m16(x[2], x[2]) < HR.core_in2(rad):
+        return True
+    return all(HR.plane_value(rad.core_m[k], x) < HR.ONE for k in rad.cells_core[cell(rad, x)])
+
+
+def visible_point(rad, pose: dict, p, x16: int, y16: int, boxes: dict) -> bool:
+    e = pose["eye"]
+    if core_hides_point(rad, e, p):
+        return False
+    for k, (lo, hi, top) in sorted(boxes.items()):
+        if lo <= x16 <= hi and top < y16 and HR.segment_in_pyramid(rad.pyramids[k], e, p):
+            return False
+    return True
+
+
+def on_screen_projected(g, c):
+    """A camera point on the screen (humans_ref.on_screen) -> (x16, y16, iz), unclamped; or None."""
+    if not HR.on_screen(g, c):
+        return None
+    x16, y16, iz = project_point(g, c)
+    if not (0 < x16 < 2559 and 0 < y16 < 4095):
+        return None
+    return x16, y16, iz
+
+
+def tip_rotation(g, pose: dict, d, a: int, x16: int, y16: int):
+    """The rotation for an object at height a (world) along d, from its radial's tip."""
+    tip = HR.to_camera(pose, HR.along(d, a + HR.TIP_UP))
+    if not HR.in_view(g, tip):
+        return None
+    tx, ty, _ = project_point(g, tip)
+    return HR.rotation(tx - x16, ty - y16)
+
+
+def ship_depth(pose: dict, s) -> int:
+    """The ship's camera depth (world units), as sprites.ship_sprite places it."""
+    from . import flight_ref as F
+    u = F.hi(s.u)
+    alt = s.alt >> 4
+    return HR.to_camera(pose, [m16(c, alt) >> 14 for c in u])[2]
+
+
+def object_candidates(g, pose: dict, game, sprites, zs: int) -> list:
+    """The raiders and their captives that would be drawn if the terrain hid none, in slot
+    order (each raider, then its captive): (depth, sprite (left, top, n), the point to test,
+    its x16, y16)."""
+    widths, ship_w = raider_widths(sprites), ship_width(sprites)
+    out = []
+    for r in game.raiders:
+        if r.state == GR.FREE:
+            continue
+        a = (r.alt + GR.BOB[r.phase]) >> 4
+        p = HR.along(r.d, a)
+        at = on_screen_projected(g, HR.to_camera(pose, p))
+        if at is not None:
+            x16, y16, iz = at
+            step = raider_step(widths, ship_w, zs, iz)
+            rot = tip_rotation(g, pose, r.d, a, x16, y16) if step >= 0 else None
+            if rot is not None:
+                n = RAIDER_FIRST + step * 5 + rot
+                place = HR.SP.place(sprites[n], (x16 + 8) >> 4, (y16 + 8) >> 4)
+                if place is not None:
+                    out.append((iz, (place[0], place[1], n), p, x16, y16))
+        if r.carrying >= 0:
+            a = (r.alt - GR.HOVER) >> 4
+            feet = HR.along(r.d, a)
+            at = on_screen_projected(g, HR.to_camera(pose, feet))
+            if at is None:
+                continue
+            x16, y16, iz = at
+            q = m16(HR.SIZE_K, iz) >> 18
+            if q < HR.SMALLEST:
+                continue
+            step = 0 if q <= HR.STEP_LIMITS[0] else 1 if q <= HR.STEP_LIMITS[1] else 2
+            rot = tip_rotation(g, pose, r.d, a, x16, y16)
+            if rot is None:
+                continue
+            n = HR.HUMAN_FIRST + step * 5 + rot
+            place = HR.SP.place(sprites[n], (x16 + 8) >> 4, (y16 + 8) >> 4)
+            if place is None:
+                continue
+            top = HR.along(r.d, a + HR.TEST_UP)
+            tc = HR.to_camera(pose, top)
+            if not HR.in_view(g, tc):
+                continue
+            px16, py16, _ = project_point(g, tc)
+            out.append((iz, (place[0], place[1], n), top, px16, py16))
+    return out
+
+
+def frame_sprites(g, rad, pose: dict, humans: list, game, sprites, ship=None, zs: int = 0, hz=None) -> list:
+    """All the frame's sprites, (left, top, n) in drawing order: the humans on the ground in
+    sight and the moving objects in sight, far to near (a stable sort by depth, the humans
+    first), then the ship (ship: its sprite, or None)."""
+    pairs = HR.frame_humans(g, rad, pose, humans, sprites, hz, states=game.humans, with_depth=True)
+    cands = object_candidates(g, pose, game, sprites, zs)
+    if cands:
+        front, screen = project_edges(g, pose)
+        boxes = HR.pyramid_boxes(g, screen, front)
+        pairs += [(depth, sprite) for depth, sprite, p, x16, y16 in cands
+                  if visible_point(rad, pose, p, x16, y16, boxes)]
+    pairs.sort(key=lambda pr: pr[0])
+    return [sp for _, sp in pairs] + ([ship] if ship is not None else [])

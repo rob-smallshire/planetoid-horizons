@@ -63,10 +63,12 @@ def ship_sprites(data: dict | None = None) -> list[Sprite]:
 
 
 def game_sprites(data: dict | None = None) -> list[Sprite]:
-    """Every sprite the game draws, by number: the ship's 15 (0-14), then the humans' 15
-    (15-29: size step (4, 6, 8 rows) * 5 + rotation)."""
+    """Every sprite the game draws, by number: the ship's 15 (0-14), the humans' 15 (15-29:
+    size step (4, 6, 8 rows) * 5 + rotation), the raiders' 25 (30-54: the first five of
+    their six size steps; the sixth's variants overflow the host's 256 bytes)."""
     data = data or load()
-    return ship_sprites(data) + [trimmed(data["human"][k][r]) for k in range(3) for r in range(ROTATIONS)]
+    return (ship_sprites(data) + [trimmed(data["human"][k][r]) for k in range(3) for r in range(ROTATIONS)]
+            + [trimmed(data["raider"][k][r]) for k in range(5) for r in range(ROTATIONS)])
 
 
 def mode2_bits(c: int, left: bool) -> int:

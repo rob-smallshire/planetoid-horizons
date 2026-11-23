@@ -48,8 +48,8 @@ def test_live_orbit(tmp_path):
 def test_flying(tmp_path):
     """The ship flown by the demo keys, the camera's clearance from the terrain beneath it
     (radial.s): the last frame is the reference's, pixel for pixel: the terrain from the pose
-    phgame.flight_ref flies to, and over it the humans in sight (phgame.humans_ref) and the
-    ship's sprite (phgame.sprites.ship_sprite)."""
+    phgame.flight_ref flies to, the motherships, and over it the humans, raiders and captives in
+    sight as the game (phgame.game_ref) has them (phgame.objects_ref), and the ship."""
     from phgame import flight_ref as F
     from phgame.emu import Machine
     from phgame.hwdiscs import fly_aes
@@ -58,9 +58,15 @@ def test_flying(tmp_path):
     from phgame.radial_ref import Radial, radius
     g = Geometry.load(GEOMETRY_FILEPATH)
     rad = Radial.from_geometry(json.loads(GEOMETRY_FILEPATH.read_text()))
+    from phgame import game_ref as GR
+    from phgame import objects_ref as OR
+    world = GR.world_from(json.loads(GEOMETRY_FILEPATH.read_text()), g, rad)
+    game = GR.new_game(world)
     s = F.Ship.start(alt=FLY_START_ALT)
-    for tick in range(2 * 250):
-        F.tick(s, demo_keys(tick), lambda d: radius(rad, d))
+    for frame in range(250):
+        for tick in (2 * frame, 2 * frame + 1):
+            F.tick(s, demo_keys(tick), lambda d: radius(rad, d))
+        GR.game_frame(game, world)
     pose = F.camera_pose(s)
     from phgame import motherships_ref as MS
     skyline = []
@@ -73,7 +79,7 @@ def test_flying(tmp_path):
     sprites = game_sprites()
     ship = ship_sprite(g, s, pose, sprites)
     assert ship is not None
-    humans = HR.frame_humans(g, rad, pose, HR.starts(json.loads(GEOMETRY_FILEPATH.read_text()), rad, g), sprites)
+    on_screen = OR.frame_sprites(g, rad, pose, world.humans, game, sprites, ship, OR.ship_depth(pose, s))
     disc_filepath = fly_aes(tmp_path)
     h = hostbuild.build(GAME_DIRPATH / "host" / "hframe.asm", tmp_path / "h2", "hframe.bin")
     with Machine(disc_filepath) as m:
@@ -86,13 +92,13 @@ def test_flying(tmp_path):
         f, t = m.host_peek(0x71, 2), m.host_peek(h.symbols["t1"], 2)
     drawn, cs = f[0] | f[1] << 8, t[0] | t[1] << 8
     print(f"\nflying: {drawn} frames in {cs} cs: {drawn / cs * 100:.2f} fps; last frame {len(want_lines)} lines, "
-          f"{len(humans)} humans, {n_yellow + n_green} mothership lines")
+          f"{len(on_screen) - 1} sprites but the ship, {n_yellow + n_green} mothership lines")
     assert drawn == 250
     mem = [0] * 0x10000
     mem[0x3000:0x8000] = list(screen)
     got = {p: c for p, c in mode2_pixels(mem).items() if p[1] >= TEXT_ROWS}
     want_px = expected_pixels(want_lines, tmp_path, n_yellow, n_green)
-    for left, top, n in humans + [(ship[0], ship[1], ship[2])]:
+    for left, top, n in on_screen:
         draw(want_px, sprites[n], left, top)
     want = {p: c for p, c in want_px.items() if p[1] >= TEXT_ROWS and c}
     got = {p: c for p, c in got.items() if c}

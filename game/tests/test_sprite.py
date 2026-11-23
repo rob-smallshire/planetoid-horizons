@@ -38,7 +38,8 @@ def test_sprites_draw_exactly(cpu, capsys):
             cycles.append(c.call(b.symbols["draw_sprite"], a=n))
             assert mode2_pixels(c.mem) == want, (n, left, top)
     with capsys.disabled():
-        print(f"\nsprites on the host: ship {min(cycles[:75])}-{max(cycles[:75])} cycles, humans {min(cycles[75:])}-{max(cycles[75:])}")
+        print(f"\nsprites on the host: ship {min(cycles[:75])}-{max(cycles[:75])} cycles, "
+              f"humans {min(cycles[75:150])}-{max(cycles[75:150])}, raiders {min(cycles[150:])}-{max(cycles[150:])}")
 
 
 def test_the_sprite_file_fits_a_bank():
