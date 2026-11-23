@@ -86,6 +86,10 @@ function levelPlan(n) {
   return {
     ships, raiders, perShip, interval: LEVEL_LAUNCHING / perShip,
     speed: Math.min(1.2, 0.5 + 0.1 * (n - 1)),     // the raiders' speeds, of the prototype's: slow at first
+    shoot: n >= 2,                                  // raiders shoot (when they can be seen)
+    bombers: n >= 3 ? Math.min(5, n - 1) : 0,
+    pods: n >= 4 ? Math.min(3, n - 3) : 0,
+    shotSpeed: 0.12 + 0.03 * (n - 2),               // R/s: bullets at least this fast (Planetoid's _shootspeed)
     land: LAND_COLOURS[Math.floor((n - 1) / 4) % LAND_COLOURS.length],
   };
 }
@@ -424,7 +428,7 @@ function newGame() {
     ship: { u: u0, h: tangent([1, 0, 0], u0), hc: tangent([1, 0, 0], u0), alt: START_ALT, camAlt: START_ALT, speed: 0, bank: 0,
       climb: 0, dead: 0, invuln: 2, cargo: null, camClear: 0.15, camClimb: 0 },
     humans,
-    motherships: [], raiders: [], bombs: [], lasers: [], particles: [], lost: 0, saved: 0, fireCool: 0, bombCool: 0,
+    motherships: [], raiders: [], shots: [], foes: [], mines: [], bombs: [], lasers: [], particles: [], lost: 0, saved: 0, fireCool: 0, bombCool: 0,
     level: 0, phase: 'arrive', phaseT: 0, levelT: 0, ticks: 0, nextLife: 10000,
   };
   startLevel(1);
@@ -448,10 +452,144 @@ function startLevel(n) {
 }
 
 // Planetoid's tally: a human at a time (0.08 s apart, each adding the bonus), then 1.4 s.
+// Planetoid's enemy fire (shootchance, target_ship, ai_object): a shooter that can be seen
+// (on the screen, not behind the terrain, within 1 R) fires with odds a tick from Planetoid's
+// a-tick odds (its AI ticks 50/6 times a second); at most two bullets; each aimed at where the
+// ship is, its velocity added, arriving in 1.28 s (Planetoid's 64 frames) unless that is slower
+// than the level's least speed; straight, at a constant speed; gone after 3.2 s (160 frames)
+// or in the terrain. A hit scores 25 (as Planetoid's), then the ship dies.
+const SHOT = { max: 2, life: 3.2, arrive: 1.28, hit: 0.025, range: 1.0 };
+const shotOdds = (per256) => per256 / 256 * (50 / 6) * DT;
+function canBeSeen(p) {
+  const s = G.ship;
+  if (s.dead > 0 || len(sub(p, mul(s.u, s.alt))) > SHOT.range) return false;
+  const pr = project(p);
+  if (!pr || pr.x < 0 || pr.x >= W || pr.y < SCANNER_ROWS || pr.y >= H) return false;
+  return !blocked(cam.eye, p);
+}
+function maybeShoot(p, per256) {
+  if (G.shots.length >= SHOT.max || Math.random() >= shotOdds(per256) || !canBeSeen(p)) return;
+  const s = G.ship, target = mul(s.u, s.alt), shipV = mul(s.h, s.speed * s.alt);
+  const gap = sub(target, p), dist = len(gap);
+  const speed = Math.max(dist / SHOT.arrive, G.plan.shotSpeed);
+  G.shots.push({ p, v: add(mul(gap, speed / dist), shipV), t: SHOT.life });
+}
+function updateShots() {
+  const s = G.ship, shipP = mul(s.u, s.alt);
+  for (const b of G.shots) {
+    b.p = add(b.p, mul(b.v, DT)); b.t -= DT;
+    if (insideTerrain(b.p)) b.t = 0;
+    else if (s.dead <= 0 && s.invuln <= 0 && len(sub(b.p, shipP)) < SHOT.hit) { b.t = 0; G.score += 25; killShip(); }
+  }
+  G.shots = G.shots.filter((b) => b.t > 0);
+}
+
+// Planetoid's other enemies, at Planetoid's size (its own sprites: e00.asm), each a 3D reading
+// of its rule (docs/planetoid-rules.md): bombers laying mines; pods bursting into swarmers;
+// swarmers rushing the ship; baiters for lingering. Logical colours as Planetoid's: 1-3 its
+// rotating colours, 4 its flashing one, 8-15 black, red, green, yellow, blue, magenta, cyan, white.
+const PSPRITES = { bomber: ['.ddddd', '11111d', '12221d', '12321d', '12321d', '12221d', '11111.', '11111.'],
+  pod: ['..9...', '.494..', '.494..', '99999.', '99999.', '.494..', '.494..', '..9...'],
+  swarmer: ['9...f.', '99..f.', '9b9.ff', '99..ff'],
+  baiter: ['aaaaaa....', '888888a...', 'b8bb8bba..', 'aaaaaaa...'] };
+const ROT_PAL = [RED, YELLOW, BLUE];
+function pSpriteColour(c) {
+  if (c >= 1 && c <= 3) return ROT_PAL[(c - 1 + Math.floor((G.ticks || 0) * DT / 0.08)) % 3];
+  if (c === 4) return flashColour();
+  if (c === 8) return 8;                                         // opaque black
+  return [0, RED, GREEN, YELLOW, BLUE, MAGENTA, CYAN, WHITE][c - 8];
+}
+function drawPSprite(kind, p) {
+  if (len(sub(p, cam.eye)) > 1.6) return;
+  const pr = project(p);
+  if (!pr || blocked(cam.eye, p)) return;
+  const g = PSPRITES[kind], x0 = Math.round(pr.x - g[0].length / 2), y0 = Math.round(pr.y - g.length / 2);
+  for (let j = 0; j < g.length; j++) for (let i = 0; i < g[j].length; i++) {
+    const ch = g[j][i];
+    if (ch !== '.') plot(x0 + i, y0 + j, pSpriteColour(parseInt(ch, 16)));
+  }
+}
+const FOE = {
+  bomber: { speed: 0.05, points: 250 }, pod: { speed: 0.03, points: 1000 },
+  swarmer: { speed: 0.22, points: 250 }, baiter: { speed: 0.3, points: 150 },
+};
+const MINE = { max: 3, life: 8, hit: 0.025 };
+const along = (f, a) => {                                        // a radians along its heading
+  const d = add(mul(f.d, Math.cos(a)), mul(f.h, Math.sin(a)));
+  f.h = tangent(sub(mul(f.h, Math.cos(a)), mul(f.d, Math.sin(a))), unit(d)); f.d = unit(d);
+};
+function launchFoe(kind, m) {
+  const h = tangent([Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5], m.d);
+  const alt = kind === 'pod' ? 1.35 + Math.random() * 0.15 : 1.15 + Math.random() * 0.2;
+  G.foes.push({ kind, d: m.d, h, alt, base: alt, phase: Math.random() * 6, out: kind !== 'baiter', aim: 0 });
+}
+function updateFoes() {
+  const s = G.ship, shipP = mul(s.u, s.alt);
+  for (const f of G.foes) {
+    f.phase += DT;
+    const spd = FOE[f.kind].speed * (f.kind === 'baiter' ? 1 : G.plan.speed);
+    if (f.kind === 'bomber') {
+      along(f, spd * DT);
+      f.alt = f.base + 0.08 * Math.sin(f.phase * 0.8);
+      const p = mul(f.d, f.alt);
+      if (G.mines.length < MINE.max && Math.random() < shotOdds(60) / 4 && canBeSeen(p)) G.mines.push({ p, t: MINE.life });
+    } else if (f.kind === 'pod') {
+      along(f, spd * DT);
+    } else if (f.kind === 'swarmer') {
+      // rushing the ship; past it, on until 0.25 rad away, then back (Planetoid's swing)
+      const off = Math.acos(clamp(dot(f.d, s.u), -1, 1));
+      if (f.coming && off < 0.03) f.coming = false;
+      if (!f.coming && off > 0.25) f.coming = true;
+      if (f.coming) f.h = tangent(sub(s.u, mul(f.d, dot(s.u, f.d))), f.d);
+      along(f, spd * DT);
+      f.alt += clamp(s.alt + 0.03 * Math.sin(f.phase * 3) - f.alt, -0.15 * DT, 0.15 * DT);
+      if (f.coming) maybeShoot(mul(f.d, f.alt), 30);
+    } else if (f.kind === 'baiter') {
+      f.aim -= DT;
+      if (f.aim <= 0) { f.h = tangent(sub(s.u, mul(f.d, dot(s.u, f.d))), f.d); f.aim = 1.2 + Math.random() * 0.8; }
+      along(f, spd * DT);
+      f.alt += clamp(s.alt - f.alt, -0.2 * DT, 0.2 * DT);
+      maybeShoot(mul(f.d, f.alt), 40);
+    }
+    f.alt = Math.max(f.alt, terrainR(f.d) + 0.03);
+    if (s.dead <= 0 && s.invuln <= 0 && len(sub(mul(f.d, f.alt), shipP)) < 0.035) { killFoe(f); killShip(); }
+  }
+  G.foes = G.foes.filter((f) => !f.dead);
+  for (const m of G.mines) {
+    m.t -= DT;
+    if (s.dead <= 0 && s.invuln <= 0 && len(sub(m.p, shipP)) < MINE.hit) { m.t = 0; G.score += 25; killShip(); }
+  }
+  G.mines = G.mines.filter((m) => m.t > 0);
+  // baiters, for lingering: from 3 minutes into the level, one every 10 s, three at most
+  if (G.phase === 'attack' && G.levelT > 180) {
+    G.baitT = (G.baitT ?? 0) - DT;
+    if (G.baitT <= 0 && G.foes.filter((f) => f.kind === 'baiter').length < 3) {
+      const a = 0.3 + Math.random() * 0.2, side = cross(s.h, s.u);
+      const at = { d: unit(add(mul(s.u, Math.cos(a)), mul(side, Math.sin(a) * (Math.random() < 0.5 ? -1 : 1)))) };
+      launchFoe('baiter', at); G.foes[G.foes.length - 1].alt = s.alt;
+      G.baitT = 10;
+    }
+  }
+}
+function killFoe(f) {
+  if (f.dead) return;
+  f.dead = true;
+  const p = mul(f.d, f.alt);
+  explode(p, f.kind === 'pod' ? [RED, MAGENTA, WHITE] : [GREEN, YELLOW, WHITE], 16);
+  G.score += FOE[f.kind].points;
+  if (f.kind === 'pod') {                                        // Planetoid's: 5-12 swarmers, however it dies
+    const n = 5 + Math.floor(Math.random() * 8);
+    for (let k = 0; k < n; k++) {
+      const h = tangent([Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5], f.d);
+      G.foes.push({ kind: 'swarmer', d: f.d, h, alt: f.alt, base: f.alt, phase: Math.random() * 6, out: true, coming: false });
+    }
+  }
+}
+
 function startTally() {
   G.phase = 'tally';
   G.tally = { t: 0, shown: 0, men: G.humans.filter((h) => h.state !== 'lost').length, bonus: Math.min(G.level, 5) * 100 };
-  G.lasers = []; G.particles = []; G.bombs = [];
+  G.lasers = []; G.particles = []; G.bombs = []; G.shots = []; G.mines = []; G.foes = [];
 }
 function updateTally() {
   const T = G.tally;
@@ -581,6 +719,8 @@ function update() {
   updateRaiders();
   updateMotherships();
   updateHumans();
+  updateFoes();
+  updateShots();
   updateBombs();
   for (const l of G.lasers) l.t -= DT;
   G.lasers = G.lasers.filter((l) => l.t > 0);
@@ -634,7 +774,15 @@ function fireLaser() {
     const miss = len(sub(p, add(start, mul(dir, t))));
     if (miss < LASER_HIT && t < bestT) { best = r; bestT = t; }
   }
+  let bestFoe = null;
+  for (const f of G.foes) {
+    const p = mul(f.d, f.alt), t = dot(sub(p, start), dir);
+    if (t < 0 || t > L) continue;
+    const miss = len(sub(p, add(start, mul(dir, t))));
+    if (miss < LASER_HIT && t < bestT) { bestFoe = f; best = null; bestT = t; }
+  }
   if (best) { end = add(start, mul(dir, bestT)); killRaider(best); }
+  if (bestFoe) { end = add(start, mul(dir, bestT)); killFoe(bestFoe); }
   G.lasers.push({ a: start, b: end, t: 0.12 });
 }
 
@@ -681,7 +829,13 @@ function updateMotherships() {
   for (const m of G.motherships) if (m.hp > 0) m.d = unit(rotateAbout(m.d, m.axis, 0.015 * DT)); // a slow, menacing drift
   if (G.phase === 'arrive') {
     for (const m of G.motherships) m.warp = Math.min(1, G.phaseT / WARP);
-    if (G.phaseT >= WARP) { G.phase = 'attack'; G.phaseT = 0; }
+    if (G.phaseT >= WARP) {
+      G.phase = 'attack'; G.phaseT = 0; G.baitT = 0;
+      G.motherships.forEach((m, i) => {
+        for (let k = i; k < G.plan.bombers; k += G.motherships.length) launchFoe('bomber', m);
+        for (let k = i; k < G.plan.pods; k += G.motherships.length) launchFoe('pod', m);
+      });
+    }
   } else if (G.phase === 'attack') {
     for (const m of G.motherships) {
       if (m.hp <= 0) m.left = 0;
@@ -689,7 +843,9 @@ function updateMotherships() {
       m.next -= DT;
       if (m.next <= 0 && G.raiders.length < RAIDER.maxAlive) { spawnRaider(m); m.left -= 1; m.next = G.plan.interval; }
     }
-    if (G.motherships.every((m) => m.left <= 0) && G.raiders.length === 0) { G.phase = 'depart'; G.phaseT = 0; }
+    if (G.motherships.every((m) => m.left <= 0) && G.raiders.length === 0 && !G.foes.some((f) => f.out)) {
+      G.phase = 'depart'; G.phaseT = 0;
+    }
   } else if (G.phase === 'depart') {
     for (const m of G.motherships) m.warp = Math.max(0, 1 - G.phaseT / WARP);
     if (G.phaseT >= WARP) startTally();
@@ -748,6 +904,7 @@ function updateRaiders() {
       }
     }
     r.alt = Math.max(r.alt, ground + 0.02);
+    if (G.plan.shoot) maybeShoot(mul(r.d, r.alt), 10);
     if (s.dead <= 0 && s.invuln <= 0 && len(sub(mul(r.d, r.alt), shipP)) < 0.035) { killRaider(r); killShip(); }
   }
   G.raiders = G.raiders.filter((r) => !r.docked);
@@ -855,6 +1012,9 @@ function render() {
 
   // bombs, lasers, particles
   for (const b of G.bombs) { const pr = project(b.p); if (pr) { plot(pr.x, pr.y, WHITE); plot(pr.x, pr.y + 1, YELLOW); } }
+  for (const b of G.shots) { const pr = project(b.p); if (pr && !blocked(cam.eye, b.p)) { plot(pr.x, pr.y, WHITE); plot(pr.x, pr.y + 1, WHITE); } }
+  for (const m of G.mines) { const pr = project(m.p); if (pr && !blocked(cam.eye, m.p)) { plot(pr.x, pr.y, WHITE); plot(pr.x, pr.y + 1, WHITE); } }
+  for (const f of G.foes) drawPSprite(f.kind, mul(f.d, f.alt));
   for (const l of G.lasers) {
     const a = project(l.a), b = project(l.b);
     if (a && b) line(a.x, a.y, b.x, b.y, (Math.floor(G.t * 25) & 1) ? WHITE : YELLOW);
@@ -911,6 +1071,7 @@ function drawHud() {
   };
   for (const m of G.motherships) if (m.hp > 0) add_(mul(m.d, MOTHERSHIP_ALT), MAGENTA);
   for (const r of G.raiders) add_(mul(r.d, r.alt), r.carrying ? ((Math.floor(G.t * 6) & 1) ? YELLOW : GREEN) : GREEN);
+  for (const f of G.foes) add_(mul(f.d, f.alt), { bomber: MAGENTA, pod: RED, swarmer: RED, baiter: GREEN }[f.kind]);
   for (const h of G.humans) if (h.state === 'ground' || h.state === 'falling' || h.state === 'tractor') add_(mul(h.d, h.r), YELLOW);
   // our own ship: a white stick at the centre, its height our altitude above the datum
   if (s.dead <= 0) contacts.push({ u: 0, v: 0, hgt: s.alt - D.R, c: WHITE });
@@ -1060,4 +1221,4 @@ fetch('../out/proto/planetoid.json')
   .catch((e) => { document.getElementById('status').textContent = String(e); console.error(e); });
 
 // for automated tests in a headless browser
-window.__ph = { get state() { return G; }, terrainR, step: () => { update(); render(); } };
+window.__ph = { get state() { return G; }, terrainR, killFoe: (f) => killFoe(f), step: () => { update(); render(); } };
