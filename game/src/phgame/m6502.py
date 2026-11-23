@@ -1,7 +1,9 @@
 """Run host (6502) routines in py65, counting cycles.
 
 The Master's CPU is a 65SC12; py65's 65C02 model has the same timings for
-the instructions we use. Memory is flat: no shadow RAM, no I/O.
+the instructions we use. Memory is flat: no shadow RAM, no I/O; but for
+sideways RAM (banked=True): banks 4-7 at &8000-&BFFF, paged by writes to
+ROMSEL (&FE30), as on the Master.
 """
 
 from __future__ import annotations
@@ -11,11 +13,50 @@ from py65.devices.mpu65c02 import MPU
 from .hostbuild import HostBinary
 
 STUB = 0x1F00  # JSR target ; then the stop address
+ROMSEL = 0xFE30
+SWR_BANKS = (4, 5, 6, 7)
+
+
+class SidewaysMemory:
+    """64 KB, with sideways RAM banks paged into &8000-&BFFF by ROMSEL's low four bits
+    (any other bank: the flat memory's own)."""
+
+    def __init__(self):
+        self.flat = [0] * 0x10000
+        self.banks = {b: [0] * 0x4000 for b in SWR_BANKS}
+        self.paged = SWR_BANKS[0]
+
+    def _where(self, a: int):
+        if 0x8000 <= a < 0xC000 and self.paged in self.banks:
+            return self.banks[self.paged], a - 0x8000
+        return self.flat, a
+
+    def __len__(self):
+        return 0x10000
+
+    def __getitem__(self, a):
+        if isinstance(a, slice):
+            return [self[i] for i in range(*a.indices(0x10000))]
+        m, i = self._where(a)
+        return m[i]
+
+    def __setitem__(self, a, v):
+        if isinstance(a, slice):
+            for i, x in zip(range(*a.indices(0x10000)), v):
+                self[i] = x
+            return
+        if a == ROMSEL:
+            self.paged = v & 15
+        m, i = self._where(a)
+        m[i] = v
+
+    def load_bank(self, bank: int, data: bytes) -> None:
+        self.banks[bank][:len(data)] = list(data)
 
 
 class Host6502:
-    def __init__(self, *binaries: HostBinary):
-        self.mpu = MPU()
+    def __init__(self, *binaries: HostBinary, banked: bool = False):
+        self.mpu = MPU(memory=SidewaysMemory() if banked else None)
         self.mem = self.mpu.memory
         for b in binaries:
             self.load(b.load_address, b.data)

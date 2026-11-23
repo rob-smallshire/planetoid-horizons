@@ -393,13 +393,22 @@ prototype uses for its altimeter, collisions and occlusion.
   `phgame.sprites` trims them to their pixels.
 * **Host form.** A MODE 2 byte holds two pixels, so each sprite has a variant
   for an even x and one for an odd x: a mask and a data byte a screen byte,
-  drawn screen = (screen AND mask) OR data. The variants and their table (six
-  bytes a variant) are a file `*SRLOAD`ed into sideways RAM bank 4 (the
-  ship's 15 sprites: 4 KB); `draw_sprite` pages the bank in at &8000 and back
-  out. The host's line and run buffers moved to &0E00-&15FF to make room in
-  the program.
-* **Cost.** A ship sprite takes 1,900-3,500 host cycles (py65, every sprite at
-  both parities and across character rows, pixel for pixel).
+  drawn screen = (screen AND mask) OR data. The table (eight bytes a variant:
+  its addresses, size and sideways RAM bank) heads bank 4; the variants fill
+  bank 4 after it, then banks 5 to 7, a file each `*SRLOAD`ed by the boot
+  (85 sprites, 20.8 KB: banks 4 and 5). `draw_sprite` pages the table's bank
+  in at &8000, then the variant's, then puts back the one that was in. The
+  host's line and run buffers moved to &0E00-&15FF to make room in the
+  program. (The flying programs leave out the recorded orbit's poses, 12 KB,
+  so the discs hold the second bank's file.)
+* **The ship's sprites** come from its 3D model (labs `shipmodel`, after
+  Planetoid's own ship; decisions.md): 45, three views (the camera's
+  elevation above the ship: about 27, 18 and 10 degrees, chosen by
+  `flight_ref.view_step` from its height above the ship and distance behind,
+  lag and all, at 22.5 and 14 degrees; `FL_VIEW`), three pitches, five banks.
+* **Cost.** A ship sprite takes 1,300-5,100 host cycles (py65, every sprite at
+  both parities and across character rows, pixel for pixel; the nose-up views
+  are the tallest, 22 rows).
 * **The ship.** The ARM projects the ship's point with the renderer's own
   projection and picks the sprite as the prototype does: level, climbing or
   diving by the climb rate (a quarter of the maximum either way), and the

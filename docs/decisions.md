@@ -2,6 +2,20 @@
 
 A log of decisions taken, newest first, with the evidence behind them.
 
+## 2026-11-23: the ship's sprites from a 3D model, across sideways RAM banks
+
+The ship's sprites were drawn by hand as arrowheads. Now they are rendered offline from a 3D
+model extrapolated from Planetoid's own 12 x 8 ship (labs `shipmodel`: a low wedge, a
+swept fin, engine pods with magenta sides and nozzles, delta wings, the red-yellow-green
+strip on the nose), whose side view at the original's size gives back the original. From
+behind, a white ship with two magenta nozzles; climbing tilts its back towards the camera
+(the light strip shows), diving shows its tail. The user reviewed a contact sheet
+(`phgeom ship-sheet`) before they went in. Three camera elevations (27, 18, 10 degrees),
+three pitches (level, 12 degrees up, down), five banks (a true roll): 45 sprites. With the
+humans and raiders that is 20.8 KB, more than a 16 KB bank, so the host's sprites span
+the Master's sideways RAM banks 4-7 (the user's suggestion), the table giving each
+variant's bank.
+
 ## 2026-11-23: soft landings, and a 0.5 R beam (the prototype, then the game)
 
 Setting a rescued human down on a steep pyramid was too hard: delivery comes 0.06 R above

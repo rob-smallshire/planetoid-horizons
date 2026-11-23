@@ -1,13 +1,15 @@
-\ sprite.asm: masked MODE 2 sprites, from a table in a sideways RAM bank.
+\ sprite.asm: masked MODE 2 sprites, from sideways RAM banks.
 \
-\ The table and the variants come from phgame.sprites (host_file): six bytes
-\ a variant (mask address, data address, width in bytes, height), the
-\ variant of sprite n at an x of parity p being 2 n + p; a variant's bytes go
-\ row by row, a byte each a screen byte, screen = (screen AND mask) OR data.
+\ The table and the variants come from phgame.sprites (host_files): the
+\ table in bank SPRITE_BANK, eight bytes a variant (mask address, data
+\ address, width in bytes, height, the bank holding them, 0), the variant of
+\ sprite n at an x of parity p being 2 n + p; a variant's bytes go row by
+\ row, a byte each a screen byte, screen = (screen AND mask) OR data.
 \
-\ draw_sprite: A = the sprite's number, s_x = its left pixel (0-159), s_y its
-\ top row; it must be wholly on the screen (the ARM sees to it). Pages the
-\ bank in (SPRITE_BANK) and back out. Corrupts A, X, Y.
+\ draw_sprite: A = the sprite's number (below 128), s_x = its left pixel
+\ (0-159), s_y its top row; it must be wholly on the screen (the ARM sees to
+\ it). Pages the table's bank in, then the variant's, and the one that was in
+\ back. Corrupts A, X, Y.
 \
 \ The caller defines SPRITE_ZP (12 bytes), SPRITE_BANK, SPRITE_TABLE (&8000,
 \ page-aligned),
@@ -28,18 +30,18 @@ s_rom = SPRITE_ZP + 9   \ the bank that was paged in
 s_tab = SPRITE_ZP + 10  \ 2 bytes: the variant's table entry
 
 .draw_sprite
-        ASL A : STA s_t                                 \ the variant v: 2 n + parity (below 128)
+        ASL A : STA s_t                                 \ the variant v: 2 n + parity (below 256)
         LDA s_x : AND #1 : ORA s_t
-        ASL A : STA s_t                                 \ 2 v (below 256)
-        LDA #0 : STA s_tab+1
-        LDA s_t : ASL A : ROL s_tab+1                   \ 4 v, to 9 bits
-        CLC : ADC s_t : STA s_tab                       \ 6 v: 6 bytes a variant
-        LDA s_tab+1 : ADC #HI(SPRITE_TABLE) : STA s_tab+1  \ (SPRITE_TABLE page-aligned)
-        LDA ROMSEL_RAM : STA s_rom                      \ the sprites' bank in
+        LDX #0 : STX s_tab+1
+        ASL A : ROL s_tab+1 : ASL A : ROL s_tab+1       \ 8 v: 8 bytes a variant, to 11 bits
+        ASL A : ROL s_tab+1 : STA s_tab
+        LDA s_tab+1 : CLC : ADC #HI(SPRITE_TABLE) : STA s_tab+1  \ (SPRITE_TABLE page-aligned)
+        LDA ROMSEL_RAM : STA s_rom                      \ the table's bank in
         LDA #SPRITE_BANK : STA ROMSEL_RAM : STA ROMSEL
         LDY #0 : LDA (s_tab),Y : STA sp_and+1 : INY : LDA (s_tab),Y : STA sp_and+2
         INY : LDA (s_tab),Y : STA sp_ora+1 : INY : LDA (s_tab),Y : STA sp_ora+2
         INY : LDA (s_tab),Y : STA s_w : INY : LDA (s_tab),Y : STA s_h
+        INY : LDA (s_tab),Y : STA ROMSEL_RAM : STA ROMSEL  \ the variant's bank in
         LDA s_y : LSR A : LSR A : LSR A : TAX           \ the screen: the cell's row
         LDA s_x : LSR A : TAY                           \ and column
         LDA rowlo,X : CLC : ADC coloff_lo,Y : STA s_scr

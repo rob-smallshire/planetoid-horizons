@@ -56,7 +56,25 @@ def sprite_set() -> dict:
                              for h in SIZE_STEPS["mothership"]]
     sprites["mothership-off"] = [[_sprite_entry("mothership", h, ri, False) for ri in range(len(ROTATIONS_DEG))]
                                  for h in SIZE_STEPS["mothership"]]
+    sprites["ship3d"] = ship3d_set()
     return sprites
+
+
+def ship3d_set() -> list:
+    """The ship from its 3D model (shipmodel): per view (camera elevation, then pitch: level,
+    nose up, nose down; shipmodel.ELEVATIONS x PITCHES), per bank rotation (ROLLS, the game's
+    five), a _sprite_entry's dict."""
+    from . import shipmodel as SM
+    out = []
+    for e in SM.ELEVATIONS:
+        for p in SM.PITCHES:
+            row = []
+            for r in SM.ROLLS:
+                px, ax, ay = SM.render(e, p, r, SM.SCALE)
+                row.append({"w": int(px.shape[1]), "h": int(px.shape[0]), "ax": int(ax), "ay": int(ay),
+                            "px": ["".join(str(int(v)) for v in line) for line in px]})
+            out.append(row)
+    return out
 
 
 def starting_positions(ix: RadialIndex, R: float = 1.0, seed: int = 7) -> tuple[list, list]:

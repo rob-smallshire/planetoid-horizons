@@ -1,7 +1,8 @@
 # Game data fixtures
 
 * `sprites.json`: the browser prototype's pre-rendered MODE 2 sprites (raider,
-  human, ship, ship-up, ship-down, mothership with lights on and off), at every
+  human, ship, ship-up, ship-down, mothership with lights on and off; and the
+  game's ship, ship3d, from labs shipmodel: 9 views by 5 banks), at every
   size step and 5 rotations, as palette-index rows with anchors. To regenerate:
 
       cd labs/geometry

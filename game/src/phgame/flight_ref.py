@@ -250,24 +250,43 @@ def tick(s: Ship, keys: int, ground) -> int:
     return ground
 
 
-def camera_pose(s: Ship) -> dict:
-    """The chase camera for the ship: {"eye": world units, "basis": rows r, u, f in 1.14},
-    as render_ref.project_edges takes a pose."""
+# The ship's sprite is drawn as seen from the camera's elevation above it, in VIEW_STEPS:
+# about 27, 18 and 10 degrees (labs shipmodel.ELEVATIONS), split at 22.5 and 14 degrees.
+VIEW_TANS = (round(math.tan(math.radians(22.5)) * 1024), round(math.tan(math.radians(14)) * 1024))
+
+
+def _placement(s: Ship) -> tuple[int, int, int, int]:
+    """(pitch before the climb's term, 2^-14 rad; the clearance; back; lift), world units."""
     clear = max(0, s.cam_clear >> 4)                           # world units
     clear = min(clear, CLEAR_STEP * (len(PITCH_TABLE) - 2))
     p = table_lerp(PITCH_TABLE, clear >> 6, clear & 63, 6)
     x = min(max(0, (s.cam_alt >> 4) - round(LOW_FROM * S)), LOW_MAX)
     k = table_lerp(LOW_TABLE, x >> 6, x & 63, 6)           # the low camera's share
     p += m16(LOW_PITCH - p, k) >> 14
+    back = round(CAM_BACK * S) + (m16(clear, round(0.4 * ONE)) >> 14)
+    back += m16(round(LOW_BACK * S) - back, k) >> 14
+    lift = (s.cam_alt >> 4) + round(CAM_UP * S) + (m16(round(LOW_TOP * S) - round(CAM_UP * S), k) >> 14)
+    return p, clear, back, lift
+
+
+def view_step(s: Ship) -> int:
+    """The camera's elevation above the ship, as seen (its height over the ship, lag
+    and all, against its distance behind): 0 above tan 22.5 degrees, 1 above tan 14, else 2."""
+    _, _, back, lift = _placement(s)
+    up = (lift - (s.alt >> 4)) << 10
+    return 0 if up > m16(back, VIEW_TANS[0]) else 1 if up > m16(back, VIEW_TANS[1]) else 2
+
+
+def camera_pose(s: Ship) -> dict:
+    """The chase camera for the ship: {"eye": world units, "basis": rows r, u, f in 1.14},
+    as render_ref.project_edges takes a pose."""
+    p, clear, back, lift = _placement(s)
     p -= m16(s.cam_climb, CLIMB_TO_PITCH) >> 13
     sp, cp = sin_cos14(p)
     u, h = hi(s.u), hi(s.h)
     f = combine(h, cp, u, -sp)
     r = cross14(h, u)
     up = cross14(r, f)
-    back = round(CAM_BACK * S) + (m16(clear, round(0.4 * ONE)) >> 14)
-    back += m16(round(LOW_BACK * S) - back, k) >> 14
-    lift = (s.cam_alt >> 4) + round(CAM_UP * S) + (m16(round(LOW_TOP * S) - round(CAM_UP * S), k) >> 14)
     eye = tuple((m16(uc, lift) - m16(hc, back)) >> 14 for uc, hc in zip(u, h))
     return {"eye": list(eye), "basis": [list(r), list(up), list(f)]}
 
@@ -283,8 +302,8 @@ def ship_pitch(s: Ship) -> int:
 # the flight block, as arm/flight.s keeps the ship (word offsets x 4)
 BLOCK = dict(U=0, H=12, ALT=24, SPEED=28, BANK=32, CLIMB=36, CAM_ALT=40, CAM_CLEAR=44, CAM_CLIMB=48,
              KEYS=52, GROUND=56, W=64, HR=76, UN=88, H2=100, RADIAL=112, RATE=116, LANDED=120,
-             LOWK=124)                            # (LOWK: camera_pose's scratch)
-BLOCK_BYTES = 128
+             LOWK=124, VIEW=128)                  # (LOWK: camera_pose's scratch; VIEW: its view_step)
+BLOCK_BYTES = 132
 
 
 def block_words(s: Ship, keys: int = 0, ground: int = S, radial: int = 0) -> list[int]:
@@ -318,6 +337,7 @@ def write_asm_tables(dirpath) -> None:
                   CAM_BACK_PER_CLEAR=round(0.4 * ONE), CAM_UP=round(CAM_UP * S),
                   SOFT_SPEED=SOFT_SPEED, LOW_FROM=round(LOW_FROM * S), LOW_MAX=LOW_MAX, LOW_PITCH=LOW_PITCH,
                   LOW_BACK=round(LOW_BACK * S), LOW_TOP=round(LOW_TOP * S),
+                  VIEW_TAN0=VIEW_TANS[0], VIEW_TAN1=VIEW_TANS[1],
                   KEY_LEFT=KEY_LEFT, KEY_RIGHT=KEY_RIGHT, KEY_UP=KEY_UP, KEY_DOWN=KEY_DOWN,
                   KEY_THRUST=KEY_THRUST, KEY_REVERSE=KEY_REVERSE)
     consts.update({f"FL_{k}": v for k, v in BLOCK.items()})

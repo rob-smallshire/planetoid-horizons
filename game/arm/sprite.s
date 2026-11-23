@@ -7,8 +7,9 @@
 @ the screen below the scanner. Corrupts R0-R8.
 @
 @ The ship's point (its altitude along u) to camera space and projected
-@ (render.s project); the sprite: level, climbing or diving by the climb
-@ rate, kind * 5 + the rotation nearest its bank; placed by its anchor.
+@ (render.s project); the sprite: (view * 3 + level, climbing or diving by
+@ the climb rate) * 5 + the rotation nearest its bank (sprites.ship_sprite);
+@ placed by its anchor.
 
         .include "sprite-tables.s"
 
@@ -76,7 +77,9 @@ ship_sprite:
         movgt   r4, #5
         cmn     r0, #SHIP_DIVING
         movlt   r4, #10
-1:
+1:      ldr     r0, [r12, #SHIP_FL_VIEW] @ the view: 15 sprites each
+        rsb     r0, r0, r0, lsl #4
+        add     r4, r4, r0
         ldr     r0, [r12, #FL_BANK]     @ the rotation: 2 - round(2 bank)
         mov     r0, r0, lsl #1
         add     r0, r0, #1 << 13

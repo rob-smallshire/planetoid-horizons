@@ -9,7 +9,8 @@
 @ quarter-squares table. Corrupts R0-R9.
 @
 @ camera_pose: R12 -> the flight block, R10 = the renderer's context: writes
-@ the context's eye and basis (render.s CTX_EYE, CTX_BASIS). Corrupts R0-R9.
+@ the context's eye and basis (render.s CTX_EYE, CTX_BASIS), and the ship's
+@ view (FL_VIEW: flight_ref.view_step). Corrupts R0-R9.
 @
 @ Products are of 16-bit numbers (qmul); a 1.28 vector times a 16-bit number
 @ is the sum of its 14-bit halves' products (scale28).
@@ -430,6 +431,20 @@ camera_pose:
         ldr     r0, =LOW_TOP - CAM_UP   @ towards the low camera's
         qmul    r0, r0, r8, r2, r3
         add     r7, r7, r0, asr #14
+        ldr     r0, [r12, #FL_ALT]      @ the view: the camera's elevation above the ship
+        sub     r0, r7, r0, asr #4      @ (flight_ref.view_step)
+        mov     r0, r0, lsl #10
+        ldr     r1, =VIEW_TAN0
+        qmul    r1, r6, r1, r2, r3
+        mov     r8, #0
+        cmp     r0, r1
+        bgt     7f
+        ldr     r1, =VIEW_TAN1
+        qmul    r1, r6, r1, r2, r3
+        mov     r8, #1
+        cmp     r0, r1
+        movle   r8, #2
+7:      str     r8, [r12, #FL_VIEW]
         add     r9, r12, #FL_HR
         .irp    c, 0, 4, 8
         ldr     r0, [r9, #12 + \c]      @ u

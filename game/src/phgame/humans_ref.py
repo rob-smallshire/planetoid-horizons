@@ -45,7 +45,8 @@ from .radial_ref import cell, dot, radius
 from .render_ref import idiv, m16, project_point
 
 S = 8192
-HUMAN_FIRST = 15                     # sprite numbers: the ship's 15, then the humans'
+HUMAN_FIRST = SP.SHIP_COUNT          # sprite numbers: the ship's 45, then the humans' 15, the raiders'
+RAIDER_FIRST = HUMAN_FIRST + 3 * SP.ROTATIONS
 TEST_UP = round(0.006 * S)           # the hiding test's point, above the feet
 TIP_UP = round(0.01 * S)             # the radial's tip, for the rotation
 MAX_BLOCKERS = 16
@@ -379,7 +380,7 @@ def write_asm_tables(dirpath, humans: list[Human], rad) -> None:
              f"        .equ    TIP_UP, {TIP_UP}",
              f"        .equ    TEST_UP, {TEST_UP}",
              f"        .equ    NATURAL_ORDER, {sum(j << (3 * j) for j in range(8)) | (1 << 24)}",
-             f"        .equ    RAIDER_FIRST, 30",
+             f"        .equ    RAIDER_FIRST, {RAIDER_FIRST}",
              f"        .equ    RAIDER_STEPS, 5",
              f"        .equ    MAX_RAIDERS, {GR.MAX_RAIDERS}",
              f"        .equ    RAIDER_BYTES, {4 * GR.RAIDER_WORDS}",

@@ -134,8 +134,8 @@ def fly_aes(out_dirpath: Path = HW_DIRPATH, loops: int = 1, filename: str = "fly
     from .live import FLY_START_ALT
     a = build_live(out_dirpath / "arm-fly", loops=loops, name="fly", fly=True, start_alt=start_alt or FLY_START_ALT)
     return make_adl(out_dirpath / filename,
-                    [boot_file(SPRITE_LOAD, "*RUN HFRAME", "*RUN FLY"),
-                     DiscFile("HFRAME", h.data, h.io_load, h.io_load), sprite_file(),
+                    [boot_file(*sprite_loads(), "*RUN HFRAME", "*RUN FLY"),
+                     DiscFile("HFRAME", h.data, h.io_load, h.io_load), *sprite_files(),
                      DiscFile("FLY", a.data, a.load_address, a.entry)],
                     title="FLY AES", boot_option=BOOT_EXEC)
 
@@ -152,19 +152,29 @@ def play_aes(out_dirpath: Path = HW_DIRPATH, loops: int = 0) -> Path:
     h = hostbuild.build(GAME_DIRPATH / "host" / "hframe.asm", out_dirpath / "host", "hframe.bin")
     a = build_live(out_dirpath / "arm-play", loops=loops, name="play", fly=True, demo=False)
     return make_adl(out_dirpath / "play-aes.adl",
-                    [boot_file(SPRITE_LOAD, "*RUN HFRAME", "*RUN PLAY"),
-                     DiscFile("HFRAME", h.data, h.io_load, h.io_load), sprite_file(),
+                    [boot_file(*sprite_loads(), "*RUN HFRAME", "*RUN PLAY"),
+                     DiscFile("HFRAME", h.data, h.io_load, h.io_load), *sprite_files(),
                      DiscFile("PLAY", a.data, a.load_address, a.entry)],
                     title="PLAY AES", boot_option=BOOT_EXEC)
 
 
-def sprite_file() -> DiscFile:
-    """The host's sprites (phgame.sprites), for *SRLOAD into sideways RAM bank 4."""
-    from .sprites import LOAD_ADDRESS, game_sprites, host_file
-    return DiscFile("SPRITES", host_file(game_sprites()), 0xFFFF0000 | LOAD_ADDRESS, 0xFFFF0000 | LOAD_ADDRESS)
+def sprite_names() -> list[tuple[str, int]]:
+    """The sprite files' names and their sideways RAM banks: SPRITES (bank 4, with the
+    table), then SPRITE5 and on as the sprites need."""
+    from .sprites import BANKS, game_sprites, host_files
+    n = len(host_files(game_sprites()))
+    return [("SPRITES" if k == 0 else f"SPRITE{BANKS[k]}", BANKS[k]) for k in range(n)]
 
 
-SPRITE_LOAD = "*SRLOAD SPRITES 8000 4"
+def sprite_files() -> list[DiscFile]:
+    """The host's sprites (phgame.sprites), a file a sideways RAM bank, for *SRLOAD."""
+    from .sprites import LOAD_ADDRESS, game_sprites, host_files
+    return [DiscFile(name, data, 0xFFFF0000 | LOAD_ADDRESS, 0xFFFF0000 | LOAD_ADDRESS)
+            for (name, _), data in zip(sprite_names(), host_files(game_sprites()))]
+
+
+def sprite_loads() -> list[str]:
+    return [f"*SRLOAD {name} 8000 {bank}" for name, bank in sprite_names()]
 
 
 DISCS = {"hello-aes": hello_aes, "stream-aes": stream_aes, "frame-aes": frame_aes, "orbit-aes": orbit_aes,

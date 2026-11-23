@@ -1,19 +1,22 @@
-"""Sprites: the prototype's pre-rendered MODE 2 sprites, as the host draws them.
+"""Sprites: the pre-rendered MODE 2 sprites, as the host draws them.
 
-The sprites come from labs (`phgeom game-sprites` -> data/sprites.json), the
-same as the browser prototype's: per kind, per size step, five rotations
-(-30, -15, 0, 15, 30 degrees), each a grid of palette indices (0 none, 8
-opaque black) with an anchor. Here they are trimmed to their pixels and
-turned into the host's form (host/sprite.asm):
+The sprites come from labs (`phgeom game-sprites` -> data/sprites.json): the
+humans and raiders the browser prototype's, the ship rendered from its 3D model
+(labs shipmodel: per view, a camera elevation and a pitch, five banks); per
+kind, per size step or view, five rotations (-30, -15, 0, 15, 30 degrees),
+each a grid of palette indices (0 none, 8 opaque black) with an anchor. Here
+they are trimmed to their pixels and turned into the host's form
+(host/sprite.asm):
 
 * A MODE 2 byte holds two pixels, the left in bits 7, 5, 3, 1 and the right
   in 6, 4, 2, 0 (colour bits 3 to 0). A sprite at an even or an odd x falls
   differently across bytes, so each has two variants, one a parity.
 * A variant is a mask and a data block, a byte each a screen byte, row by
   row: the host draws screen = (screen AND mask) OR data.
-* The table (at the file's start): six bytes a variant (mask address, data
-  address, width in bytes, height), the variant of sprite n at parity p
-  being 2 n + p.
+* The table (at the start of bank 4's file): eight bytes a variant (mask
+  address, data address, width in bytes, height, sideways RAM bank, 0), the
+  variant of sprite n at parity p being 2 n + p. The variants fill bank 4
+  after the table, then banks 5, 6 and 7: a file each (host_files).
 
 The ARM chooses a sprite and its place: ship_sprite is the reference for the
 ship (arm/sprite.s does exactly it).
@@ -29,8 +32,12 @@ from .render_ref import m16, project_point
 
 SPRITES_FILEPATH = Path(__file__).resolve().parents[2] / "data" / "sprites.json"
 LOAD_ADDRESS = 0x8000           # host: a sideways RAM bank (host/sprite.asm pages it in)
-SHIP_KINDS = ("ship", "ship-up", "ship-down")  # level, climbing, diving
+BANKS = (4, 5, 6, 7)            # the Master's sideways RAM
+BANK_BYTES = 0x4000
 ROTATIONS = 5
+PITCHES = 3                     # level, climbing, diving
+VIEWS = 3                       # the camera's elevation above the ship: about 27, 18, 10 degrees
+SHIP_COUNT = VIEWS * PITCHES * ROTATIONS
 PLAYFIELD_TOP, W, H = 32, 160, 256
 
 
@@ -57,14 +64,14 @@ def trimmed(entry: dict) -> Sprite:
 
 
 def ship_sprites(data: dict | None = None) -> list[Sprite]:
-    """The ship's 15 sprites: kind (level, climbing, diving) * 5 + rotation."""
+    """The ship's 45 sprites: (view * 3 + pitch (level, climbing, diving)) * 5 + rotation."""
     data = data or load()
-    return [trimmed(data[k][0][r]) for k in SHIP_KINDS for r in range(ROTATIONS)]
+    return [trimmed(data["ship3d"][v][r]) for v in range(VIEWS * PITCHES) for r in range(ROTATIONS)]
 
 
 def game_sprites(data: dict | None = None) -> list[Sprite]:
-    """Every sprite the game draws, by number: the ship's 15 (0-14), the humans' 15 (15-29:
-    size step (4, 6, 8 rows) * 5 + rotation), the raiders' 25 (30-54: the first five of
+    """Every sprite the game draws, by number: the ship's 45 (0-44), the humans' 15 (45-59:
+    size step (4, 6, 8 rows) * 5 + rotation), the raiders' 25 (60-84: the first five of
     their six size steps; the sixth's variants overflow the host's 256 bytes)."""
     data = data or load()
     return (ship_sprites(data) + [trimmed(data["human"][k][r]) for k in range(3) for r in range(ROTATIONS)]
@@ -94,20 +101,25 @@ def variant(sp: Sprite, parity: int) -> tuple[int, list[int], list[int]]:
     return wb, masks, data
 
 
-def host_file(sprites: list[Sprite], address: int = LOAD_ADDRESS) -> bytes:
-    """The host's sprite file: the table, then each variant's masks and data."""
-    table, blocks = bytearray(), bytearray()
-    at = address + 6 * 2 * len(sprites)
+def host_files(sprites: list[Sprite], address: int = LOAD_ADDRESS) -> list[bytes]:
+    """The host's sprite files, one a sideways RAM bank (BANKS, from 4), each loaded at
+    address: the table, then the variants' masks and data, a variant's two in one bank."""
+    assert 2 * len(sprites) <= 256      # the host's variant number is a byte
+    table = bytearray()
+    files = [bytearray(8 * 2 * len(sprites))]
     for sp in sprites:
         for parity in (0, 1):
             wb, masks, data = variant(sp, parity)
             assert len(masks) <= 256  # the host indexes a variant's bytes with X
-            table += bytes([(at + len(blocks)) & 255, (at + len(blocks)) >> 8])
-            blocks += bytes(masks)
-            table += bytes([(at + len(blocks)) & 255, (at + len(blocks)) >> 8])
-            blocks += bytes(data)
-            table += bytes([wb, sp.h])
-    return bytes(table + blocks)
+            if len(files[-1]) + 2 * len(masks) > BANK_BYTES:
+                files.append(bytearray())
+            assert len(files) <= len(BANKS), "the sprites overflow sideways RAM"
+            at = address + len(files[-1])
+            files[-1] += bytes(masks) + bytes(data)
+            table += bytes([at & 255, at >> 8, (at + len(masks)) & 255, (at + len(masks)) >> 8, wb, sp.h,
+                            BANKS[len(files) - 1], 0])
+    files[0][:len(table)] = table
+    return [bytes(f) for f in files]
 
 
 def place(sp: Sprite, x: int, y: int) -> tuple[int, int] | None:
@@ -122,11 +134,12 @@ def place(sp: Sprite, x: int, y: int) -> tuple[int, int] | None:
 def ship_sprite(g, s, pose: dict, sprites: list[Sprite]) -> tuple[int, int, int] | None:
     """The ship's sprite: (left, top, sprite number), or None if not wholly on screen.
 
-    As the prototype: the ship's point (its altitude along u) projected; level,
-    climbing or diving by its climb rate (a quarter of the maximum either way; level when
-    landed: flight_ref.ship_pitch);
-    the rotation the nearest of the five to its bank (30 degrees at full bank;
-    its radial is straight up the screen, the camera's yaw being its heading).
+    As the prototype: the ship's point (its altitude along u) projected; the view by the
+    camera's elevation above the ship (flight_ref.view_step); level, climbing or diving
+    by its climb rate (a quarter of the maximum either way; level when landed:
+    flight_ref.ship_pitch); the rotation the nearest of the five to its bank (30 degrees
+    at full bank; its radial is straight up the screen, the camera's yaw being its
+    heading).
     """
     from . import flight_ref as F
     u = F.hi(s.u)
@@ -139,7 +152,7 @@ def ship_sprite(g, s, pose: dict, sprites: list[Sprite]) -> tuple[int, int, int]
     x16, y16, _ = project_point(g, cam)
     kind = (0, 1, 2)[F.ship_pitch(s)]                   # level (or landed), climbing, diving
     rot = min(4, max(0, 2 - ((2 * s.bank + (1 << 13)) >> 14)))
-    n = kind * ROTATIONS + rot
+    n = (F.view_step(s) * PITCHES + kind) * ROTATIONS + rot
     at = place(sprites[n], (x16 + 8) >> 4, (y16 + 8) >> 4)
     return None if at is None else (at[0], at[1], n)
 
@@ -163,6 +176,7 @@ def write_asm_tables(dirpath, sprites: list[Sprite] | None = None) -> None:
              f"        .equ    SHIP_CLIMBING, {F.MAX_CLIMB // 4}",
              f"        .equ    SHIP_DIVING, {F.MAX_DESCENT // 4}",
              f"        .equ    SHIP_FL_LANDED, {F.BLOCK['LANDED']}",
+             f"        .equ    SHIP_FL_VIEW, {F.BLOCK['VIEW']}",
              "        .global sprite_sizes",
              "sprite_sizes:                           @ ax, ay, w, h a sprite (game_sprites)",
              "ship_sprite_sizes:"]

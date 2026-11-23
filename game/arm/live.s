@@ -300,8 +300,10 @@ clears:                                 @ two run lists (phgame.dirty), 1 KB apa
         .org    GEOM - 0x8000
 geom_blob:
         .incbin "live-geometry.bin"
+        .ifndef FLY                     @ (flying, the poses are the ship's: room on the disc)
 poses:
         .incbin "live-poses.bin"
+        .endif
         .ifdef  FLY
 flight_block:
         .incbin "live-flight.bin"

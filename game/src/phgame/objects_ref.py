@@ -26,7 +26,7 @@ from . import humans_ref as HR
 from .radial_ref import cell
 from .render_ref import m16, project_edges, project_point
 
-RAIDER_FIRST = 30               # sprite numbers: the ship's 15, the humans' 15, then the raiders' 25
+RAIDER_FIRST = HR.RAIDER_FIRST  # sprite numbers: the ship's 45, the humans' 15, then the raiders' 25
 RAIDER_STEPS = 5
 
 

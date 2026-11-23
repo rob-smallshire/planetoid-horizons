@@ -190,7 +190,9 @@ Raiders pursue their mission and ignore the player.
 * **Rotation**: the nearest of the 5 to the on-screen direction of the
   object's radial. The ship adds -30° × bank (bank shown as roll), and uses
   ship-up or ship-down while climbing or descending faster than a quarter of
-  the maximum rate. Its own sprite is always the same size.
+  the maximum rate. Its own sprite is always the same size. (The game draws
+  the ship from a 3D model instead, rolled truly with its bank, pitched 12°,
+  and seen from one of three camera elevations.)
 * **Occlusion** (the game tests it exactly instead: [decisions](decisions.md)):
   whole sprites, by marching the line of sight from the eye
   to the object through the exact radial terrain index (steps of 0.012 R).
