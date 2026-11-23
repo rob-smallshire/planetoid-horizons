@@ -148,7 +148,7 @@ def object_candidates(g, pose: dict, game, sprites, zs: int) -> list:
             px16, py16, _ = project_point(g, tc)
             out.append((iz, (place[0], place[1], n), top, px16, py16))
     for i, state in enumerate(game.humans):
-        if state in (GR.FALLING, GR.MOVED):
+        if state >= GR.FALLING:             # falling, moved, held by the tractor beam, cargo
             c = human_candidate(g, pose, game.hd[i], game.hr[i] >> 4, sprites)
             if c is not None:
                 out.append(c)
@@ -251,6 +251,25 @@ def particle_lines(g, pose: dict, game) -> list:
     return groups
 
 
+def world_line(g, pose: dict, a, b) -> list:
+    """A line between two world points, clipped and projected as the terrain's: [line] or []."""
+    from .render_ref import clip_camera
+    clipped = clip_camera(g, HR.to_camera(pose, a), HR.to_camera(pose, b))
+    if clipped is None:
+        return []
+    ea, eb = project_point(g, clipped[0]), project_point(g, clipped[1])
+    return [(ea[0] >> 4, ea[1] >> 4, eb[0] >> 4, eb[1] >> 4)]
+
+
+def tractor_lines(g, pose: dict, game, ship) -> list:
+    """The tractor beam: a line from the ship to each human it holds (the prototype dots it)."""
+    out = []
+    for i, state in enumerate(game.humans):
+        if state == GR.TRACTOR:
+            out += world_line(g, pose, GR.ship_point(ship), GR.human_point(game, i))
+    return out
+
+
 def laser_lines(g, pose: dict, game) -> tuple[int, list]:
     """The laser's beam while it shows: (colour: white and yellow by turns, a frame each; its
     line, clipped and projected as the terrain's)."""
@@ -268,8 +287,8 @@ def laser_lines(g, pose: dict, game) -> tuple[int, list]:
 def frame_lines(g, rad, pose: dict, ships: list, game, ship, ground: int, boxes: Boxes | None = None,
                 cap: int | None = 254) -> list:
     """All the frame's lines as sent (at most cap): the terrain's, the motherships' (yellow,
-    green), the ground cross (cyan, while the ship flies), the laser's beam, the particles;
-    each colour group after a colour marker."""
+    green), the ground cross (cyan, while the ship flies), the laser's beam, the tractor
+    beam (cyan), the particles; each colour group after a colour marker."""
     from . import motherships_ref as MS
     from .render_ref import render_frame
     boxes = boxes or Boxes(g, pose)
@@ -277,6 +296,6 @@ def frame_lines(g, rad, pose: dict, ships: list, game, ship, ground: int, boxes:
     terrain = render_frame(g, pose, skyline=skyline)
     yellow, green = MS.frame_lines(g, pose, ships, skyline)
     cross = cross_lines(g, rad, pose, ship, ground, boxes) if GR.flying(game) else []
-    groups = ([(MS.YELLOW, yellow), (MS.GREEN, green), (GR.CYAN, cross), laser_lines(g, pose, game)]
-              + particle_lines(g, pose, game))
+    groups = ([(MS.YELLOW, yellow), (MS.GREEN, green), (GR.CYAN, cross), laser_lines(g, pose, game),
+               (GR.CYAN, tractor_lines(g, pose, game, ship))] + particle_lines(g, pose, game))
     return (terrain + MS.marked(groups))[:cap]

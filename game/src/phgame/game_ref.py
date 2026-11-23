@@ -63,6 +63,15 @@ FALL_ACCEL = round(0.1 * FRAME_DT * FRAME_DT * A16)   # A16 a frame, a frame
 FALL_TERMINAL = round(0.06 * FRAME_DT * A16)
 SAFE_DROP = round(0.12 * A16)    # a human dropped from higher dies on landing
 SCORE_RAIDER = 150
+SCORE_CAUGHT = 250
+SCORE_DELIVERED = 500
+TRACTOR_RANGE = round(0.15 * S)  # the tractor beam: a cone under the ship this deep (world units),
+TRACTOR_TAN = round(math.tan(math.radians(30)) * (1 << 14))  # this wide (1.14),
+TRACTOR_BASE = round(0.02 * S)   # this wide at its top;
+TRACTOR_PULL = round(0.2 * FRAME_DT * S)  # reeling in a frame;
+TRACTOR_CAPTURE = round(0.03 * S)  # caught (cargo) this near
+CARGO_BELOW = round(0.025 * A16)  # cargo hangs this far below the ship
+DELIVER = round(0.06 * A16)      # flown this low with cargo: delivered
 
 KEY_FIRE, KEY_HUD = 64, 128     # the host's keys byte: L, H (after flight_ref's six)
 LASER_RANGE = 0.8                # R of arc ahead, at the ship's altitude: the beam's far end
@@ -78,12 +87,14 @@ RED, GREEN_C, YELLOW, BLUE, MAGENTA, CYAN, WHITE = 1, 2, 3, 4, 5, 6, 7
 SHIP_BURST = ((WHITE, YELLOW, MAGENTA, RED), 30, round(0.2 * FRAME_DT * A16))
 RAIDER_BURST = ((GREEN_C, YELLOW, WHITE), 16, round(0.12 * FRAME_DT * A16))
 HUMAN_BURST = ((YELLOW, MAGENTA), 6, round(0.04 * FRAME_DT * A16))
+DELIVERY_BURST = ((YELLOW, GREEN_C), 8, round(0.05 * FRAME_DT * A16))
 
 # raider states
 FREE, SEEK, ABDUCT, PATROL = 0, 1, 2, 3
 # human states: on the ground where they started (drawn from humans_ref's fixed tables),
-# carried, lost, falling, on the ground somewhere else (drawn as moving objects)
-GROUND, CARRIED, LOST, FALLING, MOVED = 0, 1, 2, 3, 4
+# carried, lost, falling, on the ground somewhere else, held by the tractor beam, the ship's
+# cargo (all but the first drawn as moving objects)
+GROUND, CARRIED, LOST, FALLING, MOVED, TRACTOR, CARGO = 0, 1, 2, 3, 4, 5, 6
 
 
 def step_consts(step: float) -> tuple[int, int, int]:
@@ -124,6 +135,10 @@ class Game:
     hr: list = field(default_factory=list)          # its height (A16)
     hv: list = field(default_factory=list)          # falling: its speed (A16 a frame)
     hdrop: list = field(default_factory=list)       # falling: the height it fell from
+    hk: list = field(default_factory=list)          # in the tractor beam: its offset in the ship's
+                                                    # frame (forward, side, up; world units)
+    cargo: int = -1                                 # the human the ship carries
+    saved: int = 0
     raiders: list = field(default_factory=list)
     particles: list = field(default_factory=list)   # [x, y, z, vx, vy, vz, life, colour]
 
@@ -195,7 +210,7 @@ class World:
 def new_game(world: World, seed: int = 0x2545F491) -> Game:
     n = len(world.humans)
     g = Game(rng=seed, humans=[GROUND] * n, hd=[tuple(h.d) for h in world.humans],
-             hr=[h.r * 16 for h in world.humans], hv=[0] * n, hdrop=[0] * n,
+             hr=[h.r * 16 for h in world.humans], hv=[0] * n, hdrop=[0] * n, hk=[(0, 0, 0)] * n,
              raiders=[Raider() for _ in range(MAX_RAIDERS)],
              particles=[[0] * 8 for _ in range(MAX_PARTICLES)])
     g.spawn = [rand_range(g, *FIRST_SPAWN) for _ in world.ms_dirs]
@@ -258,8 +273,18 @@ def game_frame(g: Game, world: World, ship=None, ground: int = 0, keys: int = 0)
                     kill_raider(g, r)
                     kill_ship(g, ship)
     for i in range(len(g.humans)):
-        if g.humans[i] == FALLING:
+        if g.humans[i] == TRACTOR:
+            human_reeled(g, ship, i)
+        elif g.humans[i] == FALLING:
+            if ship is not None and flying(g) and g.cargo < 0 and in_tractor(ship, i, g):
+                g.humans[i] = TRACTOR
+                g.hv[i] = 0
+                g.hk[i] = ship_frame_offset(ship, human_point(g, i))
+                continue
             human_falls(g, world, i)
+        elif g.humans[i] == CARGO and ship is not None:
+            g.hd[i] = tuple(c >> 14 for c in ship.u)
+            g.hr[i] = ship.alt - CARGO_BELOW
     for p in g.particles:
         if p[6] > 0:
             p[0] += p[3]
@@ -290,6 +315,14 @@ def ship_frame(g: Game, world: "World", ship, ground: int, keys: int) -> None:
             g.cool = LASER_COOL
         if g.invuln == 0 and ship.alt < ground * 16:
             kill_ship(g, ship)
+        elif g.cargo >= 0 and ship.alt - ground * 16 < DELIVER:
+            i, g.cargo = g.cargo, -1
+            g.humans[i] = MOVED
+            g.hd[i] = tuple(c >> 14 for c in ship.u)
+            g.hr[i] = ground * 16
+            g.score += SCORE_DELIVERED
+            g.saved += 1
+            explode(g, [m16(c, ground) >> 14 << 4 for c in g.hd[i]], *DELIVERY_BURST)
 
 
 def laser_aim(alt16: int) -> tuple[int, int]:
@@ -370,6 +403,69 @@ def kill_ship(g: Game, ship) -> None:
     explode(g, [c * 16 for c in ship_point(ship)], *SHIP_BURST)
     g.dead = DEAD_FRAMES
     g.lives -= 1
+    if g.cargo >= 0:
+        i, g.cargo = g.cargo, -1
+        g.humans[i] = FALLING
+        g.hd[i] = tuple(c >> 14 for c in ship.u)
+        g.hr[i] = g.hdrop[i] = ship.alt
+        g.hv[i] = 0
+
+
+def human_point(g: Game, i: int) -> tuple:
+    """Where a human is, world units."""
+    a = g.hr[i] >> 4
+    return tuple(m16(c, a) >> 14 for c in g.hd[i])
+
+
+def ship_axes(ship) -> tuple:
+    """The ship's frame: forward h, side (h x u), up u, 1.14."""
+    u = tuple(c >> 14 for c in ship.u)
+    h = tuple(c >> 14 for c in ship.h)
+    side = ((h[1] * u[2] - h[2] * u[1]) >> 14, (h[2] * u[0] - h[0] * u[2]) >> 14, (h[0] * u[1] - h[1] * u[0]) >> 14)
+    return h, side, u
+
+
+def ship_frame_offset(ship, p) -> tuple:
+    """A point's offset from the ship in its frame (forward, side, up), world units."""
+    rel = [a - b for a, b in zip(p, ship_point(ship))]
+    return tuple(dot28(rel, axis) >> 14 for axis in ship_axes(ship))
+
+
+def in_tractor(ship, i: int, g: Game) -> bool:
+    """Is human i in the tractor beam's cone under the ship?"""
+    rel = [a - b for a, b in zip(human_point(g, i), ship_point(ship))]
+    u = tuple(c >> 14 for c in ship.u)
+    below = -(dot28(rel, u) >> 14)
+    if below < -TRACTOR_CAPTURE or below > TRACTOR_RANGE:
+        return False
+    lat = [r + (m16(uc, below) >> 14) for r, uc in zip(rel, u)]
+    reach = TRACTOR_BASE + (m16(max(0, below), TRACTOR_TAN) >> 14)
+    return dot28(lat, lat) <= m16(reach, reach)
+
+
+def human_reeled(g: Game, ship, i: int) -> None:
+    """A human in the tractor beam: held in the ship's frame and reeled in; caught as cargo
+    within TRACTOR_CAPTURE (+250); let fall if the ship is destroyed."""
+    if ship is None or not flying(g):
+        g.humans[i] = FALLING
+        g.hdrop[i] = g.hr[i]
+        g.hv[i] = 0
+        return
+    k = g.hk[i]
+    d0 = isqrt(dot28(k, k))
+    d1 = max(0, d0 - TRACTOR_PULL)
+    k = tuple(idiv(m16(c, d1), d0, 15) for c in k) if d0 > 0 else (0, 0, 0)
+    g.hk[i] = k
+    h, side, u = ship_axes(ship)
+    p = [sp + ((m16(hc, k[0]) + m16(sc, k[1]) + m16(uc, k[2])) >> 14)
+         for sp, hc, sc, uc in zip(ship_point(ship), h, side, u)]
+    r = isqrt(dot28(p, p))
+    g.hr[i] = r * 16
+    g.hd[i] = tuple(idiv(c << 14, r, 15) for c in p)
+    if d1 < TRACTOR_CAPTURE:
+        g.humans[i] = CARGO
+        g.cargo = i
+        g.score += SCORE_CAUGHT
 
 
 def kill_raider(g: Game, r: Raider) -> None:
@@ -485,22 +581,41 @@ NHUMANS = 24
 RAIDER_WORDS = 12               # state, d (3), alt, target, carrying, phase, ground, wander (3)
 PARTICLE_WORDS = 8              # x, y, z, vx, vy, vz, life, colour
 BLOCK = dict(RNG=0, FRAME=4, FRAME3=8, LOST=12, SCORE=16, DEAD=20, INVULN=24, LIVES=28, SHOWN=32,
-             COOL=36, BEAM=40, BEAM_A=44, BEAM_B=56, SPAWN=68)
+             COOL=36, BEAM=40, BEAM_A=44, BEAM_B=56, CARGO=68, SAVED=72, SPAWN=76)
 BLOCK["HUMANS"] = BLOCK["SPAWN"] + 4 * NSHIPS
 BLOCK["HD"] = BLOCK["HUMANS"] + 4 * NHUMANS
 BLOCK["HR"] = BLOCK["HD"] + 12 * NHUMANS
 BLOCK["HV"] = BLOCK["HR"] + 4 * NHUMANS
 BLOCK["HDROP"] = BLOCK["HV"] + 4 * NHUMANS
-BLOCK["RAIDERS"] = BLOCK["HDROP"] + 4 * NHUMANS
-BLOCK["PARTICLES"] = BLOCK["RAIDERS"] + 4 * RAIDER_WORDS * MAX_RAIDERS
+BLOCK["HK"] = BLOCK["HDROP"] + 4 * NHUMANS
+
+
+def arm_immediate(v: int) -> bool:
+    """Is v an ARM data-processing immediate (8 bits rotated right by an even amount)?"""
+    return any(((v << r | v >> (32 - r)) & 0xFFFFFFFF) < 256 for r in range(0, 32, 2))
+
+
+def section(after: int) -> int:
+    """The first word offset from ``after`` that the ARM can add as an immediate."""
+    while not arm_immediate(after):
+        after += 4
+    return after
+
+
+BLOCK["RAIDERS"] = section(BLOCK["HK"] + 12 * NHUMANS)
+BLOCK["PARTICLES"] = section(BLOCK["RAIDERS"] + 4 * RAIDER_WORDS * MAX_RAIDERS)
 BLOCK_BYTES = BLOCK["PARTICLES"] + 4 * PARTICLE_WORDS * MAX_PARTICLES
+assert all(arm_immediate(v) for v in BLOCK.values())
 
 
 def block_words(g: Game) -> list[int]:
     out = [g.rng - (1 << 32) if g.rng >= 1 << 31 else g.rng, g.frame, g.frame3, g.lost, g.score, g.dead,
-           g.invuln, g.lives, g.shown, g.cool, g.beam, *g.beam_a, *g.beam_b, *g.spawn, *g.humans, *[c for d in g.hd for c in d], *g.hr, *g.hv, *g.hdrop]
+           g.invuln, g.lives, g.shown, g.cool, g.beam, *g.beam_a, *g.beam_b, g.cargo, g.saved, *g.spawn, *g.humans,
+           *[c for d in g.hd for c in d], *g.hr, *g.hv, *g.hdrop, *[c for k in g.hk for c in k]]
+    out += [0] * (BLOCK["RAIDERS"] // 4 - len(out))
     for r in g.raiders:
         out += [r.state, *r.d, r.alt, r.target, r.carrying, r.phase, r.ground, *r.wander]
+    out += [0] * (BLOCK["PARTICLES"] // 4 - len(out))
     for p in g.particles:
         out += p
     return out
@@ -511,11 +626,12 @@ def game_from_words(words: list[int]) -> Game:
     n = NHUMANS
     g = Game(rng=words[0] & 0xFFFFFFFF, frame=words[1], frame3=words[2], lost=words[3], score=words[4],
              dead=words[5], invuln=words[6], lives=words[7], shown=words[8], cool=words[9], beam=words[10],
-             beam_a=tuple(words[11:14]), beam_b=tuple(words[14:17]),
+             beam_a=tuple(words[11:14]), beam_b=tuple(words[14:17]), cargo=words[17], saved=words[18],
              spawn=list(words[at("SPAWN"):at("SPAWN") + NSHIPS]), humans=list(words[at("HUMANS"):at("HUMANS") + n]),
              hd=[tuple(words[at("HD") + 3 * i:at("HD") + 3 * i + 3]) for i in range(n)],
              hr=list(words[at("HR"):at("HR") + n]), hv=list(words[at("HV"):at("HV") + n]),
-             hdrop=list(words[at("HDROP"):at("HDROP") + n]))
+             hdrop=list(words[at("HDROP"):at("HDROP") + n]),
+             hk=[tuple(words[at("HK") + 3 * i:at("HK") + 3 * i + 3]) for i in range(n)])
     k = at("RAIDERS")
     for _ in range(MAX_RAIDERS):
         w = words[k:k + RAIDER_WORDS]
@@ -549,7 +665,11 @@ def write_asm_tables(dirpath, world: World) -> None:
                   KEY_FIRE=KEY_FIRE, KEY_HUD=KEY_HUD, LASER_COOL=LASER_COOL, LASER_SHOW=LASER_SHOW,
                   LASER_SAMPLES=LASER_SAMPLES, LASER_REFINE=LASER_REFINE, LASER_HIT2=LASER_HIT2,
                   LASER_ALT_SHIFT=LASER_ALT_SHIFT,
-                  GROUND=GROUND, CARRIED=CARRIED, LOST=LOST, FALLING=FALLING, MOVED=MOVED,
+                  GROUND=GROUND, CARRIED=CARRIED, LOST=LOST, FALLING=FALLING, MOVED=MOVED, TRACTOR=TRACTOR,
+                  CARGO=CARGO, SCORE_CAUGHT=SCORE_CAUGHT, SCORE_DELIVERED=SCORE_DELIVERED,
+                  TRACTOR_RANGE=TRACTOR_RANGE, TRACTOR_TAN=TRACTOR_TAN, TRACTOR_BASE=TRACTOR_BASE,
+                  TRACTOR_PULL=TRACTOR_PULL, TRACTOR_CAPTURE=TRACTOR_CAPTURE, CARGO_BELOW=CARGO_BELOW,
+                  DELIVER=DELIVER,
                   **{f"G_{k}": v for k, v in BLOCK.items()}, G_BYTES=BLOCK_BYTES)
     lines += [f"        .equ    {k}, {v}" for k, v in consts.items()]
     lines.append("g_ships:                                @ direction (1.14), dock (world), dock height (A16)")
@@ -559,7 +679,7 @@ def write_asm_tables(dirpath, world: World) -> None:
     lines.append("g_aims:                                 @ the laser's (cos, sin) by height step")
     lines += [f"        .word   {c}, {sn}" for c, sn in LASER_AIMS]
     lines.append("g_bursts:                               @ count, speed, colours (4 bytes, 0 past the last)")
-    for colours, n, base in (SHIP_BURST, RAIDER_BURST, HUMAN_BURST):
+    for colours, n, base in (SHIP_BURST, RAIDER_BURST, HUMAN_BURST, DELIVERY_BURST):
         cs = list(colours) + [0] * (4 - len(colours))
         lines.append(f"        .word   {n}, {base}")
         lines.append(f"        .byte   {q(cs)}")

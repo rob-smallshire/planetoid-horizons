@@ -78,6 +78,13 @@
         add     \rd, \rd, \t3
         .endm
 
+@ rd -> human ri's direction (in the block).
+        .macro  human_dir rd, ri
+        add     \rd, r12, #G_HD
+        add     \rd, \rd, \ri, lsl #3
+        add     \rd, \rd, \ri, lsl #2
+        .endm
+
 game_frame:
         stmfd   r13!, {r10, r12, r14}
         ldr     r0, =gv
@@ -132,13 +139,40 @@ r_loop: add     r9, r12, #G_RAIDERS
 r_next: add     r8, r8, #1
         cmp     r8, #MAX_RAIDERS
         blo     r_loop
-        mov     r8, #0                  @ the falling humans
+        mov     r8, #0                  @ the humans: in the tractor beam, falling, cargo
 h_loop: add     r0, r12, #G_HUMANS
         ldr     r0, [r0, r8, lsl #2]
-        cmp     r0, #FALLING
-        moveq   r0, r8
-        bleq    human_falls
-        add     r8, r8, #1
+        cmp     r0, #TRACTOR
+        bne     1f
+        mov     r0, r8
+        bl      human_reeled
+        b       h_next
+1:      cmp     r0, #FALLING
+        bne     2f
+        mov     r0, r8
+        bl      tractor_takes           @ caught by the beam?
+        beq     h_next
+        mov     r0, r8
+        bl      human_falls
+        b       h_next
+2:      cmp     r0, #CARGO
+        bne     h_next
+        ldr     r9, =gv
+        ldr     r9, [r9, #GV_FLIGHT]
+        cmp     r9, #0
+        beq     h_next
+        human_dir r1, r8                @ under the ship
+        .irp    c, 0, 4, 8
+        ldr     r0, [r9, #FL_U + \c]
+        mov     r0, r0, asr #14
+        str     r0, [r1, #\c]
+        .endr
+        ldr     r0, [r9, #FL_ALT]
+        ldr     r1, =CARGO_BELOW
+        sub     r0, r0, r1
+        add     r1, r12, #G_HR
+        str     r0, [r1, r8, lsl #2]
+h_next: add     r8, r8, #1
         cmp     r8, #NHUMANS
         blo     h_loop
         add     r0, r12, #G_PARTICLES   @ the particles
@@ -240,8 +274,53 @@ ship_frame:
         ldr     r0, [r9, #FL_GROUND]    @ below the ground: destroyed
         ldr     r1, [r9, #FL_ALT]
         cmp     r1, r0, lsl #4
-        ldmgefd r13!, {pc}
+        bge     4f
         bl      kill_ship
+        ldmfd   r13!, {pc}
+4:      ldr     r2, [r12, #G_CARGO]     @ with cargo, low: delivered
+        cmp     r2, #0
+        ldmltfd r13!, {pc}
+        sub     r1, r1, r0, lsl #4
+        ldr     r3, =DELIVER
+        cmp     r1, r3
+        ldmgefd r13!, {pc}
+        mvn     r3, #0
+        str     r3, [r12, #G_CARGO]
+        add     r3, r12, #G_HUMANS
+        mov     r1, #MOVED
+        str     r1, [r3, r2, lsl #2]
+        human_dir r3, r2                @ set down beneath the ship
+        .irp    c, 0, 4, 8
+        ldr     r1, [r9, #FL_U + \c]
+        mov     r1, r1, asr #14
+        str     r1, [r3, #\c]
+        .endr
+        add     r1, r12, #G_HR
+        mov     r4, r0, lsl #4
+        str     r4, [r1, r2, lsl #2]
+        ldr     r1, [r12, #G_SCORE]
+        add     r1, r1, #SCORE_DELIVERED
+        str     r1, [r12, #G_SCORE]
+        ldr     r1, [r12, #G_SAVED]
+        add     r1, r1, #1
+        str     r1, [r12, #G_SAVED]
+        .irp    c, 0, 4, 8              @ its burst on the ground
+        ldr     r1, [r3, #\c]
+        qmul    r1, r1, r0, r4, r5
+        mov     r1, r1, asr #14
+        .if     \c == 0
+        mov     r6, r1
+        .elseif \c == 4
+        mov     r7, r1
+        .else
+        mov     r8, r1
+        .endif
+        .endr
+        mov     r4, r6
+        mov     r5, r7
+        mov     r6, r8
+        ldr     r0, =g_bursts + 3 * BURST_BYTES
+        bl      explode_at
         ldmfd   r13!, {pc}
 
 
@@ -553,7 +632,8 @@ ship_point:
 
 @ R9 -> the flight block: the ship destroyed. Corrupts R0-R8.
 kill_ship:
-        stmfd   r13!, {r9, r14}
+        stmfd   r13!, {r14}
+        stmfd   r13!, {r9}
         bl      ship_point
         ldr     r0, =g_bursts           @ the ship's burst
         bl      explode_at
@@ -562,7 +642,30 @@ kill_ship:
         ldr     r0, [r12, #G_LIVES]
         sub     r0, r0, #1
         str     r0, [r12, #G_LIVES]
-        ldmfd   r13!, {r9, pc}
+        ldmfd   r13!, {r9}
+        ldr     r2, [r12, #G_CARGO]     @ its cargo falls
+        cmp     r2, #0
+        ldmltfd r13!, {pc}
+        mvn     r0, #0
+        str     r0, [r12, #G_CARGO]
+        add     r0, r12, #G_HUMANS
+        mov     r1, #FALLING
+        str     r1, [r0, r2, lsl #2]
+        human_dir r3, r2
+        .irp    c, 0, 4, 8
+        ldr     r1, [r9, #FL_U + \c]
+        mov     r1, r1, asr #14
+        str     r1, [r3, #\c]
+        .endr
+        ldr     r0, [r9, #FL_ALT]
+        add     r1, r12, #G_HR
+        str     r0, [r1, r2, lsl #2]
+        add     r1, r12, #G_HDROP
+        str     r0, [r1, r2, lsl #2]
+        add     r1, r12, #G_HV
+        mov     r0, #0
+        str     r0, [r1, r2, lsl #2]
+        ldmfd   r13!, {pc}
 
 @ GV_REC -> a raider: if it is still about and the ship flies, not invulnerable,
 @ within reach of it: both destroyed. Corrupts R0-R9.
@@ -645,6 +748,246 @@ kill_raider:
         str     r0, [r9, #R_TARGET]
         str     r0, [r9, #R_CARRY]
         ldmfd   r13!, {pc}
+
+
+@ R9 -> the flight block -> tv: the ship's frame h, side (h x u), u (1.14),
+@ and its point (world units). Corrupts R0-R8.
+ship_axes:
+        stmfd   r13!, {r14}
+        ldr     r8, =tv
+        .irp    c, 0, 4, 8
+        ldr     r0, [r9, #FL_H + \c]
+        mov     r0, r0, asr #14
+        str     r0, [r8, #\c]
+        ldr     r0, [r9, #FL_U + \c]
+        mov     r0, r0, asr #14
+        str     r0, [r8, #24 + \c]
+        .endr
+        ldmia   r8, {r0, r1, r2}        @ h
+        add     r3, r8, #24
+        ldmia   r3, {r3, r4, r5}        @ u
+        qmul    r6, r1, r5, r8, r14     @ side = h x u, each component >> 14
+        qmul    r7, r2, r4, r8, r14
+        sub     r6, r6, r7
+        mov     r6, r6, asr #14
+        ldr     r8, =tv
+        str     r6, [r8, #12]
+        qmul    r6, r2, r3, r8, r14
+        qmul    r7, r0, r5, r8, r14
+        sub     r6, r6, r7
+        mov     r6, r6, asr #14
+        ldr     r8, =tv
+        str     r6, [r8, #16]
+        qmul    r6, r0, r4, r8, r14
+        qmul    r7, r1, r3, r8, r14
+        sub     r6, r6, r7
+        mov     r6, r6, asr #14
+        ldr     r8, =tv
+        str     r6, [r8, #20]
+        bl      ship_point
+        ldr     r8, =tv + 36
+        stmia   r8, {r4, r5, r6}
+        ldmfd   r13!, {pc}
+
+@ R0 = a falling human: if the ship flies, has no cargo, and the human is in the
+@ tractor beam's cone: held (TRACTOR), its offset in the ship's frame; EQ. Else
+@ NE. Corrupts R0-R10.
+tractor_takes:
+        stmfd   r13!, {r8, r14}
+        mov     r10, r0
+        ldr     r9, =gv
+        ldr     r9, [r9, #GV_FLIGHT]
+        cmp     r9, #0
+        beq     t_no
+        bl      flying
+        bne     t_no
+        ldr     r0, [r12, #G_CARGO]
+        cmp     r0, #0
+        bge     t_no
+        bl      ship_axes
+        bl      human_rel               @ rel = it - the ship (tw)
+        ldr     r0, =tw                 @ below = -(rel . u) >> 14
+        ldr     r1, =tv + 24
+        dot28   r7, r0, r1, r2, r3, r4, r5
+        mov     r7, r7, asr #14
+        rsb     r7, r7, #0
+        ldr     r1, =TRACTOR_CAPTURE
+        cmn     r7, r1
+        blt     t_no
+        ldr     r1, =TRACTOR_RANGE
+        cmp     r7, r1
+        bgt     t_no
+        ldr     r0, =tw                 @ lat = rel + u below >> 14
+        ldr     r1, =tv + 24
+        mov     r6, #0
+1:      ldr     r2, [r1, r6]
+        qmul    r2, r2, r7, r3, r4
+        ldr     r3, [r0, r6]
+        add     r3, r3, r2, asr #14
+        str     r3, [r0, r6]
+        add     r6, r6, #4
+        cmp     r6, #12
+        blo     1b
+        dot28   r5, r0, r0, r1, r2, r3, r4 @ |lat|^2
+        movs    r0, r7                  @ reach = BASE + (max(0, below) tan) >> 14
+        movlt   r0, #0
+        ldr     r1, =TRACTOR_TAN
+        qmul    r0, r0, r1, r2, r3
+        mov     r0, r0, asr #14
+        add     r0, r0, #TRACTOR_BASE
+        qmul    r0, r0, r0, r2, r3
+        cmp     r5, r0
+        bgt     t_no
+        add     r0, r12, #G_HUMANS      @ held
+        mov     r1, #TRACTOR
+        str     r1, [r0, r10, lsl #2]
+        add     r0, r12, #G_HV
+        mov     r1, #0
+        str     r1, [r0, r10, lsl #2]
+        bl      human_rel               @ its offset: rel . h, side, u (>> 14)
+        add     r8, r12, #G_HK
+        add     r8, r8, r10, lsl #3
+        add     r8, r8, r10, lsl #2
+        ldr     r6, =tv
+        mov     r7, #3
+2:      ldr     r0, =tw
+        dot28   r1, r0, r6, r2, r3, r4, r5
+        mov     r1, r1, asr #14
+        str     r1, [r8], #4
+        add     r6, r6, #12
+        subs    r7, r7, #1
+        bne     2b
+        cmp     r0, r0
+        ldmfd   r13!, {r8, pc}
+t_no:   movs    r0, #1
+        ldmfd   r13!, {r8, pc}
+
+@ R10 = a human, tv the ship's frame: tw = its point - the ship's (world).
+@ Corrupts R0-R5.
+human_rel:
+        add     r0, r12, #G_HR
+        ldr     r1, [r0, r10, lsl #2]
+        mov     r1, r1, asr #4
+        human_dir r0, r10
+        ldr     r4, =tw
+        .irp    c, 0, 4, 8
+        ldr     r2, [r0, #\c]
+        qmul    r2, r2, r1, r3, r5
+        mov     r2, r2, asr #14
+        ldr     r3, =tv + 36 + \c
+        ldr     r3, [r3]
+        sub     r2, r2, r3
+        str     r2, [r4, #\c]
+        .endr
+        mov     pc, r14
+
+@ R0 = a human in the tractor beam: reeled in, held in the ship's frame; cargo
+@ when near (+250); falling if the ship no longer flies. Corrupts R0-R10.
+human_reeled:
+        stmfd   r13!, {r8, r14}
+        mov     r10, r0
+        ldr     r9, =gv
+        ldr     r9, [r9, #GV_FLIGHT]
+        cmp     r9, #0
+        beq     1f
+        bl      flying
+        beq     2f
+1:      add     r0, r12, #G_HUMANS      @ let fall
+        mov     r1, #FALLING
+        str     r1, [r0, r10, lsl #2]
+        add     r0, r12, #G_HR
+        ldr     r1, [r0, r10, lsl #2]
+        add     r0, r12, #G_HDROP
+        str     r1, [r0, r10, lsl #2]
+        add     r0, r12, #G_HV
+        mov     r1, #0
+        str     r1, [r0, r10, lsl #2]
+        ldmfd   r13!, {r8, pc}
+2:      add     r8, r12, #G_HK          @ its offset: d0 = |k|, d1 = max(0, d0 - PULL)
+        add     r8, r8, r10, lsl #3
+        add     r8, r8, r10, lsl #2
+        dot28   r0, r8, r8, r1, r2, r3, r4
+        bl      isqrt
+        mov     r7, r0                  @ d0
+        ldr     r1, =TRACTOR_PULL
+        subs    r6, r0, r1
+        movlt   r6, #0                  @ d1
+        mov     r5, #0                  @ k = k d1 / d0 (0 if d0 is)
+3:      ldr     r0, [r8, r5]
+        cmp     r7, #0
+        moveq   r0, #0
+        beq     4f
+        qmul    r0, r0, r6, r1, r2
+        stmfd   r13!, {r5}
+        movs    r4, r0
+        rsbmi   r0, r0, #0
+        mov     r1, r7
+        bl      udiv15
+        cmp     r4, #0
+        rsblt   r0, r0, #0
+        ldmfd   r13!, {r5}
+4:      str     r0, [r8, r5]
+        add     r5, r5, #4
+        cmp     r5, #12
+        blo     3b
+        stmfd   r13!, {r6}
+        bl      ship_axes               @ its point: the ship + h k0 + side k1 + u k2
+        add     r8, r12, #G_HK
+        add     r8, r8, r10, lsl #3
+        add     r8, r8, r10, lsl #2
+        ldr     r6, =tv
+        mov     r7, #0
+5:      ldr     r0, [r6, r7]            @ h_c k0 + side_c k1 + u_c k2
+        ldr     r1, [r8]
+        qmul    r0, r0, r1, r2, r3
+        add     r1, r6, #12
+        ldr     r1, [r1, r7]
+        ldr     r2, [r8, #4]
+        qmul    r1, r1, r2, r3, r4
+        add     r0, r0, r1
+        add     r1, r6, #24
+        ldr     r1, [r1, r7]
+        ldr     r2, [r8, #8]
+        qmul    r1, r1, r2, r3, r4
+        add     r0, r0, r1
+        add     r1, r6, #36
+        ldr     r1, [r1, r7]
+        add     r0, r1, r0, asr #14
+        ldr     r1, =tw
+        str     r0, [r1, r7]
+        add     r7, r7, #4
+        cmp     r7, #12
+        blo     5b
+        ldr     r1, =tw                 @ its height and direction
+        dot28   r0, r1, r1, r2, r3, r4, r5
+        bl      isqrt
+        mov     r5, r0
+        add     r1, r12, #G_HR
+        mov     r0, r0, lsl #4
+        str     r0, [r1, r10, lsl #2]
+        human_dir r8, r10
+        ldr     r7, =tw
+        mov     r6, #0
+6:      ldr     r0, [r7, r6]
+        mov     r1, r5
+        bl      sdiv15
+        str     r0, [r8, r6]
+        add     r6, r6, #4
+        cmp     r6, #12
+        blo     6b
+        ldmfd   r13!, {r6}              @ near enough: cargo
+        ldr     r1, =TRACTOR_CAPTURE
+        cmp     r6, r1
+        ldmgefd r13!, {r8, pc}
+        add     r0, r12, #G_HUMANS
+        mov     r1, #CARGO
+        str     r1, [r0, r10, lsl #2]
+        str     r10, [r12, #G_CARGO]
+        ldr     r0, [r12, #G_SCORE]
+        add     r0, r0, #SCORE_CAUGHT
+        str     r0, [r12, #G_SCORE]
+        ldmfd   r13!, {r8, pc}
+        .ltorg
 
 @ R0 = a falling human: drifting down, to land, or to die if dropped from too
 @ high. Corrupts R0-R7.
@@ -888,12 +1231,6 @@ rand_range:
         add     r0, r1, r0, asr #15
         mov     pc, r14
 
-@ R8 = a human -> R10 -> its direction (in the block). Corrupts nothing else.
-        .macro  human_dir rd, ri
-        add     \rd, r12, #G_HD
-        add     \rd, \rd, \ri, lsl #3
-        add     \rd, \rd, \ri, lsl #2
-        .endm
 
 @ GV_REC -> a raider, GV_K its slot: its frame. Corrupts R0-R10.
 raider_frame:
@@ -1246,6 +1583,8 @@ patrol_step:
 gv:     .space  56
 lv:     .space  72                      @ the laser: u, h, start, d, end, unit
 lw:     .space  12
+tv:     .space  48                      @ the ship's frame: h, side, u, its point
+tw:     .space  12
 g_lsamp:                                @ the laser's samples along it, 0.12
         .word   341, 682, 1024, 1365, 1706, 2048, 2389, 2730, 3072, 3413, 3754, 4096
 wv:     .space  12

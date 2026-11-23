@@ -22,9 +22,10 @@ GAME_DIRPATH = Path(__file__).resolve().parents[1]
 GEOMETRY_FILEPATH = GAME_DIRPATH / "data" / "planetoid-1.geometry.json"
 
 
-def played(frames: int, every: int, alt: float = 1.2, dive_every: int = 0):
+def played(frames: int, every: int, alt: float = 1.2, dive_every: int = 0, rescue_at: int = -1):
     """The demo route flown (diving into the terrain for 100 frames in every dive_every, if
-    any) and the game played: (pose, ship, ground, game) every ``every`` frames."""
+    any; at frame rescue_at, a human dropped just beneath the ship, for the tractor beam) and
+    the game played: (pose, ship, ground, game) every ``every`` frames."""
     doc = json.loads(GEOMETRY_FILEPATH.read_text())
     g = Geometry.load(GEOMETRY_FILEPATH)
     rad = Radial.from_geometry(doc)
@@ -43,6 +44,10 @@ def played(frames: int, every: int, alt: float = 1.2, dive_every: int = 0):
                     keys = F.KEY_DOWN | F.KEY_THRUST
                 ground = F.tick(s, keys, lambda d: radius(rad, d))
                 tick += 1
+        if f == rescue_at:
+            game.humans[7] = GR.FALLING
+            game.hd[7] = F.hi(s.u)
+            game.hr[7] = game.hdrop[7] = s.alt - round(0.08 * GR.A16)
         GR.game_frame(game, w, s, ground, keys)
         if f % every == every - 1:
             out.append((F.camera_pose(s), F.ship_from_words(F.block_words(s)), ground,
@@ -68,7 +73,7 @@ def test_arm_matches_the_reference(tmp_path, capsys):
     from phgame.armgeom import CTX, Layout, context, geometry_blob
     from phgame.armtime import ArmBench
     from phgame.emu import Machine
-    g, rad, w, frames = played(1000, 2, dive_every=500)  # (every 2nd: within the cached tests' VMAX)
+    g, rad, w, frames = played(1000, 2, dive_every=500, rescue_at=100)
     sprites = game_sprites()
     hz = HR.horizon(rad, w.humans)
     from phgame import motherships_ref as MS

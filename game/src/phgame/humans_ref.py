@@ -399,6 +399,7 @@ def write_asm_tables(dirpath, humans: list[Human], rad) -> None:
              f"        .equ    PARTICLE_BYTES, {4 * GR.PARTICLE_WORDS}",
              f"        .equ    FALLING, {GR.FALLING}",
              f"        .equ    MOVED, {GR.MOVED}",
+             f"        .equ    TRACTOR, {GR.TRACTOR}",
              f"        .equ    CROSS_UP, {round(0.003 * S)}",
              "human_table:"]
     for k in range(0, len(words), HUMAN_WORDS):

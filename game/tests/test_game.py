@@ -84,7 +84,24 @@ def scenario_collide(rad, w):
     return g, s, lambda f: demo_keys(2 * f)
 
 
-@pytest.mark.parametrize("scenario", [scenario_play, scenario_collide])
+def scenario_rescue(rad, w):
+    """A human falling just beneath the ship: held by the tractor beam, reeled in (cargo),
+    delivered by diving low; then more falling and the ship destroyed with cargo."""
+    from phgame import flight_ref as F
+    g = GR.new_game(w)
+    s = F.Ship.start(alt=1.2)
+    g.invuln = 0
+    for i, below in ((7, 0.08), (8, 0.12)):
+        g.humans[i] = GR.FALLING
+        g.hd[i] = F.hi(s.u)
+        g.hr[i] = g.hdrop[i] = s.alt - round(below * GR.A16)
+
+    def keys(f):
+        return F.KEY_DOWN if 30 <= f < 75 or 300 <= f < 400 else (F.KEY_UP if 75 <= f < 120 else 0)
+    return g, s, keys
+
+
+@pytest.mark.parametrize("scenario", [scenario_play, scenario_collide, scenario_rescue])
 def test_scenarios(scenario):
     """The scenarios do what they are for, in the reference."""
     from phgame import flight_ref as F
@@ -103,14 +120,17 @@ def test_scenarios(scenario):
         seen |= {("particles", any(p[6] for p in g.particles))}
     if scenario is scenario_play:
         assert ("lives", 0) in seen and ("dead", True) in seen and ("beam", True) in seen
-    else:
+    elif scenario is scenario_collide:
         assert {("human", GR.MOVED), ("human", GR.FALLING), ("particles", True)} <= seen
         assert g.score >= GR.SCORE_RAIDER
+    else:
+        assert {("human", GR.TRACTOR), ("human", GR.CARGO), ("human", GR.MOVED)} <= seen
+        assert g.saved >= 1 and g.score >= GR.SCORE_CAUGHT + GR.SCORE_DELIVERED
 
 
 @pytest.mark.emulator
 @pytest.mark.skipif(not os.environ.get("BEEBIUM_AES_SERVER"), reason="BEEBIUM_AES_SERVER not set")
-@pytest.mark.parametrize("scenario", [None, scenario_play, scenario_collide])
+@pytest.mark.parametrize("scenario", [None, scenario_play, scenario_collide, scenario_rescue])
 def test_arm_matches_the_reference(tmp_path, capsys, scenario):
     """The ARM's game frame and the reference's, frame by frame: their blocks, and the ship's
     fields a return sets. (No scenario: the game without a ship.)"""

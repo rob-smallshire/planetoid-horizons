@@ -750,9 +750,8 @@ o_humans:                               @ then the humans falling, or standing w
         ldr     r2, [r0, #OV_GAME]
         add     r3, r2, #G_HUMANS
         ldr     r3, [r3, r1, lsl #2]
-        cmp     r3, #FALLING
-        cmpne   r3, #MOVED
-        bne     1b
+        cmp     r3, #FALLING            @ (falling, moved, held by the beam, cargo)
+        blo     1b
         add     r3, r2, #G_HD
         add     r3, r3, r1, lsl #3
         add     r3, r3, r1, lsl #2
@@ -1305,28 +1304,10 @@ x_none: ldr     r0, =ev                 @ the laser's beam, while it shows
         cmp     r1, #0
         beq     l_none
         add     r0, r8, #G_BEAM_A
-        bl      cam_point
-        add     r0, r10, #CTX_A
-        stmia   r0, {r5, r6, r7}
-        ldr     r0, =ev
-        ldr     r8, [r0, #0]
-        add     r0, r8, #G_BEAM_B
-        bl      cam_point
-        add     r0, r10, #CTX_B
-        stmia   r0, {r5, r6, r7}
-        bl      clip_camera
-        cmp     r0, #0
-        blt     l_none
-        add     r0, r10, #CTX_A
-        ldmia   r0, {r5, r6, r7}
-        bl      project
-        mov     r4, r5, asr #4          @ x0 | y0 << 8
-        mov     r1, r6, asr #4
-        orr     r4, r4, r1, lsl #8
-        stmfd   r13!, {r4}
-        add     r0, r10, #CTX_B
-        ldmia   r0, {r5, r6, r7}
-        bl      project
+        add     r1, r8, #G_BEAM_B
+        bl      world_line
+        bne     l_none
+        stmfd   r13!, {r0}
         ldr     r0, =ev                 @ white and yellow by turns
         ldr     r8, [r0, #0]
         ldr     r0, [r8, #G_FRAME]
@@ -1334,13 +1315,64 @@ x_none: ldr     r0, =ev                 @ the laser's beam, while it shows
         movne   r0, #7
         moveq   r0, #3
         bl      emit_marker
-        ldmfd   r13!, {r4}
-        mov     r5, r5, asr #4
-        mov     r6, r6, asr #4
-        orr     r0, r4, r5, lsl #16
-        orr     r0, r0, r6, lsl #24
+        ldmfd   r13!, {r0}
         bl      emit_line
-l_none: mov     r9, #1                  @ the particles, colour by colour
+l_none: ldr     r0, =ev                 @ the tractor beam: the ship to each human it holds
+        ldr     r7, [r0, #4]
+        ldr     r4, [r7, #FL_ALT]       @ the ship's point (etp)
+        mov     r4, r4, asr #4
+        ldr     r9, =etp
+        .irp    c, 0, 4, 8
+        ldr     r1, [r7, #FL_U + \c]
+        mov     r1, r1, asr #14
+        qmul    r1, r1, r4, r2, r3
+        mov     r1, r1, asr #14
+        str     r1, [r9, #\c]
+        .endr
+        mov     r1, #0
+        str     r1, [r0, #20]           @ the group's marker not yet out
+        str     r1, [r0, #24]           @ the human
+t_loop: ldr     r0, =ev
+        ldr     r1, [r0, #24]
+        cmp     r1, #HUMANS
+        bhs     t_done
+        add     r2, r1, #1
+        str     r2, [r0, #24]
+        ldr     r8, [r0, #0]
+        add     r2, r8, #G_HUMANS
+        ldr     r2, [r2, r1, lsl #2]
+        cmp     r2, #TRACTOR
+        bne     t_loop
+        add     r2, r8, #G_HR           @ its point (etq)
+        ldr     r4, [r2, r1, lsl #2]
+        mov     r4, r4, asr #4
+        add     r2, r8, #G_HD
+        add     r2, r2, r1, lsl #3
+        add     r2, r2, r1, lsl #2
+        ldr     r9, =etq
+        .irp    c, 0, 4, 8
+        ldr     r1, [r2, #\c]
+        qmul    r1, r1, r4, r3, r5
+        mov     r1, r1, asr #14
+        str     r1, [r9, #\c]
+        .endr
+        ldr     r0, =etp
+        ldr     r1, =etq
+        bl      world_line
+        bne     t_loop
+        ldr     r1, =ev
+        ldr     r2, [r1, #20]
+        cmp     r2, #0
+        bne     1f
+        mov     r2, #1
+        str     r2, [r1, #20]
+        stmfd   r13!, {r0}
+        mov     r0, #CYAN
+        bl      emit_marker
+        ldmfd   r13!, {r0}
+1:      bl      emit_line
+        b       t_loop
+t_done: mov     r9, #1                  @ the particles, colour by colour
 p_colour:
         ldr     r0, =ev
         str     r9, [r0, #16]
@@ -1402,6 +1434,43 @@ p_next: ldr     r0, =ev
         cmp     r9, #8
         blo     p_colour
         bl      line_count
+        ldmfd   r13!, {pc}
+
+
+@ R0 -> a world point, R1 -> another: the line between them clipped and
+@ projected as the terrain's (objects_ref.world_line): EQ and R0 = the line
+@ (x0 | y0 << 8 | x1 << 16 | y1 << 24), else NE. Corrupts R1-R9.
+world_line:
+        stmfd   r13!, {r14}
+        str     r1, [r13, #-4]!
+        bl      cam_point
+        add     r0, r10, #CTX_A
+        stmia   r0, {r5, r6, r7}
+        ldr     r0, [r13], #4
+        bl      cam_point
+        add     r0, r10, #CTX_B
+        stmia   r0, {r5, r6, r7}
+        bl      clip_camera
+        cmp     r0, #0
+        blt     9f
+        add     r0, r10, #CTX_A
+        ldmia   r0, {r5, r6, r7}
+        bl      project
+        mov     r4, r5, asr #4          @ x0 | y0 << 8
+        mov     r1, r6, asr #4
+        orr     r4, r4, r1, lsl #8
+        stmfd   r13!, {r4}
+        add     r0, r10, #CTX_B
+        ldmia   r0, {r5, r6, r7}
+        bl      project
+        ldmfd   r13!, {r4}
+        mov     r5, r5, asr #4
+        mov     r6, r6, asr #4
+        orr     r0, r4, r5, lsl #16
+        orr     r0, r0, r6, lsl #24
+        cmp     r0, r0
+        ldmfd   r13!, {pc}
+9:      movs    r0, #1
         ldmfd   r13!, {pc}
 
 @ R5 R6 R7 = a camera point: on the screen (humans_ref.on_screen) and projected
@@ -1467,4 +1536,6 @@ ptmp:   .space  36                      @ a point's values: the order, then 8
 stmp:   .space  20
 ev:     .space  28                      @ effect_lines' variables
 exu:    .space  12
+etp:    .space  12
+etq:    .space  12
 boxes:  .fill   4 * NPYR, 4, -1         @ stamp (never a frame's, at first), x least, most, y least
