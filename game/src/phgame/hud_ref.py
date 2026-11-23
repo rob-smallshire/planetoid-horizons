@@ -11,7 +11,7 @@ list (the host draws them with the terrain's, colour by colour after markers):
   motherships (magenta), raiders (green; blinking yellow while carrying), humans not taken
   (yellow), and the ship (white, at the centre), with its foot;
   a contact at p is at (-p . left, p . h) / (|p| + p . u) (tan(theta / 2) along its bearing);
-* the altimeter at column 134 (0.95-1.45 R over rows 28-4), its ticks, the terrain beneath
+* the altimeter at column 134 (0.95-1.70 R over rows 28-4), its ticks, the terrain beneath
   the ship (red), the ship's marker (white; blinking red under 0.02 R of clearance);
 * the score (six yellow digits), lives (white marks), humans left (H and two digits, green),
   the speed bar (cyan; magenta in reverse); GAME OVER, PLANET LOST.
@@ -35,7 +35,6 @@ BLUE, RED, GREEN, YELLOW, MAGENTA, CYAN, WHITE = 4, 1, 2, 3, 5, 6, 7
 CX, CY = 80, 15
 RULE = 31                       # the HUD's bottom row
 ALT_BOT = 28                    # the altimeter's row at 0.95 R (and 4 at 1.45 R)
-ALT_K = 2 * (ALT_BOT - 4)       # rows = m16((x16 - Q95) >> 2, ALT_K) >> 15, rounded
 STICK = 9                       # a stick's height: (r - S) >> STICK: 16 pixels a radius
 AX16 = round(56 / ((4 / 3) * (256 / 160)) * 16)    # 26.25 pixels, in 16ths
 BY16 = 13 * 16
@@ -47,7 +46,10 @@ for _k in range(16):
 
 ALT_X = 134
 Q95 = round(0.95 * A16)
-ALT_MAX = round(1.45 * A16)
+ALT_TOP = 1.70                  # the scale's top, R (the ceiling, 1.65, and a little)
+ALT_MAX = round(ALT_TOP * A16)
+ALT_K = round((ALT_BOT - 4) * 4 * 32768 / (ALT_MAX - Q95))  # rows = m16((x16 - Q95) >> 2, ALT_K) >> 15, rounded
+ALT_TICKS = 7                   # every 0.1 R from 1.0 (wider) to 1.6
 WARN = round(0.02 * A16)
 
 FONT = {
@@ -99,7 +101,7 @@ def text(s: str, x: int, y: int) -> list:
 
 
 def row_of(x16: int) -> int:
-    """The altimeter's row for a height (A16): ALT_BOT at 0.95 R, 4 at 1.45 R."""
+    """The altimeter's row for a height (A16): ALT_BOT at 0.95 R, 4 at ALT_TOP."""
     x16 = min(max(x16, Q95), ALT_MAX)
     return ALT_BOT - ((m16((x16 - Q95) >> 2, ALT_K) + (1 << 14)) >> 15)
 
@@ -198,7 +200,7 @@ def static_lines() -> list:
     """The HUD's blue lines that never change: the rule, the ellipse, the altimeter's scale
     and ticks (the first of hud_items, in order)."""
     out = [(0, RULE, 159, RULE)] + ELLIPSE + [(ALT_X, 4, ALT_X, ALT_BOT)]
-    for k in range(5):
+    for k in range(ALT_TICKS):
         y = row_of(round((1.0 + 0.1 * k) * A16))
         out.append((ALT_X - 2 if k == 0 else ALT_X - 1, y, ALT_X - 1, y))
         if k == 0:

@@ -50,7 +50,8 @@ def test_block_round_trip():
 
 
 def scenario_play(rad, w):
-    """The ship flown and dived into the terrain now and then: deaths, returns, game over."""
+    """The ship flown, climbing and dived into the terrain now and then, firing: deaths,
+    returns, game over."""
     from phgame import flight_ref as F
     from phgame.live import demo_keys
     from phgame.radial_ref import radius
@@ -59,7 +60,8 @@ def scenario_play(rad, w):
 
     def keys(f):
         fire = GR.KEY_FIRE if f % 100 < 60 else 0
-        return (F.KEY_DOWN | F.KEY_THRUST if f % 400 > 300 else demo_keys(2 * f)) | fire
+        climb = F.KEY_UP if 250 <= f % 400 < 290 else 0      # (firing nose-up too)
+        return (F.KEY_DOWN | F.KEY_THRUST if f % 400 > 300 else demo_keys(2 * f) | climb) | fire
     return g, s, keys
 
 
@@ -115,11 +117,14 @@ def test_scenarios(scenario):
             for _ in range(2):
                 ground = F.tick(s, keys(f), lambda d: radius(rad, d))
         GR.game_frame(g, w, s, ground, keys(f))
+        if g.beam == GR.LASER_SHOW:
+            seen.add(("fired", F.ship_pitch(s)))
         seen |= {("dead", g.dead > 0), ("lives", g.lives), *(("human", h) for h in g.humans)}
         seen |= {("beam", g.beam > 0)}
         seen |= {("particles", any(p[6] for p in g.particles))}
     if scenario is scenario_play:
         assert ("lives", 0) in seen and ("dead", True) in seen and ("beam", True) in seen
+        assert {("fired", -1), ("fired", 0), ("fired", 1)} <= seen, seen  # diving, level, climbing
     elif scenario is scenario_collide:
         assert {("human", GR.MOVED), ("human", GR.FALLING), ("particles", True)} <= seen
         assert g.score >= GR.SCORE_RAIDER

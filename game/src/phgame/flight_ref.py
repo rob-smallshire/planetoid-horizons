@@ -31,7 +31,13 @@ The camera: with its yaw locked to the heading, the prototype's look-at from
 behind and above reduces to a forward vector f = h cos p - u sin p, pitched
 down by p, with right r = h x u and up r x f. p comes from a table of the
 ship's clearance (the prototype's pitch for the ground cross, never shallower
-than the base view's), less a term in the smoothed climb rate.
+than the base view's), less a term in the smoothed rate of climb. From LOW_FROM
+to the ceiling it blends (by k, a table of the camera's altitude: 0 to 1,
+eased) to the low camera: LOW_TOP above the ship, LOW_BACK behind, pitched by
+LOW_PITCH (framing the ship at row LOW_ROW).
+
+Soft landing: touching the terrain slower than SOFT_SPEED over it sets the ship
+down on it (landed: its sprite and beam level); faster, the game destroys it.
 """
 
 from __future__ import annotations
@@ -57,7 +63,9 @@ SPEED_TO_ANGLE = round(2 ** 19 / TICK_HZ / 65536 * 65536)  # speed (2^-16 rad/s)
 TURN = round(math.radians(40) / TICK_HZ * 2 ** 19)  # 2^-19 rad a tick at full bank
 MAX_CLIMB = round(0.25 * S * SUB / TICK_HZ)        # alt units a tick
 MAX_DESCENT = round(0.18 * S * SUB / TICK_HZ)
-ALT_MIN, ALT_MAX = S * SUB, round(1.45 * S * SUB)  # 1.0 R, the ceiling
+CEILING = 1.65
+ALT_MIN, ALT_MAX = S * SUB, round(CEILING * S * SUB)  # 1.0 R, the ceiling
+SOFT_SPEED = round(0.05 * 65536)                   # rad/s, 2^-16: slower, touching down is landing
 
 
 def ease_factor(lag: float) -> int:
@@ -86,6 +94,23 @@ def _pitch_float(h: float) -> float:
 
 
 PITCH_TABLE = [round(_pitch_float(k * CLEAR_STEP / S) * ONE) for k in range(66)]  # 2^-14 rad
+
+LOW_FROM, LOW_TOP, LOW_BACK, LOW_ROW = 1.2, 0.06, 0.35, 150
+
+
+def _low_pitch() -> float:
+    vhalf = math.atan(math.tan(math.radians(HFOV_DEG) / 2) / NDC_ASPECT)
+    return math.atan(math.tan(vhalf) * (128 - LOW_ROW) / 128) + math.atan(LOW_TOP / LOW_BACK)
+
+
+def _low_k(x: float) -> float:
+    t = min(1.0, max(0.0, x / ((CEILING - LOW_FROM) * S)))
+    return t * t * (3 - 2 * t)
+
+
+LOW_PITCH = round(_low_pitch() * ONE)                 # 2^-14 rad
+LOW_TABLE = [round(_low_k(j * CLEAR_STEP) * ONE) for j in range(61)]  # k (1.14) by the camera's height
+LOW_MAX = CLEAR_STEP * (len(LOW_TABLE) - 2)           # world units above LOW_FROM: k is 1 beyond
 SIN_TABLE = [round(math.sin((k - 32) / 64) * ONE) for k in range(130)]  # at 1/64 rad from -0.5
 COS_TABLE = [round(math.cos((k - 32) / 64) * ONE) for k in range(130)]
 
@@ -168,6 +193,8 @@ class Ship:
     cam_alt: int = round(1.2 * S * SUB)
     cam_clear: int = round(0.15 * S * SUB)
     cam_climb: int = 0
+    rate: int = 0         # the altitude's change in the last tick (the camera pitches with it)
+    landed: int = 0       # 1 while set down on the terrain (soft landing)
 
     @classmethod
     def start(cls, u=(0.3, 0.8, 0.5), alt: float = 1.2) -> "Ship":
@@ -196,6 +223,7 @@ def tick(s: Ship, keys: int, ground) -> int:
         s.speed = m16(s.speed, DRAG) >> 14
     climb_cmd = (MAX_CLIMB if keys & KEY_UP else 0) - (MAX_DESCENT if keys & KEY_DOWN else 0)
     s.climb = ease(s.climb, climb_cmd, EASE_CLIMB)
+    alt0 = s.alt
     s.alt = min(ALT_MAX, max(ALT_MIN, s.alt + s.climb))
     # turn about u, then advance along the great circle
     w = tuple(c << 14 for c in cross14(hi(s.u), hi(s.h)))  # u x h (its precision is the turn's)
@@ -209,10 +237,16 @@ def tick(s: Ship, keys: int, ground) -> int:
     s.h = renormalise28(tuple(c - scale28(uc, d, 28) for c, uc in zip(h, s.u)))
     if callable(ground):
         ground = ground(hi(s.u))
-    # the camera's smoothed altitude, clearance and climb rate
+    # soft landing: slow enough, touching the terrain sets the ship down on it
+    s.landed = int(s.alt <= ground * SUB and abs(s.speed) < SOFT_SPEED)
+    if s.landed:
+        s.alt = ground * SUB
+        s.climb = max(0, s.climb)
+    s.rate = s.alt - alt0
+    # the camera's smoothed altitude, clearance and rate of climb
     s.cam_alt = ease(s.cam_alt, s.alt, EASE_CAM_ALT, 2)
     s.cam_clear = ease(s.cam_clear, s.cam_alt - ground * SUB, EASE_CAM_CLEAR, 2)
-    s.cam_climb = ease(s.cam_climb, s.climb, EASE_CAM_CLIMB)
+    s.cam_climb = ease(s.cam_climb, s.rate, EASE_CAM_CLIMB)
     return ground
 
 
@@ -222,6 +256,9 @@ def camera_pose(s: Ship) -> dict:
     clear = max(0, s.cam_clear >> 4)                           # world units
     clear = min(clear, CLEAR_STEP * (len(PITCH_TABLE) - 2))
     p = table_lerp(PITCH_TABLE, clear >> 6, clear & 63, 6)
+    x = min(max(0, (s.cam_alt >> 4) - round(LOW_FROM * S)), LOW_MAX)
+    k = table_lerp(LOW_TABLE, x >> 6, x & 63, 6)           # the low camera's share
+    p += m16(LOW_PITCH - p, k) >> 14
     p -= m16(s.cam_climb, CLIMB_TO_PITCH) >> 13
     sp, cp = sin_cos14(p)
     u, h = hi(s.u), hi(s.h)
@@ -229,14 +266,24 @@ def camera_pose(s: Ship) -> dict:
     r = cross14(h, u)
     up = cross14(r, f)
     back = round(CAM_BACK * S) + (m16(clear, round(0.4 * ONE)) >> 14)
-    lift = (s.cam_alt >> 4) + round(CAM_UP * S)
+    back += m16(round(LOW_BACK * S) - back, k) >> 14
+    lift = (s.cam_alt >> 4) + round(CAM_UP * S) + (m16(round(LOW_TOP * S) - round(CAM_UP * S), k) >> 14)
     eye = tuple((m16(uc, lift) - m16(hc, back)) >> 14 for uc, hc in zip(u, h))
     return {"eye": list(eye), "basis": [list(r), list(up), list(f)]}
 
 
+def ship_pitch(s: Ship) -> int:
+    """The ship's sprite (and beam) pitch: 1 climbing, -1 diving (beyond a quarter of the
+    maximum rate either way), 0 level or landed."""
+    if s.landed:
+        return 0
+    return 1 if s.climb > MAX_CLIMB // 4 else -1 if s.climb < -(MAX_DESCENT // 4) else 0
+
+
 # the flight block, as arm/flight.s keeps the ship (word offsets x 4)
 BLOCK = dict(U=0, H=12, ALT=24, SPEED=28, BANK=32, CLIMB=36, CAM_ALT=40, CAM_CLEAR=44, CAM_CLIMB=48,
-             KEYS=52, GROUND=56, W=64, HR=76, UN=88, H2=100, RADIAL=112)
+             KEYS=52, GROUND=56, W=64, HR=76, UN=88, H2=100, RADIAL=112, RATE=116, LANDED=120,
+             LOWK=124)                            # (LOWK: camera_pose's scratch)
 BLOCK_BYTES = 128
 
 
@@ -248,7 +295,7 @@ def block_words(s: Ship, keys: int = 0, ground: int = S, radial: int = 0) -> lis
     w[0:3], w[3:6] = s.u, s.h
     for name, v in (("ALT", s.alt), ("SPEED", s.speed), ("BANK", s.bank), ("CLIMB", s.climb),
                     ("CAM_ALT", s.cam_alt), ("CAM_CLEAR", s.cam_clear), ("CAM_CLIMB", s.cam_climb),
-                    ("KEYS", keys), ("GROUND", ground)):
+                    ("KEYS", keys), ("GROUND", ground), ("RATE", s.rate), ("LANDED", s.landed)):
         w[BLOCK[name] // 4] = v
     return w
 
@@ -256,7 +303,8 @@ def block_words(s: Ship, keys: int = 0, ground: int = S, radial: int = 0) -> lis
 def ship_from_words(w: list[int]) -> Ship:
     g = lambda name: w[BLOCK[name] // 4]
     return Ship(u=tuple(w[0:3]), h=tuple(w[3:6]), alt=g("ALT"), speed=g("SPEED"), bank=g("BANK"), climb=g("CLIMB"),
-                cam_alt=g("CAM_ALT"), cam_clear=g("CAM_CLEAR"), cam_climb=g("CAM_CLIMB"))
+                cam_alt=g("CAM_ALT"), cam_clear=g("CAM_CLEAR"), cam_climb=g("CAM_CLIMB"), rate=g("RATE"),
+                landed=g("LANDED"))
 
 
 def write_asm_tables(dirpath) -> None:
@@ -268,12 +316,15 @@ def write_asm_tables(dirpath) -> None:
                   EASE_CAM_CLEAR=EASE_CAM_CLEAR, EASE_CAM_CLIMB=EASE_CAM_CLIMB, CLIMB_TO_PITCH=CLIMB_TO_PITCH,
                   CLEAR_MAX=CLEAR_STEP * (len(PITCH_TABLE) - 2), CAM_BACK=round(CAM_BACK * S),
                   CAM_BACK_PER_CLEAR=round(0.4 * ONE), CAM_UP=round(CAM_UP * S),
+                  SOFT_SPEED=SOFT_SPEED, LOW_FROM=round(LOW_FROM * S), LOW_MAX=LOW_MAX, LOW_PITCH=LOW_PITCH,
+                  LOW_BACK=round(LOW_BACK * S), LOW_TOP=round(LOW_TOP * S),
                   KEY_LEFT=KEY_LEFT, KEY_RIGHT=KEY_RIGHT, KEY_UP=KEY_UP, KEY_DOWN=KEY_DOWN,
                   KEY_THRUST=KEY_THRUST, KEY_REVERSE=KEY_REVERSE)
     consts.update({f"FL_{k}": v for k, v in BLOCK.items()})
     lines = ["@ Generated by phgame.flight_ref.write_asm_tables: do not edit."]
     lines += [f"        .equ    {k}, {v}" for k, v in consts.items()]
-    for name, table in (("pitch_table", PITCH_TABLE), ("sin_table", SIN_TABLE), ("cos_table", COS_TABLE)):
+    for name, table in (("pitch_table", PITCH_TABLE), ("low_table", LOW_TABLE), ("sin_table", SIN_TABLE),
+                        ("cos_table", COS_TABLE)):
         lines.append(f"{name}:")
         for i in range(0, len(table), 8):
             lines.append("        .word   " + ", ".join(str(v) for v in table[i:i + 8]))

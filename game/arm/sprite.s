@@ -66,13 +66,17 @@ ship_sprite:
         cmp     r7, #0
         ble     9f                      @ behind the camera
         bl      project                 @ -> X16 Y16 iz
-        mov     r4, #0                  @ the kind: climbing, diving or level
+        mov     r4, #0                  @ the kind: climbing, diving or level (or landed)
+        ldr     r0, [r12, #SHIP_FL_LANDED]
+        cmp     r0, #0
+        bne     1f
         ldr     r0, [r12, #FL_CLIMB]
         ldr     r1, =SHIP_CLIMBING
         cmp     r0, r1
         movgt   r4, #5
         cmn     r0, #SHIP_DIVING
         movlt   r4, #10
+1:
         ldr     r0, [r12, #FL_BANK]     @ the rotation: 2 - round(2 bank)
         mov     r0, r0, lsl #1
         add     r0, r0, #1 << 13

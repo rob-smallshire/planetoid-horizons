@@ -338,7 +338,8 @@ ship_frame:
 
 
 @ R9 -> the flight block: the laser fired, as game_ref.fire_laser: from the ship
-@ along the chord to LASER_RANGE of arc ahead at its altitude; stopped by the
+@ LASER_LEN straight along its nose (the heading, tilted up or down with the
+@ nose-up and nose-down sprites: flight_ref.ship_pitch); stopped by the
 @ terrain (LASER_SAMPLES inside tests, then LASER_REFINE halvings) or the
 @ nearest raider within reach (destroyed). Corrupts R0-R10.
 fire_laser:
@@ -352,33 +353,41 @@ fire_laser:
         mov     r0, r0, asr #14
         str     r0, [r10, #12 + \c]
         .endr
-        ldr     r0, [r9, #FL_ALT]       @ its aim: by the height's step
-        sub     r1, r0, #1 << 17        @ (A16)
-        movs    r1, r1, asr #LASER_ALT_SHIFT
-        movlt   r1, #0
-        cmp     r1, #31
-        movgt   r1, #31
-        ldr     r2, =g_aims
-        add     r2, r2, r1, lsl #3
-        ldmia   r2, {r7, r8}            @ cos, sin
+        ldr     r7, =LASER_COS          @ its tilt (sine): with the nose
+        ldr     r8, =LASER_SIN
+        ldr     r0, [r9, #FL_LANDED]
+        cmp     r0, #0
+        movne   r8, #0                  @ landed: level
+        bne     l_tilted
+        ldr     r0, [r9, #FL_CLIMB]
+        ldr     r1, =LASER_CLIMBING
+        cmp     r0, r1
+        bgt     l_tilted                @ climbing: up
+        ldr     r1, =LASER_DIVING
+        cmn     r0, r1
+        rsblt   r8, r8, #0              @ diving: down
+        movge   r8, #0                  @ else level
+l_tilted:
+        ldr     r0, [r9, #FL_ALT]
         mov     r6, r0, asr #4          @ a, world units
         mov     r5, #0
-1:      ldr     r0, [r10, r5]           @ start = u a; d = (u cos + h sin) a - start
+1:      ldr     r0, [r10, r5]           @ start = u a; d = (h cos + u sin) LASER_LEN
         qmul    r1, r0, r6, r2, r3
         mov     r1, r1, asr #14
         add     r4, r10, r5
         str     r1, [r4, #24]
-        qmul    r0, r0, r7, r2, r3
+        qmul    r0, r0, r8, r2, r3
         ldr     r2, [r4, #12]
-        qmul    r2, r2, r8, r3, r4
+        qmul    r2, r2, r7, r3, r4
         add     r0, r0, r2
         mov     r0, r0, asr #14
-        qmul    r0, r0, r6, r2, r3
+        ldr     r2, =LASER_LEN
+        qmul    r0, r0, r2, r3, r4
         mov     r0, r0, asr #14
         add     r4, r10, r5
+        str     r0, [r4, #36]           @ d
+        add     r0, r0, r1
         str     r0, [r4, #48]           @ (the far end, as the end so far)
-        sub     r0, r0, r1
-        str     r0, [r4, #36]
         add     r5, r5, #4
         cmp     r5, #12
         blo     1b

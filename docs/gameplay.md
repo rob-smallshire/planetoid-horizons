@@ -45,9 +45,19 @@ An oblique chase camera, above and behind the ship
   a further 0.4 h and pitches down just enough that the point beneath the
   ship stays within 80% of the screen height. The pitch is never shallower
   than the base view's.
-* **Pitch follows climb.** The view pitches up with the smoothed climb rate
-  (lag 0.3 s): 15° at full climb (0.25 R/s), about 11° down at full descent.
-  Climbing brings raiders and motherships above into view.
+* **Pitch follows climb.** The view pitches up with the smoothed rate of
+  climb (lag 0.3 s): 15° at full climb (0.25 R/s), about 11° down at full
+  descent. Climbing brings raiders and motherships above into view. It is
+  the altitude's actual rate, not the command (which, at the ceiling or on
+  the ground, goes on holding the nose up or down).
+* **The low camera** (`?cam=classic` turns it off; decisions.md, "a camera
+  that levels with the ship"). From 1.2 R to the ceiling the camera blends,
+  by k (0 to 1, smoothstep in the camera's altitude), from the view above to
+  one 0.06 R above the ship and 0.35 R behind it (from 0.20 R and
+  0.35 + 0.4 h), its pitch linearly to the one that frames the ship at row
+  150 from there. The camera stays above the ship's level (a level beam runs
+  up the screen) and below the motherships (at most about 1.745 R). The
+  horizon sinks out of view above about 1.5 R: up there the view is sky.
 * The camera's up vector is the radial direction at the ship.
 
 ## Flight
@@ -65,31 +75,34 @@ circles. There are no global directions.
   with the camera behind it, so raiders that slip between the camera and the
   ship can be brought back into the line of fire.
 * **Climb** (K up, M down): the climb rate eases (lag 0.25 s) towards
-  +0.25 R/s or -0.18 R/s, else 0. Altitude is clamped to [1.0, 1.45] R
-  (1.45 is the ceiling).
+  +0.25 R/s or -0.18 R/s, else 0. Altitude is clamped to [1.0, 1.65] R
+  (1.65 is the ceiling; `?cam=classic`: 1.45).
 * Each tick: turn h about u, then advance along the great circle by
   speed × dt, re-orthonormalising u and h.
 * **Terrain assist** (A toggles): looks along the predicted path (direction of
   travel, the turn included) for max(0.05, |speed| × 1.5) R in 10 steps,
   and climbs to stay 0.04 R above the highest terrain found (gain 3, within
   the climb limits).
-* **Collision**: below the terrain at u (the exact radial height), the ship
-  is destroyed, unless invulnerable.
+* **Soft landing**: touching the terrain at under 0.05 rad/s over it, the
+  ship is set down on it (and shown level) rather than destroyed, at any rate
+  of descent; K lifts off.
+* **Collision**: below the terrain at u (the exact radial height), faster,
+  the ship is destroyed, unless invulnerable.
 * **Death**: an explosion; 2 s later the ship reappears at
   max(1.25, terrain + 0.1) R, stopped, invulnerable for 2 s (it blinks).
   Three lives.
 
 ## Weapons
 
-* **Laser** (L; at most one shot every 0.2 s): a straight beam (it does not
-  follow the curvature), aimed along the chord to the point at the ship's
-  own altitude 0.8 R of arc ahead, about 20° below level at cruise. A truly
-  level beam climbs away from the falling-away surface (by mid-range it is
-  about 0.1 R above anything at your altitude) and, with the camera pitched
-  down, its vanishing point was above the screen. The beam stops at terrain
-  (marched in steps of 0.008 R through the radial index) or at the first
-  raider within 0.03 R of it. It is drawn for 0.12 s, alternating white and
-  yellow.
+* **Laser** (L; at most one shot every 0.2 s): a straight beam 0.5 R long
+  along the nose: the heading (tangent to the planetoid) when level, tilted
+  12° up while the nose-up sprite shows and 12° down with the nose-down one
+  (a laser is straight: level, it rises away from the surface curving away
+  beneath it, ending at most about 0.07 R above your altitude). The beam
+  stops at terrain (marched in steps of 0.008 R through the radial index) or
+  at the first raider within 0.03 R of it. It is drawn for 0.12 s,
+  alternating white and yellow. (`?cam=classic`: 0.8 R along the chord to the
+  point at the ship's own altitude, about 20° below level at cruise.)
 * **Bomb** (semicolon; at most one every 0.6 s): released with the ship's velocity
   plus 0.6 R/s straight up, then falls under gravity of 0.45 R/s² towards
   the centre. It hits a mothership within 0.09 R (3 hits destroy one), a
@@ -145,7 +158,9 @@ Raiders pursue their mission and ignore the player.
 
 ## Motherships
 
-* Three, above the atmosphere at 1.65 R, beyond the ship's ceiling (1.45 R).
+* Three, above the atmosphere at 1.9 R, beyond the ship's ceiling (1.65 R);
+  a raider's captive is lost on reaching 1.78 R, the bottom of the game's
+  mothership (`?cam=classic`: at 1.65 R, ceiling 1.45 R, lost at 1.55 R).
 * Each drifts slowly about its own axis (0.015 rad/s).
 * Three bomb hits destroy one: +1000. They can only be reached with lofted
   bombs.
@@ -201,7 +216,7 @@ Raiders pursue their mission and ignore the player.
   humans yellow; the ship a white stick of its own altitude. Coverage does
   not depend on altitude.
 * **Altimeter**: a vertical blue scale at column 134, rows 4–28 (the prototype 4–57), covering
-  0.95–1.45 R, ticks every 0.1 R (wider at 1.0). A red bar shows the terrain
+  0.95–1.70 R, ticks every 0.1 R (wider at 1.0). A red bar shows the terrain
   height beneath the ship; a white marker the ship's altitude, blinking red
   when clearance is under 0.02 R.
 * **Score**: six yellow digits, top left. Below: lives (white marks), humans
@@ -240,9 +255,10 @@ Raiders pursue their mission and ignore the player.
 * Raiders don't hunt the player, and docking takes them out of play.
 * Released humans drift down slowly instead of falling ballistically, and
   are caught by an irrevocable tractor beam.
-* The laser is aimed down along the level chord, not along the tangent.
+* The laser fires along the nose: level, along the tangent; tilted with the
+  nose-up and nose-down sprites.
 * The camera's yaw is locked to the heading; its pitch follows altitude
-  clearance and climb rate.
+  clearance and climb rate; high up it drops to the ship's level.
 * A ground cross (and optional drop line) and the altimeter give height cues.
 
 ## Not yet in the prototype

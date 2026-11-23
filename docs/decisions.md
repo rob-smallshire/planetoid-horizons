@@ -2,7 +2,7 @@
 
 A log of decisions taken, newest first, with the evidence behind them.
 
-## 2026-11-23: soft landings, and a 0.5 R beam (on trial in the prototype)
+## 2026-11-23: soft landings, and a 0.5 R beam (the prototype, then the game)
 
 Setting a rescued human down on a steep pyramid was too hard: delivery comes 0.06 R above
 the ground, and the ship, still descending or drifting into the slope, then crashes. Now
@@ -14,7 +14,7 @@ The beam is 0.5 R long, not 0.8: straight and tangent when level, it ends at mos
 0.07 R above your altitude at the ceiling (0.18 R at 0.8), so level shots hit raiders at
 your height along all of it.
 
-## 2026-11-23: a camera that levels with the ship (on trial in the prototype)
+## 2026-11-23: a camera that levels with the ship (the prototype, then the game)
 
 The user's idea: high up, the chase camera need not look down on the ship, and a lower camera
 shows the motherships above. In the prototype (labs/prototype; `?cam=classic` for the old
@@ -27,11 +27,14 @@ ship's level, so that a level beam runs up the screen into the distance (one pla
 around the sphere sits below the ship's level, and every beam then runs down the screen).
 The horizon sinks 54 degrees below level at 1.65 R, so above about 1.5 R the view is sky
 only (the user: acceptable). The camera pitches with the ship's actual rate of climb, not
-the command, which at the ceiling holds the nose up.
+the command, which at the ceiling holds the nose up. The pitch blends linearly to the low
+camera's (within 6 rows of keeping the ship's row on a line; one multiply on the ARM), and
+the game does it all bit for bit (flight_ref, flight.s: a second table, of k by the camera's
+altitude). Soft landing is part of the flight tick, so the camera's rate is measured after it.
 
 The beam leaves along the nose (the user: a laser is straight, so level it is tangent to the
 planetoid at the ship, and rises away from a surface that curves away): level (the heading) when the ship is, 12 degrees up while the
-nose-up sprite shows, down with the nose-down one; 0.8 R straight. From the ceiling, raised,
+nose-up sprite shows, down with the nose-down one; 0.5 R straight (first 0.8). From the ceiling, raised,
 it reaches about 1.82 R, above the motherships' bottom, so every raider can be shot. (The
 classic beam aimed along the chord to the point 0.8 R ahead at the ship's altitude, which
 dips 13 degrees below level at 1.65 R.) The HUD is the game's 32 rows.

@@ -74,13 +74,15 @@ CARGO_BELOW = round(0.025 * A16)  # cargo hangs this far below the ship
 DELIVER = round(0.06 * A16)      # flown this low with cargo: delivered
 
 KEY_FIRE, KEY_HUD = 64, 128     # the host's keys byte: L, H (after flight_ref's six)
-LASER_RANGE = 0.8                # R of arc ahead, at the ship's altitude: the beam's far end
+LASER_RANGE = 0.5                # R: the beam's length, straight along the nose
+LASER_TILT = math.radians(12)    # the nose's pitch: the beam's, up climbing, down diving (flight_ref.ship_pitch)
+LASER_LEN = round(LASER_RANGE * S)
+LASER_COS, LASER_SIN = round(math.cos(LASER_TILT) * (1 << 14)), round(math.sin(LASER_TILT) * (1 << 14))
 LASER_COOL = 3                   # frames between shots (0.24 s; the prototype's 0.2 s)
 LASER_SHOW = 2                   # frames a beam is drawn
 LASER_SAMPLES = 12               # points along it tested for terrain; then
 LASER_REFINE = 3                 # halvings towards the first inside
 LASER_HIT2 = round(0.03 * S) ** 2
-LASER_ALT_SHIFT = 11             # the aim's table: by (alt - A16) >> this (2048 A16 a step)
 
 MAX_PARTICLES = 48
 RED, GREEN_C, YELLOW, BLUE, MAGENTA, CYAN, WHITE = 1, 2, 3, 4, 5, 6, 7
@@ -330,17 +332,6 @@ def ship_frame(g: Game, world: "World", ship, ground: int, keys: int) -> None:
             explode(g, [m16(c, ground) >> 14 << 4 for c in g.hd[i]], *DELIVERY_BURST)
 
 
-def laser_aim(alt16: int) -> tuple[int, int]:
-    """(cos, sin) 1.14 of the beam's arc at a height: LASER_RANGE of arc at its middle."""
-    k = max(0, alt16 - A16) >> LASER_ALT_SHIFT
-    alt = (A16 + (k << LASER_ALT_SHIFT) + (1 << LASER_ALT_SHIFT - 1)) / A16
-    phi = LASER_RANGE / alt
-    return round(math.cos(phi) * (1 << 14)), round(math.sin(phi) * (1 << 14))
-
-
-LASER_AIMS = [laser_aim(A16 + (k << LASER_ALT_SHIFT)) for k in range(32)]
-
-
 def inside_terrain(world: "World", x) -> bool:
     """Is the point x (world units) inside the terrain: beneath every core plane of its cell,
     or inside one of the cell's pyramids (within its walls, beneath its gauges)?"""
@@ -358,17 +349,18 @@ def inside_terrain(world: "World", x) -> bool:
 
 
 def fire_laser(g: Game, world: "World", ship) -> None:
-    """The beam: from the ship along the chord to the point LASER_RANGE of arc ahead at its
-    altitude; stopped by the terrain (the first of LASER_SAMPLES points inside, then
+    """The beam: from the ship LASER_RANGE straight along its nose (the heading, tangent to the
+    planetoid, tilted LASER_TILT up or down with the nose-up and nose-down sprites; the user:
+    a laser is straight); stopped by the terrain (the first of LASER_SAMPLES points inside, then
     LASER_REFINE halvings) or the nearest raider within reach of it (destroyed)."""
     u = tuple(c >> 14 for c in ship.u)
     h = tuple(c >> 14 for c in ship.h)
     a = ship.alt >> 4
-    cos14, sin14 = LASER_AIMS[min(31, max(0, ship.alt - A16) >> LASER_ALT_SHIFT)]
+    from . import flight_ref as F
+    sin14 = LASER_SIN * F.ship_pitch(ship)
     start = tuple(m16(c, a) >> 14 for c in u)
-    far = tuple(m16((m16(uc, cos14) + m16(hc, sin14)) >> 14, a) >> 14 for uc, hc in zip(u, h))
-    d = [b - a_ for a_, b in zip(start, far)]
-    end = far
+    d = [m16((m16(hc, LASER_COS) + m16(uc, sin14)) >> 14, LASER_LEN) >> 14 for uc, hc in zip(u, h)]
+    end = tuple(s_ + c for s_, c in zip(start, d))
     prev = 0
     for i in range(1, LASER_SAMPLES + 1):
         t = (i << 12) // LASER_SAMPLES                      # 0.12
@@ -671,7 +663,9 @@ def write_asm_tables(dirpath, world: World) -> None:
                   MAX_PARTICLES=MAX_PARTICLES, PARTICLE_BYTES=4 * PARTICLE_WORDS,
                   KEY_FIRE=KEY_FIRE, KEY_HUD=KEY_HUD, LASER_COOL=LASER_COOL, LASER_SHOW=LASER_SHOW,
                   LASER_SAMPLES=LASER_SAMPLES, LASER_REFINE=LASER_REFINE, LASER_HIT2=LASER_HIT2,
-                  LASER_ALT_SHIFT=LASER_ALT_SHIFT,
+                  LASER_COS=LASER_COS, LASER_SIN=LASER_SIN, LASER_LEN=LASER_LEN,
+                  LASER_CLIMBING=_F().MAX_CLIMB // 4, LASER_DIVING=_F().MAX_DESCENT // 4,
+                  FL_LANDED=_F().BLOCK["LANDED"],
                   GROUND=GROUND, CARRIED=CARRIED, LOST=LOST, FALLING=FALLING, MOVED=MOVED, TRACTOR=TRACTOR,
                   CARGO=CARGO, SCORE_CAUGHT=SCORE_CAUGHT, SCORE_DELIVERED=SCORE_DELIVERED,
                   TRACTOR_RANGE=TRACTOR_RANGE, TRACTOR_TAN=TRACTOR_TAN, TRACTOR_BASE=TRACTOR_BASE,
@@ -683,8 +677,6 @@ def write_asm_tables(dirpath, world: World) -> None:
     lines += [f"        .word   {q(d)}, {q(k)}, {isqrt(dot28(k, k)) * 16}" for d, k in zip(world.ms_dirs, world.ms_docks)]
     lines.append("g_bob:")
     lines.append("        .word   " + q(BOB))
-    lines.append("g_aims:                                 @ the laser's (cos, sin) by height step")
-    lines += [f"        .word   {c}, {sn}" for c, sn in LASER_AIMS]
     lines.append("g_bursts:                               @ count, speed, colours (4 bytes, 0 past the last)")
     for colours, n, base in (SHIP_BURST, RAIDER_BURST, HUMAN_BURST, DELIVERY_BURST):
         cs = list(colours) + [0] * (4 - len(colours))
@@ -692,6 +684,11 @@ def write_asm_tables(dirpath, world: World) -> None:
         lines.append(f"        .byte   {q(cs)}")
     Path(dirpath).mkdir(parents=True, exist_ok=True)
     (Path(dirpath) / "game-tables.s").write_text("\n".join(lines) + "\n")
+
+
+def _F():
+    from . import flight_ref
+    return flight_ref
 
 
 def world_from(doc: dict, g, rad) -> World:

@@ -444,9 +444,6 @@ function update() {
     s.climb += ease(FLIGHT.climbLag) * (climbCmd - s.climb);
     const alt0 = s.alt;
     s.alt = clamp(s.alt + s.climb * DT, 1.0, FLIGHT.ceiling);
-    // the altitude's actual rate: the camera pitches with it (not the command, which at the
-    // ceiling or the ground goes on holding the nose up or down)
-    s.rate = CLASSIC ? s.climb : (s.alt - alt0) / DT;
     // turn and advance along the great circle
     s.h = rotateAbout(s.h, s.u, s.bank * FLIGHT.maxTurn * DT);
     const d = s.speed * DT;
@@ -464,6 +461,9 @@ function update() {
     s.landed = s.alt <= below && Math.abs(s.speed) < SOFT_SPEED;
     if (s.landed) { s.alt = below; s.climb = Math.max(0, s.climb); }
     else if (s.alt < below && s.invuln <= 0) killShip();
+    // the altitude's actual rate, landed or not: the camera pitches with it (not the command,
+    // which at the ceiling or on the ground goes on holding the nose up or down)
+    s.rate = CLASSIC ? s.climb : (s.alt - alt0) / DT;
     // deliver a rescued human by flying low
     if (s.cargo && s.alt - terrainR(s.u) < 0.06) {
       const h = s.cargo; h.d = s.u; h.r = terrainR(s.u); h.state = 'ground'; s.cargo = null;
@@ -706,10 +706,11 @@ function render() {
   // the eye in the ship's frame: ex along hc, ey along u from the planet's centre; above the
   // ship's level (so a level beam runs up the screen), and nearer, to stay below the motherships
   const up = CAM.up + (LOW.top - CAM.up) * k, ex = -(back + (LOW.back - back) * k), ey = s.camAlt + up;
-  // the ship's angle above the view's axis: the classic view's, blending to row LOW.row's
-  const shown0 = pitch0 - Math.atan(CAM.up / back);   // (as pitch below: the classic eye)
-  const shown1 = Math.atan(Math.tan(vhalf) * (H / 2 - LOW.row) / (H / 2));
-  const pitch = shown0 + (shown1 - shown0) * k - Math.atan2(s.camAlt - ey, -ex) - CAM.pitchPerClimb * s.camClimb;
+  // the pitch: the classic view's, blending to the one that frames the ship at row LOW.row
+  // from LOW.top above and LOW.back behind (linearly: within 6 rows of keeping the ship's row
+  // itself on a line, and a single multiply on the ARM)
+  const pitch1 = Math.atan(Math.tan(vhalf) * (H / 2 - LOW.row) / (H / 2)) + Math.atan(LOW.top / LOW.back);
+  const pitch = pitch0 + (pitch1 - pitch0) * k - CAM.pitchPerClimb * s.camClimb;
   const eye = add(mul(s.u, ey), mul(s.hc, ex));
   setCamera(eye, add(eye, sub(mul(s.hc, Math.cos(pitch)), mul(s.u, Math.sin(pitch)))), s.u);
 

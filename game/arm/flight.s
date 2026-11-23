@@ -5,7 +5,8 @@
 @ u, h as 1.28 vectors; alt, speed, bank, climb; the camera's smoothed
 @ altitude, clearance and climb; the keys; the terrain's radius beneath the
 @ ship, looked up after the move (radial.s) when FL_RADIAL points to the
-@ index), R11 = the quarter-squares table. Corrupts R0-R9.
+@ index; then soft landing, and the altitude's change, FL_RATE), R11 = the
+@ quarter-squares table. Corrupts R0-R9.
 @
 @ camera_pose: R12 -> the flight block, R10 = the renderer's context: writes
 @ the context's eye and basis (render.s CTX_EYE, CTX_BASIS). Corrupts R0-R9.
@@ -101,6 +102,7 @@ flight_tick:
         ease    r4, r0, r5, 0, r1, r2, r3
         str     r4, [r12, #FL_CLIMB]
         ldr     r0, [r12, #FL_ALT]
+        str     r0, [r12, #FL_RATE]     @ (the old altitude, for the rate)
         add     r0, r0, r4
         ldr     r1, =ALT_MIN
         cmp     r0, r1
@@ -190,7 +192,31 @@ flight_tick:
         bl      terrain_radius
         str     r0, [r12, #FL_GROUND]
 5:
-@ the camera's smoothed altitude, clearance and climb
+@ soft landing: touching the terrain slower than SOFT_SPEED sets the ship down on it
+        ldr     r0, [r12, #FL_ALT]
+        ldr     r1, [r12, #FL_GROUND]
+        mov     r1, r1, lsl #4
+        mov     r2, #0                  @ landed
+        cmp     r0, r1
+        bgt     6f
+        ldr     r3, [r12, #FL_SPEED]
+        cmp     r3, #0
+        rsblt   r3, r3, #0
+        ldr     r4, =SOFT_SPEED
+        cmp     r3, r4
+        bge     6f
+        mov     r2, #1
+        mov     r0, r1
+        str     r0, [r12, #FL_ALT]
+        ldr     r3, [r12, #FL_CLIMB]
+        cmp     r3, #0
+        movlt   r3, #0
+        str     r3, [r12, #FL_CLIMB]
+6:      str     r2, [r12, #FL_LANDED]
+        ldr     r1, [r12, #FL_RATE]     @ the rate: the altitude's change
+        sub     r0, r0, r1
+        str     r0, [r12, #FL_RATE]
+@ the camera's smoothed altitude, clearance and rate of climb
         ldr     r4, [r12, #FL_CAM_ALT]
         ldr     r0, [r12, #FL_ALT]
         ldr     r5, =EASE_CAM_ALT
@@ -203,7 +229,7 @@ flight_tick:
         ease    r4, r0, r5, 2, r1, r2, r3
         str     r4, [r12, #FL_CAM_CLEAR]
         ldr     r4, [r12, #FL_CAM_CLIMB]
-        ldr     r0, [r12, #FL_CLIMB]
+        ldr     r0, [r12, #FL_RATE]
         ldr     r5, =EASE_CAM_CLIMB
         ease    r4, r0, r5, 0, r1, r2, r3
         str     r4, [r12, #FL_CAM_CLIMB]
@@ -315,6 +341,23 @@ camera_pose:
         and     r2, r9, #63
         lerp    6
         mov     r8, r0
+        ldr     r1, [r12, #FL_CAM_ALT]  @ the low camera's share k, by the camera's height
+        ldr     r0, =LOW_FROM
+        rsb     r1, r0, r1, asr #4
+        cmp     r1, #0
+        movlt   r1, #0
+        ldr     r0, =LOW_MAX
+        cmp     r1, r0
+        movgt   r1, r0
+        and     r2, r1, #63
+        mov     r1, r1, lsr #6
+        ldr     r0, =low_table
+        lerp    6
+        str     r0, [r12, #FL_LOWK]
+        ldr     r1, =LOW_PITCH          @ the pitch, towards the low camera's
+        sub     r1, r1, r8
+        qmul    r1, r1, r0, r2, r3
+        add     r8, r8, r1, asr #14
         ldr     r0, [r12, #FL_CAM_CLIMB]
         ldr     r1, =CLIMB_TO_PITCH
         qmul    r0, r0, r1, r2, r3
@@ -376,9 +419,17 @@ camera_pose:
         qmul    r0, r0, r1, r2, r3
         ldr     r6, =CAM_BACK
         add     r6, r6, r0, asr #14     @ back
+        ldr     r8, [r12, #FL_LOWK]
+        ldr     r0, =LOW_BACK           @ towards the low camera's
+        sub     r0, r0, r6
+        qmul    r0, r0, r8, r2, r3
+        add     r6, r6, r0, asr #14
         ldr     r7, [r12, #FL_CAM_ALT]
         ldr     r0, =CAM_UP
         add     r7, r0, r7, asr #4      @ lift
+        ldr     r0, =LOW_TOP - CAM_UP   @ towards the low camera's
+        qmul    r0, r0, r8, r2, r3
+        add     r7, r7, r0, asr #14
         add     r9, r12, #FL_HR
         .irp    c, 0, 4, 8
         ldr     r0, [r9, #12 + \c]      @ u

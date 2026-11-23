@@ -317,15 +317,21 @@ heading.
   fps, so the dynamics are the prototype's tick for tick.
 * **The camera.** With its yaw locked, the prototype's look-at reduces to
   f = h cos p - u sin p, r = h x u, up = r x f. The pitch p is a table of the
-  ship's smoothed clearance, less a term in its smoothed climb rate; its sine
-  and cosine come from tables. Tables and constants are written from
-  `flight_ref` into the build (`flight-tables.s`).
+  ship's smoothed clearance, blended towards the low camera's by k (a table of
+  the camera's altitude: decisions.md, "a camera that levels with the ship"),
+  less a term in its smoothed rate of climb; its sine and cosine come from
+  tables. The eye's height and distance behind blend by k too. Tables and
+  constants are written from `flight_ref` into the build (`flight-tables.s`).
+* **Soft landing** is in the tick, after the ground's lookup: slower than
+  0.05 rad/s, touching the terrain sets the ship on it (`FL_LANDED`: the
+  sprite and the beam level); the rate of climb the camera follows is the
+  altitude's change after it (`FL_RATE`).
 * **Against the prototype.** `tests/oracle/prototype_flight.mjs` runs the
   prototype's own `game.js` headless under Node. Over 510 ticks of thrust,
   turns, climbs and reverse, the integer model stays within 0.0006 of its
   position, 0.0027 R of its eye and 0.0015 of its view direction.
-* **On the ARM.** Exactly the reference (500 scripted ticks); a tick takes at
-  most 0.38 ms.
+* **On the ARM.** Exactly the reference (950 scripted ticks, among them
+  landings and holding at the ceiling); a tick takes at most 0.38 ms.
 * **Live.** `live.s` with FLY flies the ship by the prototype's demo keys
   until the host sends real ones, at 1.36 R (the route clears every mountain
   by 0.045 R; nothing stops the ship yet): **13.02 fps**. The chase camera sees more
@@ -483,8 +489,8 @@ demo's last frame is pixel-exact.
   take it, carry it to the nearest mothership's dock, or patrol; within 0.035 R
   of the ship both die); the humans (held by the tractor beam, falling,
   cargo); the particles. The live program flies the ship only while it lives.
-* **The laser**: from the ship along the chord to 0.8 R of arc ahead at its
-  altitude; stopped by the terrain (12 exact inside-the-terrain tests along it,
+* **The laser**: from the ship 0.5 R straight along its nose (the heading;
+  tilted 12° with the nose-up and nose-down sprites); stopped by the terrain (12 exact inside-the-terrain tests along it,
   then 3 halvings) or the nearest raider within 0.03 R. Every 3 frames at most;
   drawn 2 frames, white and yellow by turns.
 * **Humans** keep their positions in the game; one that has moved (fallen,

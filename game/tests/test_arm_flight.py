@@ -44,6 +44,9 @@ def script():
     rng = random.Random(3)
     keys = [T] * 60 + [T | Z] * 80 + [T | X | K] * 50 + [C | Z] * 40 + [T | M] * 30 + [0] * 40
     keys += [rng.choice([0, T, T | Z, T | X, T | K, T | M, C, C | X, Z | K, X | M, T | C]) for _ in range(200)]
+    # up to the ceiling and held there (the low camera, wholly); then drifting to a hover and
+    # down onto the ground (soft landing), thrusting off it, and lifting off
+    keys += [K] * 120 + [0] * 60 + [M] * 220 + [M | T] * 10 + [K] * 30
     return keys
 
 
@@ -52,7 +55,7 @@ def test_flight_matches_the_reference(bench, capsys):
     regs = dict(r10=CTX, r11=SQUARES, r12=BLOCK, r13=STACK)
     s = F.Ship.start(alt=1.3)
     rng = random.Random(4)
-    worst = 0
+    worst = landed = high = 0
     for k, keys in enumerate(script()):
         ground = F.S + rng.randrange(0, 1600)  # some terrain beneath
         bench.poke(BLOCK, struct.pack(f"<{F.BLOCK_BYTES // 4}i", *F.block_words(s, keys, ground)))
@@ -61,13 +64,17 @@ def test_flight_matches_the_reference(bench, capsys):
         got = F.ship_from_words(words(bench, BLOCK, F.BLOCK_BYTES // 4))
         assert got == s, k
         worst = max(worst, t.ticks)
+        landed += s.landed
+        high += s.cam_alt >> 4 >= round(F.CEILING * F.S) - 16    # (k 1 from the ceiling)
         if k % 5 == 0:
             bench.run(b, "pose_entry", "pose_done", timeout=30, **regs)
             pose = F.camera_pose(s)
             w = words(bench, CTX, 13)
             assert w[1:4] == pose["eye"] and [w[4:7], w[7:10], w[10:13]] == pose["basis"], k
+    assert landed > 20 and high > 20, (landed, high)
     with capsys.disabled():
-        print(f"\nflight tick on the ARM: at most {worst * 50e-6:.2f} ms")
+        print(f"\nflight tick on the ARM: at most {worst * 50e-6:.2f} ms; landed {landed} ticks, the low camera "
+              f"wholly {high}")
 
 
 def test_flight_looks_up_the_ground(bench):
