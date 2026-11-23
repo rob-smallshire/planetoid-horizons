@@ -28,8 +28,10 @@ const TAN_H = Math.tan((CAM.hfov * Math.PI / 180) / 2);
 
 const FLIGHT = {
   maxSpeed: 0.35, accel: 0.5, drag: 1.2,           // rad/s, rad/s^2, 1/s (decay to hover)
-  maxTurn: 40 * Math.PI / 180, bankLag: 0.4,      // rad/s at full bank
-  maxClimb: 0.25, maxDescent: 0.18, climbLag: 0.25, // R/s
+  // (the lags: short with the proportional keys, whose sticks shape the input: the user, for
+  // Defender's directness rather than Elite's inertia; ?cam=classic: the first, 0.4 and 0.25)
+  maxTurn: 40 * Math.PI / 180, bankLag: CLASSIC ? 0.4 : 0.1,      // rad/s at full bank
+  maxClimb: 0.25, maxDescent: 0.18, climbLag: CLASSIC ? 0.25 : 0.06, // R/s
   // The camera's yaw is locked to the heading (no lag): the laser then always
   // runs straight up the screen to its vanishing point, and the ship shows its
   // bank as roll. (With a lagged camera the heading swings ahead of the view;

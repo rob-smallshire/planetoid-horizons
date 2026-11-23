@@ -76,13 +76,15 @@ circles. There are no global directions.
   1/8 a tick (about 0.32 s from full), returning the ship to straight and
   level flight. Bank and climb then follow the sticks.
 * **Bank** (Z left, X right): bank eases towards its stick (`?cam=classic`:
-  ±1) (lag 0.4 s). The heading turns about u at bank × 40°/s.
+  ±1), time constant 0.1 s (`?cam=classic`: 0.4 s; an ease is a share of the
+  gap each tick, responding at once). The heading turns about u at bank × 40°/s.
 * **Thrust** (Space forward, C reverse): speed changes at 0.5 rad/s² up to
   ±0.35 rad/s. Both or neither held: speed decays as e^(-1.2 t), to a hover.
   Reverse is the same behaviour backwards: the ship keeps facing forwards,
   with the camera behind it, so raiders that slip between the camera and the
   ship can be brought back into the line of fire.
-* **Climb** (K up, M down): the climb rate eases (lag 0.25 s) towards its
+* **Climb** (K up, M down): the climb rate eases (time constant 0.06 s;
+  `?cam=classic`: 0.25 s) towards its
   stick's share of +0.25 R/s or -0.18 R/s (`?cam=classic`: all of it, or 0). Altitude is clamped to [1.0, 1.65] R
   (1.65 is the ceiling; `?cam=classic`: 1.45).
 * Each tick: turn h about u, then advance along the great circle by
