@@ -166,6 +166,7 @@ function prepare(data) {
 
 // exact terrain radius in direction d (unit): cube-map index of convex solids
 function terrainR(d) {
+  if (G && G.planetGone) return 0.5;                 // destroyed: nothing to hit, nothing to hide behind
   const ix = D.index, N = ix.N;
   const ad = [Math.abs(d[0]), Math.abs(d[1]), Math.abs(d[2])];
   const a = ad[0] >= ad[1] ? (ad[0] >= ad[2] ? 0 : 2) : (ad[1] >= ad[2] ? 1 : 2);
@@ -298,7 +299,7 @@ function drawTerrain() {
         const xi = clamp(Math.floor(x), 0, W - 1);
         let vis = y < horizon[xi] + 0.5;
         if (!vis && owner[xi] >= 0) { const o = faces[owner[xi]]; vis = dot(o.n, w) - o.h > -1e-9; }
-        if (vis) plot(x, y, G.plan ? G.plan.land : RED);
+        if (vis) plot(x, y, G.phase === 'beams' && Math.floor(G.t * 10) % 2 ? WHITE : G.plan ? G.plan.land : RED);
       });
     }
     // raise the skyline with its outline, recording the owner face
@@ -420,6 +421,7 @@ let G;
 
 const START_ALT = Number(new URLSearchParams(location.search).get('alt')) || 1.2;
 function newGame() {
+  if (G) G.planetGone = false;                       // a restart in space: the planetoid back
   const u0 = unit([0.3, 0.8, 0.5]);
   const humans = D.humans.map((d) => ({ d, state: 'ground', r: terrainR(d), carrier: null, v: 0 }));
   window.terrainR = terrainR;
@@ -438,7 +440,9 @@ function newGame() {
 // the humans restored (and the planetoid's new colour, from the plan).
 function startLevel(n) {
   G.level = n; G.plan = levelPlan(n);
-  if (n > 1 && (n - 1) % 4 === 0) {
+  G.plan.land = LAND_COLOURS[(Math.floor((n - 1) / 4) + (G.colourShift || 0)) % LAND_COLOURS.length];
+  if (G.newPlanet || (n > 1 && (n - 1) % 4 === 0)) {
+    G.newPlanet = false;
     G.humans = D.humans.map((d) => ({ d, state: 'ground', r: terrainR(d), carrier: null, v: 0 }));
     G.ship.cargo = null;
   }
@@ -586,10 +590,89 @@ function killFoe(f) {
   }
 }
 
+// The planet lost (docs/progression.md): the motherships' great beams, four parallel lines
+// from about each one's lower apex to the surface beneath it, in the landscape's
+// complementary colour, the landscape flashing (BEAMS s); the planetoid breaking up into
+// debris (SHATTER s); then the battle in space: the flight band open to SPACE.ceiling, its
+// edges the motherships' tractor field; the motherships targets, hit only at their lower
+// apex (their beams' emitter), SPACE.hp hits each; their raiders, all launched, as escorts
+// hunting the ship. Every mothership destroyed: a new planetoid (the next colour, its humans)
+// for the next level, after the tally.
+const SPACE = { closeIn: 1.2, beams: 5, shatter: 3, ceiling: 2.6, hp: 12, apexHit: 0.05, points: 2000 };
+const COMPLEMENT = { [RED]: CYAN, [GREEN]: MAGENTA, [YELLOW]: BLUE, [CYAN]: RED, [MAGENTA]: GREEN, [BLUE]: YELLOW, [WHITE]: MAGENTA };
+const apexOf = (m) => mul(m.d, MOTHERSHIP_ALT - 0.12);
+function planetLost() {
+  // the motherships close in: warping to stations ahead of the ship, where it can see them
+  G.phase = 'beams'; G.phaseT = 0;
+  const s = G.ship, side = cross(s.h, s.u), n = G.motherships.length;
+  G.motherships.forEach((m, i) => {
+    m.hp = Math.max(m.hp, 1);
+    const a = 0.7, b = (i - (n - 1) / 2) * 0.35;
+    m.d = unit(add(add(mul(s.u, Math.cos(a)), mul(s.h, Math.sin(a))), mul(side, b)));
+    m.axis = unit(cross(m.d, [0, 0, 1])); m.warp = 0;
+  });
+}
+function updatePlanetLost() {
+  if (G.phase === 'beams') for (const m of G.motherships) m.warp = Math.min(1, G.phaseT / SPACE.closeIn);
+  if (G.phase === 'beams' && G.phaseT >= SPACE.beams) {
+    G.phase = 'shatter'; G.phaseT = 0;
+    // the planetoid's debris: its own edges, flung outwards, tumbling, in its colour
+    G.debris = [];
+    terrain.E.forEach(([v0, v1, , , drawable], k) => {
+      if (!drawable || k % 4) return;
+      const a = terrain.V[v0], b = terrain.V[v1], mid = mul(add(a, b), 0.5);
+      G.debris.push({ mid, half: mul(sub(b, a), 0.5), v: mul(unit(mid), 0.15 + Math.random() * 0.35),
+        axis: unit([Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5]), spin: (Math.random() - 0.5) * 4 });
+    });
+    G.planetGone = true;
+  } else if (G.phase === 'shatter' && G.phaseT >= SPACE.shatter) {
+    G.phase = 'space'; G.phaseT = 0;
+    for (const m of G.motherships) { m.hp = SPACE.hp; m.next = Math.min(m.next, 2); }
+  } else if (G.phase === 'space') {
+    if (G.debris && G.phaseT > 4) G.debris = null;
+    for (const m of G.motherships) {
+      if (m.hp <= 0 || m.left <= 0) continue;
+      m.next -= DT;
+      if (m.next <= 0 && G.raiders.length < RAIDER.maxAlive) { spawnRaider(m); m.left -= 1; m.next = 3; }
+    }
+    if (G.motherships.every((m) => m.hp <= 0)) {          // won: a new planetoid next level
+      G.planetGone = false; G.colourShift = (G.colourShift || 0) + 1; G.raiders = []; G.newPlanet = true;
+      startTally();                                     // (no humans to count: the new planetoid's come after)
+    }
+  }
+}
+function drawBeams() {
+  const c = COMPLEMENT[G.plan.land] || CYAN;
+  for (const m of G.motherships) {
+    if (m.hp <= 0) continue;
+    const a = apexOf(m), b = mul(m.d, terrainR(m.d));
+    const e1 = tangent(cross(m.d, [0, 0, 1]), m.d), e2 = cross(m.d, e1), spin = G.t * 2;
+    for (let k = 0; k < 4; k++) {                  // four parallel lines about the apex, turning
+      const ang = spin + k * Math.PI / 2, off = add(mul(e1, 0.012 * Math.cos(ang)), mul(e2, 0.012 * Math.sin(ang)));
+      const pa = project(add(a, off)), pb = project(add(b, off));
+      if (pa && pb) line(pa.x, pa.y, pb.x, pb.y, c);
+    }
+  }
+}
+// the motherships in space: hit at the lower apex
+function hitMothership(start, dir, L) {
+  if (G.phase !== 'space') return null;
+  let best = null, bestT = Infinity;
+  for (const m of G.motherships) {
+    if (m.hp <= 0) continue;
+    const p = apexOf(m), t = dot(sub(p, start), dir);
+    if (t < 0 || t > L) continue;
+    if (len(sub(p, add(start, mul(dir, t)))) < SPACE.apexHit && t < bestT) { best = m; bestT = t; }
+  }
+  return best ? { m: best, t: bestT } : null;
+}
+
 function startTally() {
   G.phase = 'tally';
   G.tally = { t: 0, shown: 0, men: G.humans.filter((h) => h.state !== 'lost').length, bonus: Math.min(G.level, 5) * 100 };
-  G.lasers = []; G.particles = []; G.bombs = []; G.shots = []; G.mines = []; G.foes = [];
+  G.lasers = []; G.particles = []; G.bombs = []; G.shots = []; G.mines = []; G.foes = []; G.debris = null;
+  const sh = G.ship;                                   // back from space: within the planetoid's band
+  sh.alt = Math.min(sh.alt, FLIGHT.ceiling); sh.camAlt = Math.min(sh.camAlt, FLIGHT.ceiling); sh.climb = 0;
 }
 function updateTally() {
   const T = G.tally;
@@ -682,7 +765,7 @@ function update() {
     }
     s.climb += ease(FLIGHT.climbLag) * (climbCmd - s.climb);
     const alt0 = s.alt;
-    s.alt = clamp(s.alt + s.climb * DT, 1.0, FLIGHT.ceiling);
+    s.alt = clamp(s.alt + s.climb * DT, 1.0, G.planetGone ? SPACE.ceiling : FLIGHT.ceiling);
     // turn and advance along the great circle
     s.h = rotateAbout(s.h, s.u, s.bank * FLIGHT.maxTurn * DT);
     const d = s.speed * DT;
@@ -713,7 +796,8 @@ function update() {
   const share = s.landed ? 0 : s.climb >= 0 ? Math.min(1, s.climb / FLIGHT.maxClimb) : Math.max(-1, s.climb / FLIGHT.maxDescent);
   s.aim = (s.aim || 0) + ease(AIM_LAG) * (share - (s.aim || 0));
   s.camAlt += ease(FLIGHT.cameraAltLag) * (s.alt - s.camAlt);
-  s.camClear += ease(0.4) * ((s.camAlt - terrainR(s.u)) - s.camClear);
+  s.camClear += ease(0.4) * ((s.camAlt - (G.planetGone ? 1.0 : terrainR(s.u))) - s.camClear);
+  G.lift = (G.lift || 0) + ease(0.6) * ((G.phase === 'beams' ? 0.38 : 0) - (G.lift || 0));   // looking up at the beams
   s.camClimb += ease(0.3) * ((s.rate ?? 0) - s.camClimb);
 
   updateRaiders();
@@ -725,6 +809,7 @@ function update() {
   for (const l of G.lasers) l.t -= DT;
   G.lasers = G.lasers.filter((l) => l.t > 0);
   for (const p of G.particles) { p.p = add(p.p, mul(p.v, DT)); p.t -= DT; }
+  for (const b of G.debris || []) { b.mid = add(b.mid, mul(b.v, DT)); const c = Math.cos(b.spin * DT), sn = Math.sin(b.spin * DT); b.half = add(add(mul(b.half, c), mul(cross(b.axis, b.half), sn)), mul(b.axis, dot(b.axis, b.half) * (1 - c))); }
   G.particles = G.particles.filter((p) => p.t > 0);
 }
 
@@ -780,6 +865,12 @@ function fireLaser() {
     if (t < 0 || t > L) continue;
     const miss = len(sub(p, add(start, mul(dir, t))));
     if (miss < LASER_HIT && t < bestT) { bestFoe = f; best = null; bestT = t; }
+  }
+  const ms = hitMothership(start, dir, L);
+  if (ms && ms.t < bestT) {
+    best = null; bestFoe = null; end = add(start, mul(dir, ms.t));
+    ms.m.hp -= 1; explode(end, [WHITE, YELLOW, MAGENTA], 8, 0.08);
+    if (ms.m.hp <= 0) { explode(apexOf(ms.m), [MAGENTA, BLUE, CYAN, RED, WHITE, YELLOW], 80, 0.3); G.score += SPACE.points; }
   }
   if (best) { end = add(start, mul(dir, bestT)); killRaider(best); }
   if (bestFoe) { end = add(start, mul(dir, bestT)); killFoe(bestFoe); }
@@ -846,6 +937,9 @@ function updateMotherships() {
     if (G.motherships.every((m) => m.left <= 0) && G.raiders.length === 0 && !G.foes.some((f) => f.out)) {
       G.phase = 'depart'; G.phaseT = 0;
     }
+    if (G.humans.every((h) => h.state === 'lost')) planetLost();
+  } else if (G.phase === 'beams' || G.phase === 'shatter' || G.phase === 'space') {
+    updatePlanetLost();
   } else if (G.phase === 'depart') {
     for (const m of G.motherships) m.warp = Math.max(0, 1 - G.phaseT / WARP);
     if (G.phaseT >= WARP) startTally();
@@ -867,7 +961,14 @@ function updateRaiders() {
   for (const r of G.raiders) {
     r.phase += DT;
     const ground = terrainR(r.d);
-    if (r.state === 'seek' || r.state === 'patrol') {
+    if (G.phase === 'space') {
+      r.h = r.h || tangent([1, 0, 0], r.d);
+      r.aim = (r.aim ?? 0) - DT;
+      if (r.aim <= 0) { r.h = tangent(sub(s.u, mul(r.d, dot(s.u, r.d))), r.d); r.aim = 1 + Math.random(); }
+      const a = 0.15 * DT, d = add(mul(r.d, Math.cos(a)), mul(r.h, Math.sin(a)));
+      r.h = tangent(sub(mul(r.h, Math.cos(a)), mul(r.d, Math.sin(a))), unit(d)); r.d = unit(d);
+      r.alt += clamp(s.alt - r.alt, -0.15 * DT, 0.15 * DT);
+    } else if (r.state === 'seek' || r.state === 'patrol') {
       if (!r.target || r.target.state !== 'ground') {
         const free = G.humans.filter((h) => h.state === 'ground' && !G.raiders.some((o) => o !== r && o.target === h));
         r.target = free.length ? free.reduce((a, b) => (dot(a.d, r.d) > dot(b.d, r.d) ? a : b)) : null;
@@ -982,13 +1083,17 @@ function render() {
   // from LOW.top above and LOW.back behind (linearly: within 6 rows of keeping the ship's row
   // itself on a line, and a single multiply on the ARM)
   const pitch1 = Math.atan(Math.tan(vhalf) * (H / 2 - LOW.row) / (H / 2)) + Math.atan(LOW.top / LOW.back);
-  const pitch = pitch0 + (pitch1 - pitch0) * k - CAM.pitchPerClimb * s.camClimb;
+  const pitch = pitch0 + (pitch1 - pitch0) * k - CAM.pitchPerClimb * s.camClimb - (G.lift || 0);
   const eye = add(mul(s.u, ey), mul(s.hc, ex));
   setCamera(eye, add(eye, sub(mul(s.hc, Math.cos(pitch)), mul(s.u, Math.sin(pitch)))), s.u);
 
   shipDepth = dot(sub(mul(s.u, s.alt), cam.eye), cam.f);
-  drawTerrain();
-  drawGroundMarker();
+  if (!G.planetGone) { drawTerrain(); drawGroundMarker(); }
+  if (G.phase === 'beams' && G.phaseT > SPACE.closeIn) drawBeams();
+  for (const b of G.debris || []) {
+    const pa = project(add(b.mid, b.half)), pb = project(sub(b.mid, b.half));
+    if (pa && pb) line(pa.x, pa.y, pb.x, pb.y, G.phase === 'shatter' && G.phaseT < 0.3 ? WHITE : G.plan.land);
+  }
 
   // sprites, far to near
   const items = [];
@@ -1106,7 +1211,9 @@ function drawHud() {
   if (G.assist) text('ASSIST', CLASSIC ? 4 : 20, CLASSIC ? 54 : 20, CYAN);
   if (G.paused) text('PAUSED', 68, 150, WHITE);
   if (G.over) { text('GAME OVER', 62, 140, WHITE); text('ENTER', 70, 150, YELLOW); }
-  if (alive === 0 && !G.over) text('PLANET LOST', 58, 140, RED);
+  if (alive === 0 && !G.over && G.phase !== 'space') text('PLANET LOST', 58, 140, RED);
+  if (G.phase === 'space' && G.phaseT < 4) text('DESTROY THE MOTHERSHIPS', 34, 140, flashColour());
+  if (G.phase === 'space' && (s.alt >= SPACE.ceiling - 0.005 || s.alt <= 1.005) && Math.floor(G.t * 4) % 2) text('TRACTOR FIELD', 54, 150, MAGENTA);
 }
 
 // ---------------------------------------------------------------------------
@@ -1221,4 +1328,4 @@ fetch('../out/proto/planetoid.json')
   .catch((e) => { document.getElementById('status').textContent = String(e); console.error(e); });
 
 // for automated tests in a headless browser
-window.__ph = { get state() { return G; }, terrainR, killFoe: (f) => killFoe(f), step: () => { update(); render(); } };
+window.__ph = { get state() { return G; }, terrainR, killFoe: (f) => killFoe(f), fireLaser: () => fireLaser(), laserChord: () => laserChord(G.ship), apexOf: (m) => apexOf(m), step: () => { update(); render(); } };

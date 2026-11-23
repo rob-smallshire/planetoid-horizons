@@ -104,25 +104,29 @@ bombers and pods (capped), the motherships' complements; and how soon baiters co
 
 When the last human is lost:
 
-1. **The planetoid is destroyed.** The motherships close in and fire their great beams
-   (Death Star style) from their lowest points; the planetoid flashes and breaks up, its
-   lines drifting apart as debris.
+1. **The planetoid is destroyed.** The motherships close in (warping to stations ahead of
+   the ship, the view tilting up to them) and fire their great beams (Death Star style) from
+   their lowest points: four parallel lines each, turning, in the colour complementary to
+   the landscape's (cyan on red, magenta on green, ...). The landscape flashes white; then
+   it breaks up, its own edges flung outwards and tumbling as debris.
 2. **A battle in free space.** No terrain; the flight band opens out (say 1.0-3.0 R about the
    planetoid's old centre). The motherships hold the ship in with a **tractor field**: the
-   band's edges, past which it is dragged back (the scanner or screen flashing), so it
-   cannot escape to infinity. The flight model is unchanged (height above a centre); only
+   band's edges, past which it is dragged back ("TRACTOR FIELD" flashing), so it cannot
+   escape to infinity. The flight model is unchanged (height above a centre); only
    the band and the absence of terrain differ.
 3. **The motherships become targets**: their lowest points, the beams' emitters, their weak
-   spots, needing many hits. Raiders and mutants fight as escorts, chasing the ship.
+   spots, needing many hits (the prototype: 12, 2000 points each). Their remaining raiders
+   launch quickly and fight as escorts, chasing the ship and shooting.
 4. **Winning** (every mothership destroyed) earns a new planetoid for the next level: the
-   same geometry, a new colour, its humans restored. **Losing** costs lives as ever; the
+   same geometry, the next colour, its humans arriving after the tally (which has none to
+   count). **Losing** costs lives as ever; the
    game ends when they run out.
 
 Without terrain to draw, the frame has time for more enemies on screen.
 
 ## Scoring and lives
 
-As Planetoid: raiders, mutants, baiters 150; bombers, swarmers 250; pods 1000; humans 500
+As Planetoid: raiders, baiters 150; bombers, swarmers 250; pods 1000; humans 500
 caught, 500 set down, 250 landing safely; the tally's bonus (100 a human at level 1, + 100 a
 level to 500). Three lives; an extra life every 10,000 points. (Planetoid's smart bomb, an
 extra with each life, and its hyperspace: candidates for later.)
