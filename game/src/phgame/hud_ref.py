@@ -8,7 +8,7 @@ list (the host draws them with the terrain's, colour by colour after markers):
   26.25 and 13: a stereographic disc of the ship's hemisphere, forward up;
 * contacts as height sticks (16 pixels a radius above 1 R, cut at row 0; the prototype:
   32 pixels, and a pixel at the top, under a HUD twice as tall), by colour and each colour far to near (the prototype: all far to near): the
-  motherships (magenta), raiders (green; blinking yellow while carrying), humans not taken
+  motherships present (magenta), raiders (green; blinking yellow while carrying), humans not taken
   (yellow), and the ship (white, at the centre), with its foot;
   a contact at p is at (-p . left, p . h) / (|p| + p . u) (tan(theta / 2) along its bearing);
 * the altimeter at column 134 (0.95-1.70 R over rows 28-4), its ticks, the terrain beneath
@@ -144,8 +144,9 @@ def hud_items(game, ship, ground: int, ms_centres: list) -> list:
     items += [(c, l) for l in ((ALT_X + 2, yc, ALT_X + 3, yc), (ALT_X + 3, yc - 1, ALT_X + 3, yc + 1),
                                (ALT_X + 4, yc - 2, ALT_X + 4, yc - 2), (ALT_X + 4, yc + 2, ALT_X + 4, yc + 2))]
     contacts = []                                   # far to near: by y16, stably
-    for p in ms_centres:
-        contacts.append(contact(ship, p, MAGENTA))
+    for m, p in enumerate(ms_centres):
+        if game.present[m]:
+            contacts.append(contact(ship, p, MAGENTA))
     for r in game.raiders:
         if r.state != GR.FREE:
             blink = r.carrying >= 0 and (game.frame >> 1) & 1
@@ -244,6 +245,15 @@ def write_asm_tables(dirpath, ms_centres: list) -> None:
     lines.append("        .align  2")
     lines.append("h_ships:                                @ the motherships' centres (world units)")
     lines += [f"        .word   {p[0]}, {p[1]}, {p[2]}" for p in ms_centres]
+    from . import objects_ref as OR
+    from . import sprites as SP
+    lines += [f"        .equ    {k}, {v}" for k, v in dict(
+        TALLY_ROW=OR.TALLY_ROW, BONUS_ROW=OR.BONUS_ROW, LEVEL_X=OR.LEVEL_X, BONUS_X=OR.BONUS_X, MAN_X=OR.MAN_X,
+        MAN_Y=OR.MAN_Y, MAN_DX=OR.MAN_DX, MAN_DY=OR.MAN_DY, MAN_ROW=OR.MAN_ROW, TALLY_DIGITS=SP.TALLY_DIGITS,
+        TALLY_MAN=SP.TALLY_MAN).items()]
+    lines.append("t_words:                                @ the tally's words: sprite, x, y (objects_ref.tally_sprites)")
+    lines += [f"        .word   {SP.TALLY_FIRST + k}, {x}, {y}"
+              for k, (x, y) in enumerate(zip(OR.TALLY_X, (OR.TALLY_ROW, OR.TALLY_ROW, OR.BONUS_ROW)))]
     Path(dirpath).mkdir(parents=True, exist_ok=True)
     (Path(dirpath) / "hud-tables.s").write_text("\n".join(lines) + "\n")
 

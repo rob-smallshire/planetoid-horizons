@@ -1890,7 +1890,8 @@ k_done: ldmfd   r13!, {pc}
 @ palette_lines: R10 = the context, R8 -> the game's block: the logical colours
 @ to set as the frame is shown, as pseudo-lines (x0 PALETTE, logical, physical):
 @ the background (white for the death's first frame), the ship's hull (red and
-@ white by turns while it flashes), the shrapnel's metal (red from SHRAP_RED);
+@ white by turns while it flashes), the shrapnel's metal (red from SHRAP_RED),
+@ the terrain (the level's land colour: game_ref.land_colour);
 @ then the frame's sounds (x0 SOUND, the sound's number, lowest first:
 @ objects_ref.sound_lines); then the lines' count. Corrupts R0-R3.
 palette_lines:
@@ -1918,6 +1919,17 @@ palette_lines:
 2:      ldr     r0, =PALETTE | (METAL << 8)
         orr     r0, r0, r1, lsl #16
         bl      emit_line
+        ldr     r1, [r8, #G_LEVEL]      @ the terrain: the level's land colour, the
+        sub     r1, r1, #1              @ next of h_lands every 4 levels
+        mov     r1, r1, asr #2
+5:      subs    r1, r1, #NLAND
+        bge     5b
+        add     r1, r1, #NLAND
+        ldr     r0, =h_lands
+        ldrb    r1, [r0, r1]
+        ldr     r0, =PALETTE | (TERRAIN << 8)
+        orr     r0, r0, r1, lsl #16
+        bl      emit_line
         ldr     r3, [r8, #G_SOUNDS]     @ then the frame's sounds, lowest number first
         mov     r0, #SOUND              @ (x0 SOUND, the sound's number)
 3:      movs    r3, r3, lsr #1
@@ -1930,6 +1942,10 @@ palette_lines:
         bne     3b
         bl      line_count
         ldmfd   r13!, {pc}
+
+h_lands:                                @ game_ref.LAND_COLOURS
+        .byte   1, 2, 3, 6, 5, 4, 7
+        .align  2
 
 @ R0 = a beam's line: onto the frame's lines, after the beams' colour marker
 @ (FLASH) if this is their first. Corrupts R0-R2.

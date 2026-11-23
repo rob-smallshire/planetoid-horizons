@@ -65,7 +65,7 @@ def test_flying(tmp_path):
     s = F.Ship.start(alt=FLY_START_ALT)
     ground, tick = radius(rad, F.hi(s.u)), 0
     for frame in range(250):
-        if GR.flying(game):                 # (the demo's keys run only while the ship flies)
+        if GR.ship_flies(game):              # (the demo's keys run only while the ship flies)
             for _ in range(2):
                 ground = F.tick(s, demo_keys(tick), lambda d: radius(rad, d))
                 tick += 1
@@ -152,3 +152,63 @@ def test_keys_fly_the_ship(tmp_path):
         n = frames()
         m.run_until(lambda: frames() > n + 60, 60)
         assert ship().speed < 0.05 * F.MAX_SPEED
+
+
+def test_tally_screen(tmp_path):
+    """Planetoid's tally on the host: level 12's motherships departing as the demo route is flown,
+    then the tally; the last frame (250) is its words, numbers and humans (sprites), over the
+    HUD, and nothing of the world, pixel for pixel as phgame.objects_ref has it."""
+    import json
+    from phgame import flight_ref as F
+    from phgame import game_ref as GR
+    from phgame import motherships_ref as MS
+    from phgame import objects_ref as OR
+    from phgame.emu import Machine
+    from phgame.hwdiscs import fly_aes
+    from phgame.live import FLY_START_ALT, GEOMETRY_FILEPATH, demo_keys
+    from phgame.radial_ref import Radial, radius
+    from phgame.sprites import TALLY_MAN, draw, game_sprites
+    doc = json.loads(GEOMETRY_FILEPATH.read_text())
+    g = Geometry.load(GEOMETRY_FILEPATH)
+    rad = Radial.from_geometry(doc)
+    world = GR.world_from(doc, g, rad)
+    game = GR.new_game(world)
+    GR.start_level(game, world, 12)
+    game.phase, game.phase_t, game.left, game.present = GR.DEPART, -200, [0, 0, 0], [0, 0, 0]
+    for i in range(0, 24, 3):
+        game.humans[i] = GR.LOST                        # 16 humans left
+    start = GR.game_from_words(GR.block_words(game))
+    s = F.Ship.start(alt=FLY_START_ALT)
+    ground, tick = radius(rad, F.hi(s.u)), 0
+    for frame in range(250):
+        if GR.ship_flies(game):
+            for _ in range(2):
+                ground = F.tick(s, demo_keys(tick), lambda d: radius(rad, d))
+                tick += 1
+        GR.game_frame(game, world, s, ground)
+    assert game.phase == GR.TALLY and game.tallied == 16 and game.level == 12, (game.phase, game.tallied)
+    sprites = game_sprites()
+    want_lines = OR.frame_lines(g, rad, F.camera_pose(s), MS.build(doc), game, s, ground)
+    on_screen = OR.tally_sprites(game, sprites)
+    assert sum(1 for _, _, n in on_screen if n == TALLY_MAN) == 16
+    disc_filepath = fly_aes(tmp_path, game=start)
+    h = hostbuild.build(GAME_DIRPATH / "host" / "hframe.asm", tmp_path / "h2", "hframe.bin")
+    with Machine(disc_filepath) as m:
+        m.boot()
+        m.shift_break()
+        m.bbc.debugger.run_to(h.symbols["finish"] + 8, timeout=600)
+        screen = bytes(m.host_peek(0x3000, 0x5000))
+        m.bbc.debugger.ensure_running()
+        m.settle(1.0)
+        f = m.host_peek(0x71, 2)
+    assert f[0] | f[1] << 8 == 250
+    mem = [0] * 0x10000
+    mem[0x3000:0x8000] = list(screen)
+    got = {p: c for p, c in mode2_pixels(mem).items() if p[1] >= TEXT_ROWS and c}
+    want_px = expected_pixels(want_lines, tmp_path)
+    for left, top, n in on_screen:
+        draw(want_px, sprites[n], left, top)
+    want = {p: c for p, c in want_px.items() if p[1] >= TEXT_ROWS and c}
+    assert got == want
+    assert {2, 3, 5, 12} <= set(got.values())          # the humans' colours, the text's flashing one
+    assert GR.TERRAIN not in got.values()               # (no terrain)

@@ -28,12 +28,14 @@ def frames(data: bytes):
 
 
 def expected_pixels(lines, tmp_path):
-    """The lines as the host draws them: red, but after a colour marker (x0 = 255) its colour (y0);
-    palette settings (x0 = 254) drawn as nothing."""
+    """The lines as the host draws them: in the terrain's logical colour (game_ref.TERRAIN), but
+    after a colour marker (x0 = 255) its colour (y0); palette settings (x0 = 254) and sounds
+    (253) drawn as nothing."""
+    from phgame.game_ref import TERRAIN
     b = hostbuild.build(GAME_DIRPATH / "host" / "line2_bench.asm", tmp_path / "l2", "line2.bin")
     cpu = Host6502(b)
     cpu.mem[0x3000:0x8000] = [0] * 0x5000
-    cpu.call(b.symbols["line_colour"], a=1)
+    cpu.call(b.symbols["line_colour"], a=TERRAIN)
     for line in lines:
         if line[0] == 255:
             cpu.call(b.symbols["line_colour"], a=line[1])

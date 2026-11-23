@@ -93,14 +93,17 @@ def fronts(ms: Mothership, eye) -> list[bool]:
     return [plane_value(n, eye) > offset for n, offset in ms.faces]
 
 
-def frame_lines(g, pose: dict, ships: list[Mothership], skyline: list[int]) -> tuple[list, list]:
+def frame_lines(g, pose: dict, ships: list[Mothership], skyline: list[int], present=None) -> tuple[list, list]:
     """The motherships' lines for a frame, given the terrain's finished skyline (Y16 a
-    column): (yellow lines, green lines), each (x0, y0, x1, y1) in pixels."""
+    column): (yellow lines, green lines), each (x0, y0, x1, y1) in pixels; only those present
+    (present: a flag each, game_ref's Game.present; None: all)."""
     front = [fronts(ms, pose["eye"]) for ms in ships]
     cam = [[to_camera(pose, v) for v in ms.verts] for ms in ships]
     out = {YELLOW: [], GREEN: []}
     for colour in (YELLOW, GREEN):
         for s in range(len(ships)):
+            if present is not None and not present[s]:
+                continue
             for a, b, fa, fb, c in EDGES:
                 if c != colour or not (front[s][fa] or front[s][fb]):
                     continue

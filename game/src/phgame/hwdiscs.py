@@ -125,7 +125,7 @@ def live_orbit_aes(out_dirpath: Path = HW_DIRPATH) -> Path:
 
 
 def fly_aes(out_dirpath: Path = HW_DIRPATH, loops: int = 1, filename: str = "fly-aes.adl",
-            start_alt: float | None = None) -> Path:
+            start_alt: float | None = None, game=None) -> Path:
     """The ship flying over the planetoid, the ARM working out its flight and the chase
     camera (arm/flight.s, after the browser prototype) and rendering every frame; the keys
     are the prototype's demo (thrust; 4 s level, 4 s banking left, 4 s right) until the
@@ -133,7 +133,8 @@ def fly_aes(out_dirpath: Path = HW_DIRPATH, loops: int = 1, filename: str = "fly
     from .live import build_live
     h = hostbuild.build(GAME_DIRPATH / "host" / "hframe.asm", out_dirpath / "host", "hframe.bin")
     from .live import FLY_START_ALT
-    a = build_live(out_dirpath / "arm-fly", loops=loops, name="fly", fly=True, start_alt=start_alt or FLY_START_ALT)
+    a = build_live(out_dirpath / "arm-fly", loops=loops, name="fly", fly=True, start_alt=start_alt or FLY_START_ALT,
+                   game=game)
     a = packed_program(a, out_dirpath / "arm-fly" / "packed")
     return make_adl(out_dirpath / filename,
                     [boot_file(*sprite_loads(), "*RUN HFRAME", "*RUN FLY"),
@@ -147,14 +148,17 @@ def fly_demo_aes(out_dirpath: Path = HW_DIRPATH) -> Path:
     return fly_aes(out_dirpath, loops=0, filename="fly-demo-aes.adl")
 
 
-def play_aes(out_dirpath: Path = HW_DIRPATH, loops: int = 0) -> Path:
-    """Fly the ship yourself: Z/X bank, K/M climb/descend, Space thrust, C reverse (the
-    prototype's keys). The terrain only, so far: no ship, no collisions. Stop with Break."""
+def play_aes(out_dirpath: Path = HW_DIRPATH, loops: int = 0, quick: bool = False,
+             filename: str = "play-aes.adl") -> Path:
+    """Play: Z/X bank, K/M climb/descend, Space thrust, C reverse, L fire, H the HUD (the
+    prototype's keys); the levels without end. Stop with Break. quick: a raider a mothership,
+    to see the levels' ends, tallies and colours soon."""
     from .live import build_live
     h = hostbuild.build(GAME_DIRPATH / "host" / "hframe.asm", out_dirpath / "host", "hframe.bin")
-    a = build_live(out_dirpath / "arm-play", loops=loops, name="play", fly=True, demo=False)
-    a = packed_program(a, out_dirpath / "arm-play" / "packed")
-    return make_adl(out_dirpath / "play-aes.adl",
+    a = build_live(out_dirpath / ("arm-play-quick" if quick else "arm-play"), loops=loops, name="play", fly=True,
+                   demo=False, quick=quick)
+    a = packed_program(a, out_dirpath / ("arm-play-quick" if quick else "arm-play") / "packed")
+    return make_adl(out_dirpath / filename,
                     [boot_file(*sprite_loads(), "*RUN HFRAME", "*RUN PLAY"),
                      DiscFile("HFRAME", h.data, h.io_load, h.io_load), *sprite_files(),
                      DiscFile("PLAY", a.data, a.load_address, a.entry)],
@@ -180,9 +184,14 @@ def sprite_loads() -> list[str]:
     return [f"*SRLOAD {name} 8000 {bank}" for name, bank in sprite_names()]
 
 
+def play_quick_aes(out_dirpath: Path = HW_DIRPATH) -> Path:
+    """play_aes with quick levels: a raider a mothership (for play-testing the levels)."""
+    return play_aes(out_dirpath, quick=True, filename="play-quick-aes.adl")
+
+
 DISCS = {"hello-aes": hello_aes, "stream-aes": stream_aes, "frame-aes": frame_aes, "orbit-aes": orbit_aes,
          "live-aes": live_aes, "live-orbit-aes": live_orbit_aes, "fly-aes": fly_aes, "fly-demo-aes": fly_demo_aes,
-         "play-aes": play_aes}
+         "play-aes": play_aes, "play-quick-aes": play_quick_aes}
 
 if __name__ == "__main__":
     for name, make in DISCS.items():

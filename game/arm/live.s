@@ -51,6 +51,9 @@ start:
         ldr     r0, =game_block + G_HUMANS @ the humans drawn on the ground: those the game says
         ldr     r1, =human_states
         str     r0, [r1]
+        ldr     r0, =game_block + G_PRESENT @ the motherships drawn: those the game has present
+        ldr     r1, =ms_present
+        str     r0, [r1]
         .endif
         mov     r12, #TUBE
         adr     r4, vdu_setup           @ MODE 2, cursor off, then take R1
@@ -79,12 +82,15 @@ frame:
         ldrneb  r1, [r0, #R2DATA]
         strne   r1, [r12, #FL_KEYS]
         .endif
-        ldr     r0, =game_block         @ only while the ship flies (not dead, lives left)
-        ldr     r1, [r0, #G_DEAD]
+        ldr     r0, =game_block         @ only while the ship flies (not dead, lives left),
+        ldr     r1, [r0, #G_DEAD]       @ and not in the tally (the world frozen)
         ldr     r2, [r0, #G_LIVES]
         cmp     r1, #0
         bne     1f
         cmp     r2, #0
+        beq     1f
+        ldr     r1, [r0, #G_PHASE]
+        cmp     r1, #PHASE_TALLY
         beq     1f
         .ifdef  DEMO
         bl      demo_keys
@@ -119,6 +125,12 @@ frame:
         str     r0, [r10, #CTX_TOP]
         .endif
         stmfd   r13!, {r7, r8}
+        .ifdef  FLY
+        ldr     r0, =game_block         @ the tally: none of the world
+        ldr     r0, [r0, #G_PHASE]
+        cmp     r0, #PHASE_TALLY
+        beq     tally_frame_lines
+        .endif
         bl      render_frame
 rendered:
         .ifdef  FLY
@@ -169,6 +181,23 @@ no_reticle:
         ldr     r8, =game_block
         bl      popup_sprites
         ldr     r8, =game_block         @ last of the lines: the palette's settings
+        bl      palette_lines
+        b       sprited
+tally_frame_lines:                      @ the tally: no terrain, motherships or objects;
+        ldr     r0, [r10, #CTX_LINES]   @ its words, numbers and humans (sprites); the HUD
+        mov     r1, #0                  @ while it shows; the palette's settings
+        str     r1, [r0], #4
+        str     r0, [r10, #CTX_LPTR]
+        ldr     r9, =sprites
+        str     r1, [r9]
+        ldr     r8, =game_block
+        bl      tally_sprites
+        ldr     r8, =game_block
+        ldr     r0, [r8, #G_HUD]
+        cmp     r0, #0
+        ldrne   r7, =flight_block
+        blne    hud_lines
+        ldr     r8, =game_block
         bl      palette_lines
         .endif
 sprited:

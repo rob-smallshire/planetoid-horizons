@@ -1,7 +1,9 @@
 @ game.s: the game's frame, exactly as phgame.game_ref.game_frame: the ship's
-@ collisions, deaths and returns; spawning raiders from the motherships; each
+@ collisions, deaths and returns; the level (its motherships arriving,
+@ launching their raiders, departing; the tally; the next level); each
 @ raider seeking a human, taking it and carrying it to a mothership, or
-@ patrolling, and colliding with the ship; falling humans; the particles.
+@ patrolling, and colliding with the ship; falling humans; the particles;
+@ extra lives.
 @
 @ game_frame: R12 -> the game's block (game_ref.BLOCK), R1 -> the radial
 @ index (radial.s), R2 -> the flight block (flight.s; 0: no ship), R11 = the
@@ -23,9 +25,10 @@
         .equ    SEEK, 1
         .equ    ABDUCT, 2
         .equ    PATROL, 3
-        .equ    SHIP_BYTES, 28          @ g_ships: direction, dock, dock height
+        .equ    SHIP_BYTES, 40          @ g_ships: direction, dock, dock height, centre
         .equ    S_DOCK, 12
         .equ    S_DOCKALT, 24
+        .equ    S_CENTRE, 28
         .equ    BURST_BYTES, 12         @ g_bursts: count, speed, 4 colours
         .equ    FL_U, 0                 @ the flight block (flight_ref.BLOCK)
         .equ    FL_H, 12
@@ -53,7 +56,7 @@
         .equ    ONE, 1 << 27
 
         .text
-        .global game_frame, g_ships, g_bob
+        .global game_frame, g_ships, g_bob, start_level
 
 @ The frame's sound n (game_ref.SND_*): its bit set in G_SOUNDS. R12 -> the game's block;
 @ no register or flag changed.
@@ -125,7 +128,14 @@ game_frame:
         ldr     r0, [r12, #G_HUD]
         eor     r0, r0, #1
         str     r0, [r12, #G_HUD]
-1:      add     r0, r12, #G_POPUPS      @ the score popups age
+1:      ldr     r0, [r12, #G_PHASE]     @ the tally: only that, the world frozen
+        cmp     r0, #TALLY
+        bne     gf_play
+        bl      tally_frame
+        bl      extra_lives
+        ldmfd   r13!, {r10, r12, pc}
+gf_play:
+        add     r0, r12, #G_POPUPS      @ the score popups age
         mov     r1, #MAX_POPUPS
 3:      ldr     r2, [r0, #16]
         subs    r2, r2, #1
@@ -137,25 +147,7 @@ game_frame:
         ldr     r0, [r0, #GV_FLIGHT]
         cmp     r0, #0
         blne    ship_frame
-        mov     r9, #0                  @ each mothership: its next raider due?
-s_loop: add     r1, r12, #G_SPAWN
-        ldr     r0, [r1, r9, lsl #2]
-        subs    r0, r0, #1
-        str     r0, [r1, r9, lsl #2]
-        bgt     s_next
-        bl      alive
-        cmp     r0, #MAX_RAIDERS
-        bhs     s_next
-        mov     r0, r9
-        bl      spawn
-        mov     r0, #SPAWN_LO
-        mov     r1, #SPAWN_SPAN
-        bl      rand_range
-        add     r1, r12, #G_SPAWN
-        str     r0, [r1, r9, lsl #2]
-s_next: add     r9, r9, #1
-        cmp     r9, #NSHIPS
-        blo     s_loop
+        bl      level_frame             @ the level: arriving, launching, departing
         mov     r8, #0                  @ each raider in turn
 r_loop: add     r9, r12, #G_RAIDERS
         mov     r0, #RAIDER_BYTES
@@ -240,6 +232,7 @@ h_next: add     r8, r8, #1
         cmp     r1, #SHRAP_START
         movgt   r0, #1
         str     r0, [r12, #G_SHOWN]
+        bl      extra_lives
         ldmfd   r13!, {r10, r12, pc}
         .ltorg
 
@@ -1380,6 +1373,309 @@ rand_range:
         add     r0, r1, r0, asr #15
         mov     pc, r14
 
+@ -> R0 -> the level's plan (g_plans; from NPLANS on, the last), as
+@ game_ref.plan_of. Corrupts R1-R3.
+plan_row:
+        ldr     r0, [r12, #G_LEVEL]
+        cmp     r0, #NPLANS
+        movgt   r0, #NPLANS
+        subs    r0, r0, #1
+        movlt   r0, #0
+        mov     r1, #PLAN_BYTES
+        qmul    r0, r0, r1, r2, r3
+        ldr     r1, =g_plans
+        add     r0, r0, r1
+        mov     pc, r14
+
+@ R0 = n: level n begins, as game_ref.start_level: every 4th level (5, 9, ...)
+@ the humans restored (all on the ground where they started, the cargo
+@ too); the plan's motherships to arrive, their complements and first
+@ launches. Corrupts R0-R7.
+start_level:
+        stmfd   r13!, {r14}
+        str     r0, [r12, #G_LEVEL]
+        subs    r1, r0, #1
+        ble     2f
+        tst     r1, #3
+        bne     2f
+        ldr     r2, =g_starts
+        mov     r3, #0                  @ each human
+1:      ldmia   r2!, {r4, r5, r6, r7}   @ its start: direction, height
+        human_dir r0, r3
+        stmia   r0, {r4, r5, r6}
+        add     r0, r12, #G_HR
+        str     r7, [r0, r3, lsl #2]
+        mov     r4, #GROUND
+        add     r0, r12, #G_HUMANS
+        str     r4, [r0, r3, lsl #2]
+        mov     r4, #0
+        add     r0, r12, #G_HV
+        str     r4, [r0, r3, lsl #2]
+        add     r0, r12, #G_HDROP
+        str     r4, [r0, r3, lsl #2]
+        add     r0, r12, #G_HK
+        add     r0, r0, r3, lsl #3
+        add     r0, r0, r3, lsl #2
+        str     r4, [r0]
+        str     r4, [r0, #4]
+        str     r4, [r0, #8]
+        add     r3, r3, #1
+        cmp     r3, #NHUMANS
+        blo     1b
+        mvn     r0, #0
+        str     r0, [r12, #G_CARGO]
+2:      bl      plan_row                @ each mothership: absent, its complement and
+        mov     r3, #0                  @ first launch
+3:      add     r1, r0, #PL_LEFT
+        ldr     r2, [r1, r3, lsl #2]
+        add     r1, r12, #G_LEFT
+        str     r2, [r1, r3, lsl #2]
+        add     r1, r0, #PL_FIRST
+        ldr     r2, [r1, r3, lsl #2]
+        add     r1, r12, #G_SPAWN
+        str     r2, [r1, r3, lsl #2]
+        mov     r2, #0
+        add     r1, r12, #G_PRESENT
+        str     r2, [r1, r3, lsl #2]
+        add     r3, r3, #1
+        cmp     r3, #NSHIPS
+        blo     3b
+        mov     r0, #ARRIVE
+        str     r0, [r12, #G_PHASE]
+        mov     r0, #0
+        str     r0, [r12, #G_PHASE_T]
+        ldmfd   r13!, {pc}
+
+@ R0 = a mothership: it warps in or out, a burst at its centre and the
+@ warp sound (game_ref.warp). Corrupts R0-R8.
+warp:
+        stmfd   r13!, {r14}
+        sound   SND_WARP
+        mov     r1, #SHIP_BYTES
+        qmul    r0, r0, r1, r2, r3
+        ldr     r1, =g_ships + S_CENTRE
+        add     r1, r1, r0
+        ldmia   r1, {r4, r5, r6}
+        ldr     r0, =g_bursts + 4 * BURST_BYTES
+        bl      explode_at
+        ldmfd   r13!, {pc}
+
+@ The level's phase, but the tally's, as game_ref.level_frame: arriving (the
+@ motherships appearing at its end), attacking (each launching its raiders;
+@ departing when all are launched and none is about, the motherships gone),
+@ departing (then the tally). Corrupts R0-R9.
+level_frame:
+        stmfd   r13!, {r14}
+        ldr     r0, [r12, #G_PHASE]
+        cmp     r0, #ATTACK
+        beq     lf_attack
+        cmp     r0, #DEPART
+        beq     lf_depart
+        ldr     r0, [r12, #G_PHASE_T]   @ arriving
+        add     r0, r0, #1
+        str     r0, [r12, #G_PHASE_T]
+        cmp     r0, #WARP_FRAMES
+        ldmltfd r13!, {pc}
+        mov     r0, #ATTACK
+        str     r0, [r12, #G_PHASE]
+        mov     r0, #0
+        str     r0, [r12, #G_PHASE_T]
+        bl      plan_row
+        ldr     r9, [r0, #PL_SHIPS]
+        mov     r8, #0
+1:      cmp     r8, r9
+        ldmhsfd r13!, {pc}
+        add     r1, r12, #G_PRESENT
+        mov     r0, #1
+        str     r0, [r1, r8, lsl #2]
+        mov     r0, r8
+        stmfd   r13!, {r8, r9}
+        bl      warp
+        ldmfd   r13!, {r8, r9}
+        add     r8, r8, #1
+        b       1b
+lf_attack:
+        mov     r9, #0                  @ each mothership with raiders left: one due?
+2:      add     r1, r12, #G_LEFT
+        ldr     r0, [r1, r9, lsl #2]
+        cmp     r0, #0
+        ble     3f
+        add     r1, r12, #G_SPAWN
+        ldr     r0, [r1, r9, lsl #2]
+        subs    r0, r0, #1
+        str     r0, [r1, r9, lsl #2]
+        bgt     3f
+        bl      alive
+        cmp     r0, #MAX_RAIDERS
+        bhs     3f
+        mov     r0, r9
+        bl      spawn
+        add     r1, r12, #G_LEFT
+        ldr     r0, [r1, r9, lsl #2]
+        sub     r0, r0, #1
+        str     r0, [r1, r9, lsl #2]
+        bl      plan_row
+        ldr     r0, [r0, #PL_INTERVAL]
+        add     r1, r12, #G_SPAWN
+        str     r0, [r1, r9, lsl #2]
+3:      add     r9, r9, #1
+        cmp     r9, #NSHIPS
+        blo     2b
+        add     r1, r12, #G_LEFT        @ all launched, and none about?
+        mov     r2, #NSHIPS
+        mov     r0, #0
+4:      ldr     r3, [r1], #4
+        orr     r0, r0, r3
+        subs    r2, r2, #1
+        bne     4b
+        cmp     r0, #0
+        ldmnefd r13!, {pc}
+        bl      alive
+        cmp     r0, #0
+        ldmnefd r13!, {pc}
+        mov     r0, #DEPART             @ then departing: those present warp out
+        str     r0, [r12, #G_PHASE]
+        mov     r0, #0
+        str     r0, [r12, #G_PHASE_T]
+        mov     r8, #0
+5:      add     r1, r12, #G_PRESENT
+        ldr     r0, [r1, r8, lsl #2]
+        cmp     r0, #0
+        beq     6f
+        mov     r0, #0
+        str     r0, [r1, r8, lsl #2]
+        mov     r0, r8
+        stmfd   r13!, {r8}
+        bl      warp
+        ldmfd   r13!, {r8}
+6:      add     r8, r8, #1
+        cmp     r8, #NSHIPS
+        blo     5b
+        ldmfd   r13!, {pc}
+lf_depart:
+        ldr     r0, [r12, #G_PHASE_T]
+        add     r0, r0, #1
+        str     r0, [r12, #G_PHASE_T]
+        cmp     r0, #WARP_FRAMES
+        blge    start_tally
+        ldmfd   r13!, {pc}
+
+@ Planetoid's tally begins (game_ref.start_tally): the humans not lost to
+@ count, the bonus each (100 a level, 500 from level 5); the beams,
+@ particles and popups gone. Corrupts R0-R3.
+start_tally:
+        stmfd   r13!, {r14}
+        mov     r0, #TALLY
+        str     r0, [r12, #G_PHASE]
+        mov     r0, #0
+        str     r0, [r12, #G_PHASE_T]
+        str     r0, [r12, #G_TALLIED]
+        add     r1, r12, #G_HUMANS
+        mov     r2, #NHUMANS
+1:      ldr     r3, [r1], #4
+        cmp     r3, #LOST
+        addne   r0, r0, #1
+        subs    r2, r2, #1
+        bne     1b
+        str     r0, [r12, #G_MEN]
+        ldr     r0, [r12, #G_LEVEL]
+        cmp     r0, #5
+        movgt   r0, #5
+        mov     r1, r0, lsl #6          @ 100 the level (64 + 32 + 4)
+        add     r1, r1, r0, lsl #5
+        add     r1, r1, r0, lsl #2
+        str     r1, [r12, #G_BONUS]
+        add     r0, r12, #G_BEAMS
+        mov     r1, #4 * BEAM_WORDS * MAX_BEAMS
+        bl      zero
+        add     r0, r12, #G_PARTICLES
+        mov     r1, #PARTICLE_BYTES * MAX_PARTICLES
+        bl      zero
+        add     r0, r12, #G_POPUPS
+        mov     r1, #POPUP_BYTES * MAX_POPUPS
+        bl      zero
+        ldmfd   r13!, {pc}
+
+@ R0 -> words, R1 = their bytes (a multiple of 4, not 0): zeroed. Corrupts R0-R2.
+zero:
+        mov     r2, #0
+1:      str     r2, [r0], #4
+        subs    r1, r1, #4
+        bne     1b
+        mov     pc, r14
+
+@ A frame of the tally (game_ref.tally_frame): the next human counted, the
+@ bonus scored, until all are; TALLY_PAUSE frames after the last, the next
+@ level. Corrupts R0-R7.
+tally_frame:
+        stmfd   r13!, {r14}
+        ldr     r0, [r12, #G_PHASE_T]
+        add     r0, r0, #1
+        str     r0, [r12, #G_PHASE_T]
+        ldr     r1, [r12, #G_TALLIED]
+        ldr     r2, [r12, #G_MEN]
+        cmp     r1, r2
+        bge     1f
+        add     r1, r1, #1
+        str     r1, [r12, #G_TALLIED]
+        ldr     r3, [r12, #G_SCORE]
+        ldr     r4, [r12, #G_BONUS]
+        add     r3, r3, r4
+        str     r3, [r12, #G_SCORE]
+1:      cmp     r1, r2
+        ldmnefd r13!, {pc}
+        add     r2, r2, #TALLY_PAUSE
+        cmp     r0, r2
+        ldmltfd r13!, {pc}
+        ldr     r0, [r12, #G_LEVEL]
+        add     r0, r0, #1
+        bl      start_level
+        ldmfd   r13!, {pc}
+
+@ A life for each EXTRA_LIFE points the score has passed, while lives are
+@ left, with the reward sound (game_ref.extra_lives). Corrupts R0-R3.
+extra_lives:
+        ldr     r0, [r12, #G_LIVES]
+        cmp     r0, #0
+        movle   pc, r14
+        ldr     r1, [r12, #G_SCORE]
+        ldr     r2, [r12, #G_NEXT_LIFE]
+        cmp     r1, r2
+        movlt   pc, r14
+        add     r0, r0, #1
+        str     r0, [r12, #G_LIVES]
+        ldr     r3, =EXTRA_LIFE
+        add     r2, r2, r3
+        str     r2, [r12, #G_NEXT_LIFE]
+        sound   SND_REWARD
+        b       extra_lives
+
+@ R9 -> a raider, R5 = 1 (the motherships present) or 0 (all) -> R6 -> the
+@ nearest's g_ships entry (the first of equals), or 0 if none. Corrupts R0-R8,
+@ R10.
+nearest_ship:
+        stmfd   r13!, {r14}
+        mov     r6, #0
+        mov     r8, #1 << 31
+        ldr     r10, =g_ships
+        add     r14, r12, #G_PRESENT
+1:      ldr     r0, [r14], #4
+        cmp     r5, #0
+        beq     2f
+        cmp     r0, #0
+        beq     3f
+2:      add     r0, r9, #R_D
+        dot28   r7, r10, r0, r1, r2, r3, r4
+        cmp     r7, r8
+        movgt   r8, r7
+        movgt   r6, r10
+3:      add     r10, r10, #SHIP_BYTES
+        ldr     r0, =g_ships + NSHIPS * SHIP_BYTES
+        cmp     r10, r0
+        blo     1b
+        ldmfd   r13!, {pc}
+        .ltorg
+
 
 @ GV_REC -> a raider, GV_K its slot: its frame. Corrupts R0-R10.
 raider_frame:
@@ -1437,19 +1733,21 @@ raider_frame:
         ldr     r1, =HOVER
         add     r6, r6, r1
         str     r6, [r13, #-4]!
+        bl      plan_row                @ (the level's seeking step)
+        add     r2, r0, #PL_SEEK
         add     r0, r9, #R_D
         mov     r1, r10
-        ldr     r2, =seek_step
         bl      towards
         ldr     r6, [r13], #4
         add     r0, r9, #R_D
         dot28   r7, r0, r10, r1, r2, r3, r4 @ c28
-        ldr     r1, =NEAR_COS28         @ near it: down to hover, else cruise
-        cmp     r7, r1
+        bl      plan_row                @ near it: down to hover, else cruise, at the
+        ldr     r1, [r0, #PL_CLIMB]     @ level's climb
+        ldr     r2, =NEAR_COS28
+        cmp     r7, r2
         movgt   r0, r6
         ldrle   r0, =gv
         ldrle   r0, [r0, #GV_CRUISE]
-        ldr     r1, =CLIMB
         bl      climb_to
         ldr     r1, =TAKE_COS28         @ over it and low enough: take it
         cmp     r7, r1
@@ -1481,9 +1779,10 @@ rf_patrol:
         cmp     r0, r1
         bhs     2f
 1:      bl      wander_from
-2:      add     r0, r9, #R_D
+2:      bl      plan_row                @ (the level's patrolling step)
+        add     r2, r0, #PL_PATROL
+        add     r0, r9, #R_D
         add     r1, r9, #R_WANDER
-        ldr     r2, =patrol_step
         bl      towards
         ldr     r0, =gv
         ldr     r0, [r0, #GV_CRUISE]
@@ -1491,26 +1790,20 @@ rf_patrol:
         bl      climb_to
         b       rf_clamp
 rf_abduct:
-        ldr     r10, =g_ships           @ the nearest mothership (the first of equals)
-        add     r0, r9, #R_D
-        dot28   r8, r10, r0, r1, r2, r3, r4
-        mov     r6, r10
-        mov     r5, #NSHIPS - 1
-1:      add     r10, r10, #SHIP_BYTES
-        add     r0, r9, #R_D
-        dot28   r7, r10, r0, r1, r2, r3, r4
-        cmp     r7, r8
-        movgt   r8, r7
-        movgt   r6, r10
-        subs    r5, r5, #1
-        bne     1b
+        mov     r5, #1                  @ the nearest mothership present (the first of
+        bl      nearest_ship            @ equals); none present, the nearest of all
+        cmp     r6, #0
+        moveq   r5, #0
+        bleq    nearest_ship
         mov     r10, r6
-        add     r0, r9, #R_D            @ towards it, up to its dock
+        bl      plan_row                @ towards it, up to its dock, at the level's speeds
+        add     r2, r0, #PL_CARRY
+        add     r0, r9, #R_D
         mov     r1, r10
-        ldr     r2, =carry_step
         bl      towards
+        bl      plan_row
+        ldr     r1, [r0, #PL_CARRY_CLIMB]
         ldr     r0, [r10, #S_DOCKALT]
-        ldr     r1, =CARRY_CLIMB
         bl      climb_to
         bl      game_position           @ docked? (within the dock's reach)
         ldr     r0, [r10, #S_DOCK]
@@ -1664,7 +1957,8 @@ sdiv15:
 
 @ R0 -> d (a unit 1.14 direction, updated), R1 -> t, R2 -> a step (cos 1.14,
 @ sin 1.14, cos 2.28): d moved towards t along their great circle by the step,
-@ or to t if nearer, as game_ref.towards. Corrupts R0-R8.
+@ or to t if nearer (their cosine, or t across d), as game_ref.towards.
+@ Corrupts R0-R8.
 towards:
         stmfd   r13!, {r9, r10, r14}
         mov     r9, r0
@@ -1674,6 +1968,7 @@ towards:
         ldr     r0, [r8, #8]
         cmp     r7, r0
         blt     1f
+t_there:
         ldmia   r10, {r0, r1, r2}       @ nearer than the step: there
         stmia   r9, {r0, r1, r2}
         ldmfd   r13!, {r9, r10, pc}
@@ -1692,6 +1987,9 @@ towards:
         bl      isqrt
         movs    r5, r0                  @ |w|
         ldmeqfd r13!, {r9, r10, pc}
+        ldr     r0, [r8, #4]            @ t across d no further than the step: there
+        cmp     r5, r0
+        ble     t_there
         mov     r7, #0                  @ d' = d cos + (w / |w|) sin
 3:      ldr     r0, [r6, r7]
         mov     r1, r5
@@ -1723,12 +2021,6 @@ towards:
 
         .ltorg
         .align  2
-seek_step:
-        .word   SEEK_COS14, SEEK_SIN14, SEEK_COS28
-carry_step:
-        .word   CARRY_COS14, CARRY_SIN14, CARRY_COS28
-patrol_step:
-        .word   PATROL_COS14, PATROL_SIN14, PATROL_COS28
 gv:     .space  56
 lv:     .space  72                      @ the laser: u, h, start, d, end, unit
 lw:     .space  12

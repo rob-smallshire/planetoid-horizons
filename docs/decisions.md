@@ -2,6 +2,35 @@
 
 A log of decisions taken, newest first, with the evidence behind them.
 
+## 2026-11-23: levels in the game (progression stage 1)
+
+The prototype's levels, bit for bit on the ARM (game_ref, game.s), with these choices:
+
+* **Motherships**: a level uses the first of the world's fixed stations (1, 2, then 3), each
+  with a present flag (`G_PRESENT`): absent ones are not drawn (motherships.s via
+  `ms_present`), launch nothing, show no scanner contact, take no carriers. They appear at
+  the end of the 2-s arrival and vanish at the start of the 2-s departure, each with a burst
+  of particles at its centre and Planetoid's warp sound (no scaling of the octahedra). They
+  do not drift, as the prototype's do.
+* **Launching**: the plan's complement and interval (a table, levels 1-9, from 9 on the
+  last; game_ref.level_plans) replace the timed spawns; still at most 6 raiders about.
+  The raiders' speeds come from the table too (seek, carry, patrol, the seeking climb and
+  the carrying climb; the patrolling climb unscaled, as the prototype's).
+* **The tally** is drawn with sprites (Planetoid's words, digits and humanoid, from the
+  prototype's PCHARS, PDIGITS and PMAN; sprites 89-102), not lines: no terrain, motherships,
+  objects or ship; the HUD while it shows; the world frozen (live.s skips the flight and
+  the renderer; the dirty-rectangle clearing is as ever, the tally's sprites counted). A
+  human a frame (Planetoid's 0.08 s), then 18 frames (1.44 s: the prototype's 1.4 rounded up
+  to a frame).
+* **The planetoid's colour**: the terrain moved to its own logical colour, 13 (no sprite uses
+  it), its physical colour the level's (a palette pseudo-line each frame; the host sets 13 red
+  when the frames begin, so the recorded-orbit discs stay red).
+* **towards()** snaps to its target when the target's part across the direction is within
+  the step: at level 1's half speeds the cosine test missed it (the directions being a little
+  short of unit length) and a raider could step past its human and back for ever.
+* **A quick play disc** (play-quick-aes.adl: a raider a mothership) for trying the levels'
+  ends, tallies and colours.
+
 ## 2026-11-23: steady aim, a downward bias, range brackets (proportional keys withdrawn)
 
 The proportional keys (below) made the flight agile but the reticle bobbed with every touch of

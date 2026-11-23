@@ -22,22 +22,24 @@ GAME_DIRPATH = Path(__file__).resolve().parents[1]
 GEOMETRY_FILEPATH = GAME_DIRPATH / "data" / "planetoid-1.geometry.json"
 
 
-def played(frames: int, every: int, alt: float = 1.2, dive_every: int = 0, rescue_at: int = -1):
+def played(frames: int, every: int, alt: float = 1.2, dive_every: int = 0, rescue_at: int = -1, level: int = 6):
     """The demo route flown (diving into the terrain for 100 frames in every dive_every, if
     any; at frame rescue_at, a human dropped just beneath the ship, for the tractor beam) and
-    the game played: (pose, ship, ground, game) every ``every`` frames."""
+    the game played from the start of a level (6: three motherships, the raiders at the
+    prototype's speeds): (pose, ship, ground, game) every ``every`` frames."""
     doc = json.loads(GEOMETRY_FILEPATH.read_text())
     g = Geometry.load(GEOMETRY_FILEPATH)
     rad = Radial.from_geometry(doc)
     w = GR.world_from(doc, g, rad)
     game = GR.new_game(w)
+    GR.start_level(game, w, level)
     s = F.Ship.start(alt=alt)
     ground = radius(rad, F.hi(s.u))
     out = []
     tick = 0
     keys = 0
     for f in range(frames):
-        if GR.flying(game):
+        if GR.ship_flies(game):
             for k in range(2):
                 keys = demo_keys(tick) | (GR.KEY_FIRE if f % 50 < 30 else 0) | (GR.KEY_HUD if f % 300 == 150 else 0)
                 if dive_every and f % dive_every >= dive_every - 100:
@@ -103,6 +105,7 @@ def test_arm_matches_the_reference(tmp_path, capsys):
         bench.poke(places["cam"], bytes(places["end"] - places["cam"]))
         bench.poke(blob_address, struct.pack(f"<{len(blob)}i", *blob))
         bench.poke(b.symbols["human_states"], struct.pack("<i", game_address + GR.BLOCK["HUMANS"]))
+        bench.poke(b.symbols["ms_present"], struct.pack("<i", game_address + GR.BLOCK["PRESENT"]))
         for stamp, (pose, s, ground, game) in enumerate(frames, 1):
             keep = bench.peek(lay.ctx + CTX["PEYE"], 16)
             ctx = bytearray(context(g, pose, stamp, places))

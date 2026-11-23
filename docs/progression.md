@@ -148,21 +148,25 @@ extra with each life, and its hyperspace: candidates for later.)
 ## What we need to make
 
 Roughly in the order to build them; each first in the prototype where the pacing is to be
-felt, then in the game, bit for bit on the ARM.
+felt, then in the game, bit for bit on the ARM. **On the BBC** marks what the game has
+(2026-11-23: items 1-5 and the extra lives; decisions.md, "levels in the game").
 
-1. **Levels.** A level state (number, phase: arriving, attacking, departing, tally) and the
+1. **Levels.** *On the BBC: game_ref.level_plans / start_level / level_frame, game.s.* A level state (number, phase: arriving, attacking, departing, tally) and the
    level's parameters from a table (motherships, complements, launch interval, which types,
    speeds); the end-of-level test; the game going on without end.
 2. **Motherships arriving and departing**: a warp-in and warp-out (Planetoid's warp
    animation, or the octahedra growing from and shrinking to a point), and from one to three
-   or four of them, at stations chosen per level.
+   or four of them, at stations chosen per level. *On the BBC: one to three of the fixed
+   stations, each present or not, a burst of particles and the warp sound as each appears
+   (the arrival's end) and goes (the departure's start).*
 3. **Complements and launching**: each mothership's raiders, launched at an interval, the
-   level paced to about 3 minutes.
+   level paced to about 3 minutes. *On the BBC, with the raiders' speeds by level (a table).*
 4. **The tally screen**: Planetoid's words in its 4-pixel font (decoded from its custom
    characters: the loader's DATA lines), the bonus counted up human by human, in the
-   flashing colour.
+   flashing colour. *On the BBC, as sprites (objects_ref.tally_sprites, hud.s).*
 5. **The planetoid's colour**: the terrain in its own logical colour, set by the palette for
-   the level (no drawing cost); the humans restored every 4th level.
+   the level (no drawing cost); the humans restored every 4th level. *On the BBC: logical
+   colour 13.*
 6. **Raider fire**: the visibility test (as the sprites'), Planetoid's bullets (two at most,
    aimed, straight, decaying), their sprite, the ship's death by them; `_shootspeed` by level.
 8. **Bombers and mines**: the sprite (decoded from `imgBomber`, in our rotating colours), the
@@ -172,8 +176,8 @@ felt, then in the game, bit for bit on the ARM.
 11. **Planet lost**: the motherships' beams, the planetoid's destruction (its lines as
     debris), the battle in space (the open band, the tractor field, motherships as targets
     with weak points and hit counts, escorts), and the new planetoid after.
-12. **Lives and extras**: an extra life every 10,000 points; later, perhaps, the smart bomb
-    and hyperspace.
+12. **Lives and extras**: an extra life every 10,000 points (*on the BBC, with Planetoid's
+    reward sound*); later, perhaps, the smart bomb and hyperspace.
 
 Along the way: more sprites (the bullet, mine, mutant, bomber, pod, swarmer, baiter, in
 their size steps; sideways RAM banks 6 and 7 are free), the ARM's object slots and lists

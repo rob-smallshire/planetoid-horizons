@@ -146,9 +146,12 @@ circles. There are no global directions.
 
 Raiders pursue their mission and ignore the player.
 
-* Spawned from motherships: one each at the start; then each living
-  mothership spawns one every 40–60 s (the first at 20–30 s), with at most 6
-  alive. Spawned near the mothership, just below it.
+* Launched from the level's motherships (progression.md): each carries its
+  share of the level's raiders (8 at level 1, 2 more a level, to 24) and
+  launches them over about 150 s (the first 3 s after it arrives, then one
+  an interval, staggered), with at most 6 alive. Spawned near the
+  mothership, just below it. Their speeds below are level 6's: level 1's
+  are half of them, 0.1 more a level, to 1.2 of them from level 8.
 * **Seek**: choose the nearest human on the ground that no other raider has
   claimed; fly over the surface towards it at 0.08 rad/s, cruising at
   max(terrain + 0.08, 1.15) R and climbing or descending at up to 0.08 R/s;
@@ -161,17 +164,18 @@ Raiders pursue their mission and ignore the player.
   1.55 R and the human is lost there.
 * **Patrol**: with no humans left to take, drift slowly over the surface at
   cruise height.
-* Each raider costs at most one human, so the motherships' spawn rate sets
-  the pace: undefended, about 6 humans are lost in the first minute, then
-  about 3 a minute, and the planet is lost after about 7 minutes.
+* Each raider costs at most one human, so a level's complement sets the
+  most it can cost: undefended, level 1 (8 raiders) ends after about 3.5
+  minutes with 8 humans lost.
 * Shot or bombed: +150; a carried human is released (and falls). Flying into
   a raider destroys both.
 * Raiders bob slightly (±0.006 R).
 
 ## Motherships
 
-* Three, above the atmosphere at 1.9 R, beyond the ship's ceiling (1.65 R);
-  a raider's captive is lost on reaching 1.78 R, the bottom of the game's
+* One to three a level (1 at level 1, 2 to level 4, then 3), warping in
+  as it begins and out as it ends; above the atmosphere at 1.9 R, beyond
+  the ship's ceiling (1.65 R); a raider's captive is lost on reaching 1.78 R, the bottom of the game's
   mothership (`?cam=classic`: at 1.65 R, ceiling 1.45 R, lost at 1.55 R).
 * Each drifts slowly about its own axis (0.015 rad/s).
 * Three bomb hits destroy one: +1000. They can only be reached with lofted
@@ -286,5 +290,5 @@ blue each frame), fixed where it appeared, for 3.2 s (at most three at once).
 
 ## Not yet in the prototype
 
-Levels, larger planetoids, more motherships, sound, and the game's start
-and attract screens.
+Larger planetoids, sound, and the game's start and attract screens (levels:
+progression.md).

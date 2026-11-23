@@ -1,14 +1,26 @@
 """The game's state and its frame, in integers, exactly as the ARM runs it (arm/game.s): the
-raiders and what they do to the humans; the ship's collisions, deaths and lives; falling
+levels; the raiders and what they do to the humans; the ship's collisions, deaths and lives; falling
 humans; explosions.
 
 As the prototype (docs/gameplay.md), at the frame rate (12.5 Hz: the prototype's 25 Hz
 rates doubled a step), with these differences:
 
+* Levels (docs/progression.md, the prototype's levelPlan and startLevel): each level's
+  motherships (the first ``ships`` of the world's fixed stations) warp in (ARRIVE, WARP_FRAMES:
+  appearing at its end, a burst of particles and Planetoid's warp sound at each), launch the
+  raiders they carry (ATTACK: each its complement, the first FIRST_LAUNCH after arriving, then
+  one an interval, staggered, at most MAX_RAIDERS about), and warp out (DEPART) when every one
+  is launched and none is left; then Planetoid's tally (TALLY: the world frozen, the surviving
+  humans counted one a frame, each adding the bonus, then TALLY_PAUSE), and the next level. No
+  end. The plan of a level (level_plans: motherships, complements, launch interval, the
+  raiders' speeds scaled from about half the prototype's) is a table; from level NPLANS on, the
+  last. Every 4th level (5, 9, ...) the humans are restored and the planetoid changes colour
+  (LAND_COLOURS; the terrain's logical colour TERRAIN, set by the palette).
+* An extra life every EXTRA_LIFE points (Planetoid's: with its reward sound).
 * Raiders spawn from a mothership's lowest point (its green apex, motherships_ref), not
-  jittered about its centre; and dock there.
-* The motherships stay put (docs/decisions.md) and cannot be destroyed (no bombs yet), so
-  a carrier always has one to make for.
+  jittered about its centre; and dock at the nearest present one.
+* The motherships stay at their stations (docs/decisions.md; the prototype's drift slowly)
+  and cannot be destroyed (no bombs yet), so a carrier always has one to make for.
 * Randomness is a xorshift generator (no multiply on the ARM).
 * A raider's ground is looked up every third frame (the terrain radius is 0.4 ms on the ARM).
 * At most MAX_PARTICLES explosion particles at once.
@@ -40,24 +52,30 @@ A16 = S * 16                     # heights: sixteenths of world units
 FRAME_DT = 0.08                  # s: two of the prototype's 25 Hz ticks
 
 MAX_RAIDERS = 6
-SEEK_STEP = 0.08 * FRAME_DT      # rad a frame over the surface towards a human
-CARRY_STEP = 0.06 * FRAME_DT     # towards the mothership while carrying
-PATROL_STEP = 0.04 * FRAME_DT
-CLIMB = round(0.08 * FRAME_DT * A16)        # A16 a frame
-CARRY_CLIMB = round(0.035 * FRAME_DT * A16)
+SEEK_STEP = 0.08 * FRAME_DT      # rad a frame over the surface towards a human (the prototype's
+CARRY_STEP = 0.06 * FRAME_DT     # speeds: a level's plan scales them); towards the mothership
+PATROL_STEP = 0.04 * FRAME_DT    # while carrying; patrolling
+CLIMB = round(0.08 * FRAME_DT * A16)        # A16 a frame, patrolling (unscaled, as the prototype)
 CRUISE = round(1.15 * A16)
 CLEAR = round(0.08 * A16)        # cruising height above the ground
 HOVER = round(0.02 * A16)        # above a human, to take it; a carried human hangs this far below
 NEAR_COS28 = round(math.cos(0.08) * (1 << 28))      # within 0.08 rad of its human: descend to it
 TAKE_COS28 = round(math.cos(0.012) * (1 << 28))     # within 0.012 rad and HOVER of the height: take it
 DOCK2 = round(0.06 * S) ** 2     # world units squared from the dock (the mothership's lowest point)
-FIRST_SPAWN = (250, 375)         # frames: 20-30 s
-SPAWN_EVERY = (500, 750)         # 40-60 s
 WANDER_CHANCE = 1 << 32 - 6      # a patrolling raider picks a new heading with chance 1 in 64 a frame
 GROUND_EVERY = 3                 # frames between a raider's ground lookups
 BOB = [round(0.006 * A16 * math.sin(0.24 * k)) for k in range(26)]  # 3 rad/s, a frame: 0.24 rad
 
 LIVES = 3
+EXTRA_LIFE = 10000               # Planetoid's: a life every 10,000 points
+
+# levels (the prototype's levelPlan): phases, in frames
+ARRIVE, ATTACK, DEPART, TALLY = 0, 1, 2, 3
+WARP_FRAMES = round(2.0 / FRAME_DT)          # warping in or out: 2 s
+LAUNCHING = 150.0                # s: over which a level's raiders are launched
+FIRST_LAUNCH = 3.0               # s after arriving: the first mothership's first raider
+TALLY_PAUSE = round(1.4 / FRAME_DT + 0.5)    # the tally's 1.4 s after its last human (18 frames)
+NPLANS = 9                       # levels with their own plan; from the last on, all the same
 # The ship's death, as Planetoid's (docs/planetoid-death-and-laser.md): the screen white for
 # a frame; the ship, stopped, flashing red and white (FLASH_FRAMES: 1 s); 32 chunky blocks of
 # shrapnel bursting from it, mostly up and down, white then red (SHRAP_FRAMES: 1.2 s, red
@@ -115,11 +133,14 @@ RED, GREEN_C, YELLOW, BLUE, MAGENTA, CYAN, WHITE = 1, 2, 3, 4, 5, 6, 7
 BLACK = 0
 SHIP_COLOUR, METAL = 14, 15      # logical colours the host sets each frame (palette_lines):
                                  # the ship's hull, and the shrapnel (Planetoid's PALX_METAL)
+TERRAIN = 13                     # the terrain's logical colour: the level's land colour
+LAND_COLOURS = (RED, GREEN_C, YELLOW, CYAN, MAGENTA, BLUE, WHITE)   # every 4 levels the next
 FLASH = 12                       # the laser's: the host steps it through Planetoid's FlashPal
 SHIP_BURST = ((WHITE, YELLOW, MAGENTA, RED), 30, round(0.2 * FRAME_DT * A16))
 RAIDER_BURST = ((GREEN_C, YELLOW, WHITE), 16, round(0.12 * FRAME_DT * A16))
 HUMAN_BURST = ((YELLOW, MAGENTA), 6, round(0.04 * FRAME_DT * A16))
 DELIVERY_BURST = ((YELLOW, GREEN_C), 8, round(0.05 * FRAME_DT * A16))
+WARP_BURST = ((YELLOW, GREEN_C, WHITE), 16, round(0.25 * FRAME_DT * A16))   # a mothership warping
 
 # raider states
 FREE, SEEK, ABDUCT, PATROL = 0, 1, 2, 3
@@ -177,6 +198,15 @@ class Game:
     shrap_at: tuple = (0, 0, 0)                     # where the ship died (world units)
     shrap: list = field(default_factory=list)       # each block's [vx, vy]: 1/64 px a frame
     beams: list = field(default_factory=list)       # the laser's, in flight (BEAM_WORDS each)
+    level: int = 0
+    phase: int = ARRIVE
+    phase_t: int = 0                                # frames into the phase
+    next_life: int = EXTRA_LIFE                     # the score that earns the next life
+    men: int = 0                                    # the tally: the humans to count,
+    tallied: int = 0                                # those counted,
+    bonus: int = 0                                  # the bonus each
+    left: list = field(default_factory=list)        # each mothership's raiders still to launch
+    present: list = field(default_factory=list)     # each mothership here (1) or not (0)
 
 
 def xorshift(x: int) -> int:
@@ -208,7 +238,9 @@ def renormalise(v) -> tuple:
 
 def towards(d, t, step: tuple) -> tuple:
     """d moved towards t along their great circle by the step (step_consts), or to t if
-    nearer than that."""
+    nearer than that: their cosine above the step's, or t's part across d (w) no longer than
+    the step's sine (which the cosine misses for small steps: the directions are a little
+    short of unit length, and a step past t would be followed by one back, for ever)."""
     cos14, sin14, cos28 = step
     c28 = dot28(d, t)
     if c28 >= cos28:
@@ -218,6 +250,8 @@ def towards(d, t, step: tuple) -> tuple:
     n = isqrt(dot28(w, w))
     if n == 0:
         return tuple(d)
+    if n <= sin14:
+        return tuple(t)
     wu = [idiv(wk << 14, n, 15) for wk in w]
     return renormalise([(m16(dk, cos14) + m16(wk, sin14)) >> 14 for dk, wk in zip(d, wu)])
 
@@ -226,21 +260,71 @@ def isqrt(n: int) -> int:
     return math.isqrt(max(0, n))
 
 
-SEEK_S = step_consts(SEEK_STEP)
-CARRY_S = step_consts(CARRY_STEP)
-PATROL_S = step_consts(PATROL_STEP)
+@dataclass
+class Plan:
+    """A level's plan (the prototype's levelPlan), in frames and step constants."""
+    ships: int                  # motherships
+    interval: int               # frames between a mothership's launches
+    left: list                  # each mothership's complement (0: not in this level)
+    first: list                 # frames from arriving to each one's first launch
+    seek: tuple                 # step_consts: seeking,
+    carry: tuple                # carrying,
+    patrol: tuple               # patrolling
+    climb: int                  # A16 a frame, seeking (patrolling: CLIMB, as the prototype)
+    carry_climb: int
+
+
+def level_plan(n: int, nships: int, quick: bool = False) -> Plan:
+    """Level n's plan: motherships min(nships, 1 at level 1, 2 to level 4, then 3); raiders
+    min(24, 8 + 2 (n - 1)) shared among them, launched over LAUNCHING (each mothership's
+    first FIRST_LAUNCH after arriving, staggered by an interval over the motherships); the
+    raiders' speeds min(1.2, 0.5 + 0.1 (n - 1)) of the prototype's. quick (for trying the
+    levels out): a raider a mothership."""
+    ships = min(nships, 1 if n == 1 else 2 if n <= 4 else 3)
+    raiders = ships if quick else min(24, 8 + 2 * (n - 1))
+    per_ship = -(-raiders // ships)
+    interval = LAUNCHING / per_ship
+    speed = min(1.2, 0.5 + 0.1 * (n - 1))
+    left = [raiders // ships + (1 if i < raiders % ships else 0) if i < ships else 0 for i in range(nships)]
+    first = [round((FIRST_LAUNCH + i * interval / ships) / FRAME_DT) if i < ships else 0 for i in range(nships)]
+    return Plan(ships, round(interval / FRAME_DT), left, first, step_consts(SEEK_STEP * speed),
+                step_consts(CARRY_STEP * speed), step_consts(PATROL_STEP * speed),
+                round(0.08 * speed * FRAME_DT * A16), round(0.035 * speed * FRAME_DT * A16))
+
+
+def level_plans(nships: int, quick: bool = False) -> list[Plan]:
+    """Levels 1 to NPLANS' plans (from NPLANS on, the last)."""
+    return [level_plan(n, nships, quick) for n in range(1, NPLANS + 1)]
+
+
+def plan_of(world: "World", level: int) -> Plan:
+    return world.plans[min(max(level, 1), NPLANS) - 1]
+
+
+def land_colour(level: int) -> int:
+    """The planetoid's colour at a level: the next of LAND_COLOURS every 4 levels."""
+    return LAND_COLOURS[((level - 1) >> 2) % len(LAND_COLOURS)]
 
 
 @dataclass
 class World:
     """What the game's frame needs and does not change: the humans, the motherships' directions
-    (1.14) and docks (their lowest points, world), the terrain radius (a function of a
-    1.14 direction, world units)."""
+    (1.14), docks (their lowest points, world) and centres (world), the terrain radius (a
+    function of a 1.14 direction, world units), the levels' plans."""
     humans: list                # humans_ref.Human
     ms_dirs: list
     ms_docks: list
     radius: object
     rad: object = None          # the radial index (radial_ref), for inside_terrain
+    ms_centres: list = None
+    plans: list = None          # level_plans
+
+    def __post_init__(self):
+        if self.ms_centres is None:
+            from .motherships_ref import MS_RADIUS
+            self.ms_centres = [tuple(m16(c, MS_RADIUS) >> 14 for c in d) for d in self.ms_dirs]
+        if self.plans is None:
+            self.plans = level_plans(len(self.ms_dirs))
 
 
 def new_game(world: World, seed: int = 0x2545F491) -> Game:
@@ -250,11 +334,101 @@ def new_game(world: World, seed: int = 0x2545F491) -> Game:
              raiders=[Raider() for _ in range(MAX_RAIDERS)],
              particles=[[0] * 8 for _ in range(MAX_PARTICLES)],
              popups=[[0] * POPUP_WORDS for _ in range(MAX_POPUPS)],
-             shrap=[[0, 0] for _ in range(NSHRAP)], beams=[[0] * BEAM_WORDS for _ in range(MAX_BEAMS)])
-    g.spawn = [rand_range(g, *FIRST_SPAWN) for _ in world.ms_dirs]
-    for m in range(len(world.ms_dirs)):
-        spawn(g, world, m)
+             shrap=[[0, 0] for _ in range(NSHRAP)], beams=[[0] * BEAM_WORDS for _ in range(MAX_BEAMS)],
+             spawn=[0] * len(world.ms_dirs), left=[0] * len(world.ms_dirs), present=[0] * len(world.ms_dirs))
+    start_level(g, world, 1)
     return g
+
+
+def start_level(g: Game, world: World, n: int) -> None:
+    """Level n begins (the prototype's startLevel): its plan's motherships arriving, their
+    complements and first launches; every 4th level (5, 9, ...) the humans restored, all on
+    the ground where they started (the ship's cargo too)."""
+    g.level = n
+    plan = plan_of(world, n)
+    if n > 1 and (n - 1) % 4 == 0:
+        for i, h in enumerate(world.humans):
+            g.humans[i], g.hd[i], g.hr[i] = GROUND, tuple(h.d), h.r * 16
+            g.hv[i] = g.hdrop[i] = 0
+            g.hk[i] = (0, 0, 0)
+        g.cargo = -1
+    for m in range(len(world.ms_dirs)):
+        g.left[m], g.spawn[m], g.present[m] = plan.left[m], plan.first[m], 0
+    g.phase, g.phase_t = ARRIVE, 0
+
+
+def warp(g: Game, world: World, m: int) -> None:
+    """Mothership m warps in or out: a burst at its centre, Planetoid's warp sound."""
+    g.sounds |= 1 << SND_WARP
+    explode(g, [c * 16 for c in world.ms_centres[m]], *WARP_BURST)
+
+
+def level_frame(g: Game, world: World) -> None:
+    """The level's phase (but the tally's): arriving, its motherships appearing at its end;
+    attacking, each launching its raiders (the prototype's updateMotherships), until all are
+    launched and none is about; departing, the motherships gone at its start; then the tally."""
+    plan = plan_of(world, g.level)
+    if g.phase == ARRIVE:
+        g.phase_t += 1
+        if g.phase_t >= WARP_FRAMES:
+            g.phase, g.phase_t = ATTACK, 0
+            for m in range(plan.ships):
+                g.present[m] = 1
+                warp(g, world, m)
+    elif g.phase == ATTACK:
+        for m in range(len(world.ms_dirs)):
+            if g.left[m] <= 0:
+                continue
+            g.spawn[m] -= 1
+            if g.spawn[m] <= 0 and alive(g) < MAX_RAIDERS:
+                spawn(g, world, m)
+                g.left[m] -= 1
+                g.spawn[m] = plan.interval
+        if not any(g.left) and alive(g) == 0:
+            g.phase, g.phase_t = DEPART, 0
+            for m in range(len(world.ms_dirs)):
+                if g.present[m]:
+                    g.present[m] = 0
+                    warp(g, world, m)
+    elif g.phase == DEPART:
+        g.phase_t += 1
+        if g.phase_t >= WARP_FRAMES:
+            start_tally(g)
+
+
+def start_tally(g: Game) -> None:
+    """Planetoid's tally (done_level) begins: the humans not lost to count, the bonus each
+    (100 a level, 500 from level 5); the beams, particles and popups gone."""
+    g.phase, g.phase_t = TALLY, 0
+    g.men = sum(1 for st in g.humans if st != LOST)
+    g.tallied = 0
+    g.bonus = min(g.level, 5) * 100
+    for b in g.beams:
+        b[:] = [0] * BEAM_WORDS
+    for p in g.particles:
+        p[:] = [0] * PARTICLE_WORDS
+    for p in g.popups:
+        p[:] = [0] * POPUP_WORDS
+
+
+def tally_frame(g: Game, world: World) -> None:
+    """A frame of the tally: the next human counted (the bonus scored) until all are, then
+    TALLY_PAUSE frames (the prototype's 1.4 s after the last), then the next level."""
+    g.phase_t += 1
+    if g.tallied < g.men:
+        g.tallied += 1
+        g.score += g.bonus
+    if g.tallied == g.men and g.phase_t >= g.men + TALLY_PAUSE:
+        start_level(g, world, g.level + 1)
+
+
+def extra_lives(g: Game) -> None:
+    """A life for each EXTRA_LIFE points the score has passed (while lives are left), with
+    Planetoid's reward sound."""
+    while g.lives > 0 and g.score >= g.next_life:
+        g.lives += 1
+        g.next_life += EXTRA_LIFE
+        g.sounds |= 1 << SND_REWARD
 
 
 def spawn(g: Game, world: World, m: int) -> bool:
@@ -282,15 +456,22 @@ def clamp_step(want: int, alt: int, limit: int) -> int:
 def palette(g: Game) -> list:
     """The logical colours the host sets for this frame, (logical, physical): the background
     (white for the death's first frame), the ship's hull (red and white by turns while it
-    flashes) and the shrapnel's metal (red from SHRAP_RED)."""
+    flashes), the shrapnel's metal (red from SHRAP_RED) and the terrain (the level's land)."""
     return [(BLACK, WHITE if g.dead == DEAD_FRAMES else BLACK),
             (SHIP_COLOUR, RED if g.dead > SHRAP_START and g.dead & 1 else WHITE),
-            (METAL, RED if 0 < g.dead <= SHRAP_START - SHRAP_RED else WHITE)]
+            (METAL, RED if 0 < g.dead <= SHRAP_START - SHRAP_RED else WHITE),
+            (TERRAIN, land_colour(g.level))]
 
 
 def flying(g: Game) -> bool:
     """Is the ship flying (not dead, lives left)? The live program flies it only then."""
     return g.dead == 0 and g.lives > 0
+
+
+def ship_flies(g: Game) -> bool:
+    """Does the live program fly the ship this frame (flying, and not in the tally, when the
+    world is frozen)?"""
+    return flying(g) and g.phase != TALLY
 
 
 def ship_point(ship) -> tuple:
@@ -301,24 +482,25 @@ def ship_point(ship) -> tuple:
 
 def game_frame(g: Game, world: World, ship=None, ground: int = 0, keys: int = 0) -> None:
     """One frame of the game: the ship (with ship, flight_ref's, the ground beneath it, world
-    units, and the keys as its last tick had them), spawning, each raider in turn, the
-    falling humans, the particles."""
+    units, and the keys as its last tick had them), the level (launching), each raider in
+    turn, the falling humans, the particles; or, in the tally, only that (the world frozen);
+    then any extra life."""
     g.frame += 1
     g.sounds = 1 << SND_START if g.frame == 1 else 0
     g.frame3 = g.frame3 + 1 if g.frame3 < GROUND_EVERY - 1 else 0
     if keys & KEY_HUD and not g.prev_keys & KEY_HUD:
         g.hud ^= 1
     g.prev_keys = keys
+    if g.phase == TALLY:
+        tally_frame(g, world)
+        extra_lives(g)
+        return
     for p in g.popups:
         if p[4] > 0:
             p[4] -= 1
     if ship is not None:
         ship_frame(g, world, ship, ground, keys)
-    for m in range(len(world.ms_dirs)):
-        g.spawn[m] -= 1
-        if g.spawn[m] <= 0 and alive(g) < MAX_RAIDERS:
-            spawn(g, world, m)
-            g.spawn[m] = rand_range(g, *SPAWN_EVERY)
+    level_frame(g, world)
     for k, r in enumerate(g.raiders):
         if r.state != FREE:
             raider_frame(g, world, k, r)
@@ -348,6 +530,7 @@ def game_frame(g: Game, world: World, ship=None, ground: int = 0, keys: int = 0)
             p[2] += p[5]
             p[6] -= 1
     g.shown = int(flying(g) and (g.invuln == 0 or g.frame & 2 == 0) or g.dead > SHRAP_START)
+    extra_lives(g)
 
 
 def ship_frame(g: Game, world: "World", ship, ground: int, keys: int) -> None:
@@ -619,6 +802,7 @@ def explode(g: Game, p16, colours, n: int, base: int) -> None:
 
 
 def raider_frame(g: Game, world: World, k: int, r: Raider) -> None:
+    plan = plan_of(world, g.level)
     r.phase = r.phase + 1 if r.phase < len(BOB) - 1 else 0
     if (g.frame3 + k) % GROUND_EVERY == 0:
         r.ground = world.radius(r.d) * 16
@@ -629,10 +813,10 @@ def raider_frame(g: Game, world: World, k: int, r: Raider) -> None:
             r.state = SEEK if r.target >= 0 else PATROL
         if r.target >= 0:
             hd = g.hd[r.target]
-            r.d = towards(r.d, hd, SEEK_S)
+            r.d = towards(r.d, hd, plan.seek)
             c28 = dot28(r.d, hd)
             hover = g.hr[r.target] + HOVER
-            r.alt = clamp_step(hover if c28 > NEAR_COS28 else cruise, r.alt, CLIMB)
+            r.alt = clamp_step(hover if c28 > NEAR_COS28 else cruise, r.alt, plan.climb)
             if c28 > TAKE_COS28 and abs(r.alt - hover) < HOVER:
                 r.state, r.carrying = ABDUCT, r.target
                 g.humans[r.target] = CARRIED
@@ -640,13 +824,13 @@ def raider_frame(g: Game, world: World, k: int, r: Raider) -> None:
         else:
             if r.wander == (0, 0, 0) or rand(g) < WANDER_CHANCE:
                 r.wander = wander_from(g, r.d)
-            r.d = towards(r.d, r.wander, PATROL_S)
+            r.d = towards(r.d, r.wander, plan.patrol)
             r.alt = clamp_step(cruise, r.alt, CLIMB)
     elif r.state == ABDUCT:
-        m = max(range(len(world.ms_dirs)), key=lambda j: (dot28(world.ms_dirs[j], r.d), -j))
-        r.d = towards(r.d, world.ms_dirs[m], CARRY_S)
+        m = nearest_ship(g, world, r.d)
+        r.d = towards(r.d, world.ms_dirs[m], plan.carry)
         dock = world.ms_docks[m]
-        r.alt = clamp_step(isqrt(dot28(dock, dock)) * 16, r.alt, CARRY_CLIMB)
+        r.alt = clamp_step(isqrt(dot28(dock, dock)) * 16, r.alt, plan.carry_climb)
         off = [a - b for a, b in zip(position(r), dock)]
         if dot28(off, off) < DOCK2:
             g.humans[r.carrying] = LOST
@@ -654,6 +838,13 @@ def raider_frame(g: Game, world: World, k: int, r: Raider) -> None:
             r.state, r.carrying = FREE, -1
             return
     r.alt = max(r.alt, r.ground + HOVER)
+
+
+def nearest_ship(g: Game, world: World, d) -> int:
+    """The nearest mothership present (the first of equals); none present (a carrier left
+    over, as in the tests), the nearest of all."""
+    ships = [m for m in range(len(world.ms_dirs)) if g.present[m]] or range(len(world.ms_dirs))
+    return max(ships, key=lambda j: (dot28(world.ms_dirs[j], d), -j))
 
 
 def nearest_free(g: Game, k: int, d) -> int:
@@ -698,6 +889,17 @@ BLOCK["HDROP"] = BLOCK["HV"] + 4 * NHUMANS
 BLOCK["HK"] = BLOCK["HDROP"] + 4 * NHUMANS
 
 
+# a level's plan as arm/game.s keeps it (words): ships, interval, complements (NSHIPS), first
+# launches (NSHIPS), the seek, carry and patrol steps (3 each), climb, carry climb
+PLAN_AT = dict(SHIPS=0, INTERVAL=1, LEFT=2, FIRST=2 + NSHIPS, SEEK=2 + 2 * NSHIPS, CARRY=5 + 2 * NSHIPS,
+               PATROL=8 + 2 * NSHIPS, CLIMB=11 + 2 * NSHIPS, CARRY_CLIMB=12 + 2 * NSHIPS)
+PLAN_WORDS = 13 + 2 * NSHIPS
+
+
+def plan_words(p: Plan) -> list[int]:
+    return [p.ships, p.interval, *p.left, *p.first, *p.seek, *p.carry, *p.patrol, p.climb, p.carry_climb]
+
+
 def arm_immediate(v: int) -> bool:
     """Is v an ARM data-processing immediate (8 bits rotated right by an even amount)?"""
     return any(((v << r | v >> (32 - r)) & 0xFFFFFFFF) < 256 for r in range(0, 32, 2))
@@ -717,8 +919,15 @@ BLOCK["SHRAP_AT"] = section(BLOCK["POPUPS"] + 4 * POPUP_WORDS * MAX_POPUPS)
 BLOCK["SHRAP"] = section(BLOCK["SHRAP_AT"] + 12)
 BLOCK["BEAMS"] = section(BLOCK["SHRAP"] + 8 * NSHRAP)
 BLOCK["SOUNDS"] = section(BLOCK["BEAMS"] + 4 * BEAM_WORDS * MAX_BEAMS)
-BLOCK_BYTES = BLOCK["SOUNDS"] + 4
-assert all(arm_immediate(v) for v in BLOCK.values())
+BLOCK["LEVEL"] = section(BLOCK["SOUNDS"] + 4)
+for _k, _name in enumerate(("PHASE", "PHASE_T", "NEXT_LIFE", "MEN", "TALLIED", "BONUS")):
+    BLOCK[_name] = BLOCK["LEVEL"] + 4 * (_k + 1)
+BLOCK["LEFT"] = section(BLOCK["BONUS"] + 4)
+BLOCK["PRESENT"] = section(BLOCK["LEFT"] + 4 * NSHIPS)
+BLOCK_BYTES = BLOCK["PRESENT"] + 4 * NSHIPS
+# (the level's scalars are only loaded and stored, at offsets: the rest are added too)
+assert all(arm_immediate(v) for k, v in BLOCK.items() if k not in ("PHASE", "PHASE_T", "NEXT_LIFE", "MEN", "TALLIED",
+                                                                   "BONUS"))
 
 
 def block_words(g: Game) -> list[int]:
@@ -745,6 +954,12 @@ def block_words(g: Game) -> list[int]:
         out += b
     out += [0] * (BLOCK["SOUNDS"] // 4 - len(out))
     out.append(g.sounds)
+    out += [0] * (BLOCK["LEVEL"] // 4 - len(out))
+    out += [g.level, g.phase, g.phase_t, g.next_life, g.men, g.tallied, g.bonus]
+    out += [0] * (BLOCK["LEFT"] // 4 - len(out))
+    out += g.left
+    out += [0] * (BLOCK["PRESENT"] // 4 - len(out))
+    out += g.present
     return out
 
 
@@ -777,24 +992,27 @@ def game_from_words(words: list[int]) -> Game:
     k = at("BEAMS")
     g.beams = [list(words[k + BEAM_WORDS * j:k + BEAM_WORDS * (j + 1)]) for j in range(MAX_BEAMS)]
     g.sounds = words[at("SOUNDS")]
+    g.level, g.phase, g.phase_t, g.next_life, g.men, g.tallied, g.bonus = words[at("LEVEL"):at("LEVEL") + 7]
+    g.left = list(words[at("LEFT"):at("LEFT") + NSHIPS])
+    g.present = list(words[at("PRESENT"):at("PRESENT") + NSHIPS])
     return g
 
 
 def write_asm_tables(dirpath, world: World) -> None:
     """game-tables.s for arm/game.s: the constants, the motherships (direction 1.14, dock
-    world units, dock height A16), the bob, the bursts."""
+    world units, dock height A16, centre world units), the levels' plans, the humans' starts, the bob,
+    the bursts."""
     from pathlib import Path
     q = lambda v: ", ".join(str(c) for c in v)
     lines = ["@ Generated by phgame.game_ref.write_asm_tables: do not edit."]
     consts = dict(MAX_RAIDERS=MAX_RAIDERS, NSHIPS=len(world.ms_dirs), NHUMANS=len(world.humans),
-                  RAIDER_BYTES=4 * RAIDER_WORDS, CLIMB=CLIMB, CARRY_CLIMB=CARRY_CLIMB, CRUISE=CRUISE,
+                  RAIDER_BYTES=4 * RAIDER_WORDS, CLIMB=CLIMB, CRUISE=CRUISE,
                   CLEAR=CLEAR, HOVER=HOVER, NEAR_COS28=NEAR_COS28, TAKE_COS28=TAKE_COS28, DOCK2=DOCK2,
-                  FIRST_SPAWN_LO=FIRST_SPAWN[0], FIRST_SPAWN_SPAN=FIRST_SPAWN[1] - FIRST_SPAWN[0],
-                  SPAWN_LO=SPAWN_EVERY[0], SPAWN_SPAN=SPAWN_EVERY[1] - SPAWN_EVERY[0],
                   WANDER_CHANCE=WANDER_CHANCE, GROUND_EVERY=GROUND_EVERY, NBOB=len(BOB),
-                  SEEK_COS14=SEEK_S[0], SEEK_SIN14=SEEK_S[1], SEEK_COS28=SEEK_S[2],
-                  CARRY_COS14=CARRY_S[0], CARRY_SIN14=CARRY_S[1], CARRY_COS28=CARRY_S[2],
-                  PATROL_COS14=PATROL_S[0], PATROL_SIN14=PATROL_S[1], PATROL_COS28=PATROL_S[2],
+                  EXTRA_LIFE=EXTRA_LIFE, ARRIVE=ARRIVE, ATTACK=ATTACK, DEPART=DEPART, TALLY=TALLY,
+                  WARP_FRAMES=WARP_FRAMES, TALLY_PAUSE=TALLY_PAUSE, NPLANS=NPLANS, PLAN_BYTES=4 * PLAN_WORDS,
+                  **{f"PL_{k}": 4 * v for k, v in PLAN_AT.items()}, SND_REWARD=SND_REWARD,
+                  BEAM_WORDS=BEAM_WORDS, POPUP_WORDS=POPUP_WORDS, PARTICLE_WORDS=PARTICLE_WORDS,
                   DEAD_FRAMES=DEAD_FRAMES, INVULN_FRAMES=INVULN_FRAMES, RESPAWN_ALT=RESPAWN_ALT,
                   RESPAWN_CLEAR=RESPAWN_CLEAR, SHIP_HIT2=SHIP_HIT2, FALL_ACCEL=FALL_ACCEL,
                   FALL_TERMINAL=FALL_TERMINAL, SAFE_DROP=SAFE_DROP, SCORE_RAIDER=SCORE_RAIDER,
@@ -815,12 +1033,18 @@ def write_asm_tables(dirpath, world: World) -> None:
                   DELIVER=DELIVER,
                   **{f"G_{k}": v for k, v in BLOCK.items()}, G_BYTES=BLOCK_BYTES)
     lines += [f"        .equ    {k}, {v}" for k, v in consts.items()]
-    lines.append("g_ships:                                @ direction (1.14), dock (world), dock height (A16)")
-    lines += [f"        .word   {q(d)}, {q(k)}, {isqrt(dot28(k, k)) * 16}" for d, k in zip(world.ms_dirs, world.ms_docks)]
+    lines.append("g_ships:                                @ direction (1.14), dock (world), dock height (A16),")
+    lines.append("                                        @ centre (world)")
+    lines += [f"        .word   {q(d)}, {q(k)}, {isqrt(dot28(k, k)) * 16}, {q(m)}"
+              for d, k, m in zip(world.ms_dirs, world.ms_docks, world.ms_centres)]
+    lines.append("g_plans:                                @ levels 1 to NPLANS (plan_words)")
+    lines += [f"        .word   {q(plan_words(p))}" for p in world.plans]
+    lines.append("g_starts:                               @ each human's start: direction (1.14), height (A16)")
+    lines += [f"        .word   {q(h.d)}, {h.r * 16}" for h in world.humans]
     lines.append("g_bob:")
     lines.append("        .word   " + q(BOB))
     lines.append("g_bursts:                               @ count, speed, colours (4 bytes, 0 past the last)")
-    for colours, n, base in (SHIP_BURST, RAIDER_BURST, HUMAN_BURST, DELIVERY_BURST):
+    for colours, n, base in (SHIP_BURST, RAIDER_BURST, HUMAN_BURST, DELIVERY_BURST, WARP_BURST):
         cs = list(colours) + [0] * (4 - len(colours))
         lines.append(f"        .word   {n}, {base}")
         lines.append(f"        .byte   {q(cs)}")
@@ -833,12 +1057,15 @@ def _F():
     return flight_ref
 
 
-def world_from(doc: dict, g, rad) -> World:
+def world_from(doc: dict, g, rad, quick: bool = False) -> World:
     """The game's world from the geometry: the humans (humans_ref), the motherships'
-    directions and docks (motherships_ref), the terrain radius (radial_ref)."""
+    directions, docks and centres (motherships_ref), the terrain radius (radial_ref), the
+    levels' plans (quick: a raider a mothership, for trying the levels out)."""
     from . import humans_ref as HR
     from . import motherships_ref as MS
     from .radial_ref import radius
     ships = MS.build(doc)
     return World(HR.starts(doc, rad, g), [tuple(round(c * (1 << 14)) for c in d) for d in doc["motherships"]],
-                 [s.verts[1] for s in ships], lambda d: radius(rad, d), rad)
+                 [s.verts[1] for s in ships], lambda d: radius(rad, d), rad,
+                 [tuple((a + b) // 2 for a, b in zip(s.verts[0], s.verts[1])) for s in ships],
+                 level_plans(len(doc["motherships"]), quick))

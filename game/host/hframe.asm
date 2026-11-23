@@ -16,7 +16,8 @@
 \
 \ Each frame is first read whole into buffers, so the ARM is free to make
 \ the next while this one is drawn. Then it clears the runs (the cells the
-\ frame drawn in this buffer last time touched), draws the lines in red, then
+\ frame drawn in this buffer last time touched), draws the lines in the terrain's
+\ logical colour (TERRAIN, red at first) or a marker's, then
 \ the sprites (from sideways RAM bank SPRITE_BANK: *SRLOAD the sprite file
 \ first), waits for a vsync at least FRAME_VSYNCS after the last flip (a
 \ steady 12.5 fps; the MOS counts vsyncs down in &0240), and flips. ACCCON bit 0 (D) picks the
@@ -45,6 +46,7 @@ FULL_CLEAR = 255
 MARKER    = 255         \ a line with x0 MARKER: a colour (y0) for the lines after it
 PALETTE   = 254         \ a line with x0 PALETTE: logical colour y0 to be physical x1 when shown
 SOUND     = 253         \ a line with x0 SOUND: Planetoid's sound y0, played (sound.asm)
+TERRAIN   = 13          \ the terrain's logical colour (game_ref.TERRAIN): red, or as a PALETTE line sets it
 MAX_RUNS  = 200
 MAX_SPRITES = 64
 s_count   = &77         \ the frame's sprites
@@ -85,7 +87,8 @@ INCLUDE "sound.asm"
         PHA : TXA : PHA : TYA : PHA
         JSR define_envelopes                             \ Planetoid's, for its sounds
         LDA #0 : STA f_frames : STA f_frames+1
-        LDA #1 : JSR line_colour
+        LDA #(TERRAIN * 16) OR (1 EOR 7) : STA ULA_PALETTE    \ the terrain red until the ARM says
+        LDA #TERRAIN : JSR line_colour
         LDA #1 : LDX #LO(t0) : LDY #HI(t0) : JSR OSWORD
         LDA ACCCON : AND #&FA : ORA #&04 : STA ACCCON   \ show main, draw shadow
         LDA VSYNC_COUNT : STA vs_last
@@ -105,7 +108,7 @@ INCLUDE "sound.asm"
 .fs_runs
         JSR clear_runs
 .frame_cleared
-        LDA #1 : JSR line_colour                         \ the terrain red; the rest after markers
+        LDA #TERRAIN : JSR line_colour                   \ the terrain's colour; the rest after markers
         LDX #0
 .next_line
         CPX f_count : BEQ frame_drawn

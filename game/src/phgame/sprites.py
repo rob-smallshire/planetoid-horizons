@@ -107,11 +107,45 @@ def game_sprites(data: dict | None = None) -> list[Sprite]:
     size step (4, 6, 8 rows) * 5 + rotation), the raiders' 25 (60-84: the first five of
     their six size steps; the sixth's variants overflow the host's 256 bytes), the score
     popups' 2 (85, 86: 250, 500), the shrapnel's block (87: Planetoid's imgShrapnel, 2 x 4,
-    in METAL), the aiming reticle (88)."""
+    in METAL), the aiming reticle (88), the tally's (89-102: tally_sprites)."""
     data = data or load()
     return (ship_sprites(data) + [trimmed(data["human"][k][r]) for k in range(3) for r in range(ROTATIONS)]
             + [trimmed(data["raider"][k][r]) for k in range(5) for r in range(ROTATIONS)] + popup_sprites()
-            + [Sprite(2, 4, 1, 2, [[METAL] * 2] * 4)] + [reticle()])
+            + [Sprite(2, 4, 1, 2, [[METAL] * 2] * 4)] + [reticle()] + tally_sprites())
+
+
+# Acornsoft Planetoid's tally screen (done_level; docs/progression.md): its words in its custom
+# characters 224-238 (the loader's DATA: 8 x 8 pixels, two 4-pixel letters to a character), its
+# score digits (e00.asm: 4 x 7), its humanoid (imgMan, 2 x 8, its logical colours); as the
+# prototype's PCHARS, PDIGITS, PMAN
+PCHARS = {224: "EEA4A4E4A4A4A400", 225: "EE4A4A4E4A4A4A00", 226: "EA8A8A8C8A8AEA00",
+          227: "0A0A0A0A0E0E0A00", 228: "EAAAAAEAAAA4A400", 229: "E08080E08080E000", 230: "0E08080808080E00",
+          231: "EAAEAEAAAAAAEA00", 232: "E8A8A8E888888E00", 233: "EE8484E48484E400", 234: "EC8A8AEA8A8AEC00",
+          235: "CEAAAACAAAAACE00", 236: "AAAAEAEAEAAAAE00", 237: "E08080E02020E000", 238: "A0A0A040A0A0A000"}
+PDIGITS = ["1110101010101010101011100000", "0100110001000100010001001110", "1110001000101110100010001110",
+           "1110001000101110001000101110", "1010101010101110001000100010", "1110100010001110001000101110",
+           "1110100010001110101010101110", "1110001000100010001000100010", "1110101010101110101010101110",
+           "1110101010101110001000101110"]
+PMAN = [[10, 10], [10, 11], [10, 11], [10, 10], [13, 13], [4, 13], [4, 13], [4, 13]]
+PMAN_COLOURS = {10: 2, 11: 3, 13: 5, 4: 12}     # Planetoid's to ours: green, yellow, magenta, the flash
+TALLY_WORDS = ((224, 230), (230, 235), (235, 239))  # ATTACK WAVE, COMPLETED, BONUS X: their characters
+TALLY_COLOUR = 12               # the text's: the flashing colour (game_ref.FLASH)
+
+
+def tally_sprites() -> list[Sprite]:
+    """The tally's: its three words (each its characters side by side), the digits 0-9, the
+    humanoid; each trimmed, its anchor where its untrimmed top-left was (so placed at a
+    character cell's corner, or a digit's)."""
+    out = []
+    for a, b in TALLY_WORDS:
+        rows = [[TALLY_COLOUR if int(PCHARS[c][2 * j:2 * j + 2], 16) & 0x80 >> i else 0
+                 for c in range(a, b) for i in range(8)] for j in range(8)]
+        out.append(trimmed({"w": 8 * (b - a), "h": 8, "ax": 0, "ay": 0, "px": rows}))
+    for d in PDIGITS:
+        rows = [[TALLY_COLOUR if d[4 * j + i] == "1" else 0 for i in range(4)] for j in range(7)]
+        out.append(trimmed({"w": 4, "h": 7, "ax": 0, "ay": 0, "px": rows}))
+    out.append(Sprite(2, 8, 0, 0, [[PMAN_COLOURS[c] for c in row] for row in PMAN]))
+    return out
 
 
 def reticle() -> Sprite:
@@ -125,6 +159,9 @@ def reticle() -> Sprite:
 POPUP_FIRST = SHIP_COUNT + 15 + 25
 SHRAP_SPRITE = POPUP_FIRST + 2
 RETICLE_SPRITE = SHRAP_SPRITE + 1
+TALLY_FIRST = RETICLE_SPRITE + 1  # the tally's words (ATTACK WAVE, COMPLETED, BONUS X),
+TALLY_DIGITS = TALLY_FIRST + 3  # its digits 0-9,
+TALLY_MAN = TALLY_DIGITS + 10   # its humanoid
 MAX_SPRITES = 64                # a frame's sprites, at most (live.s sprites, host/hframe.asm)
 
 

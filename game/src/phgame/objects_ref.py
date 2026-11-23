@@ -1,5 +1,7 @@
 """The moving objects' sprites: the raiders and the humans they carry, in integers, exactly as
-the ARM draws them (arm/objects.s); and the frame's sprites all together.
+the ARM draws them (arm/objects.s); and the frame's sprites all together. In the tally
+(game_ref.TALLY) the frame is only Planetoid's tally (tally_sprites: its words, numbers and
+humans as sprites, arm/hud.s), the HUD, the palette and the sounds: none of the world.
 
 As the prototype (docs/gameplay.md):
 
@@ -386,25 +388,52 @@ def bracket_lines(g, rad, pose: dict, game, ship, sprites, boxes) -> list:
 
 def frame_lines(g, rad, pose: dict, ships: list, game, ship, ground: int, boxes: Boxes | None = None,
                 cap: int | None = 254, sprites=None) -> list:
-    """All the frame's lines as sent (at most cap): the terrain's, the motherships' (yellow,
-    green), the ground cross (cyan, while the ship flies), the laser's beam, the tractor
-    beam (cyan), the particles, each colour group after a colour marker; then the HUD's
-    (hud_ref), while it shows, the terrain then clipped below it; then the palette's
-    (palette_lines)."""
+    """All the frame's lines as sent (at most cap): the terrain's, the motherships' present
+    (yellow, green), the ground cross (cyan, while the ship flies), the laser's beam, the
+    tractor beam (cyan), the particles, each colour group after a colour marker; then the
+    HUD's (hud_ref), while it shows, the terrain then clipped below it; then the palette's
+    (palette_lines) and the sounds. In the tally, only the HUD's, the palette's and the
+    sounds (its words and numbers are sprites: tally_sprites)."""
     from . import hud_ref as HUD
     from . import motherships_ref as MS
     from .render_ref import render_frame
     set_top(g, game)
+    hud = HUD.marked_items(HUD.hud_items(game, ship, ground, HUD.ms_centres(ships))) if game.hud else []
+    if game.phase == GR.TALLY:
+        return (hud + palette_lines(game) + sound_lines(game))[:cap]
     boxes = boxes or Boxes(g, pose)
     skyline = []
     terrain = render_frame(g, pose, skyline=skyline)
-    yellow, green = MS.frame_lines(g, pose, ships, skyline)
+    yellow, green = MS.frame_lines(g, pose, ships, skyline, game.present)
     cross = cross_lines(g, rad, pose, ship, ground, boxes) if GR.flying(game) else []
     groups = ([(MS.YELLOW, yellow), (MS.GREEN, green), (GR.CYAN, cross), laser_lines(g, pose, game),
                (GR.CYAN, tractor_lines(g, pose, game, ship))] + particle_lines(g, pose, game)
               + bracket_lines(g, rad, pose, game, ship, sprites or HR.SP.game_sprites(), boxes))
-    hud = HUD.marked_items(HUD.hud_items(game, ship, ground, HUD.ms_centres(ships))) if game.hud else []
     return (terrain + MS.marked(groups) + hud + palette_lines(game) + sound_lines(game))[:cap]
+
+
+TALLY_ROW, BONUS_ROW = 96, 120  # the tally's (Planetoid's text rows 12 and 15)
+TALLY_X = (32, 88, 56)          # its words' left: character cells 4, 11, 7
+LEVEL_X, BONUS_X = 80, 84       # its numbers' left (digits 4 pixels apart)
+MAN_X, MAN_Y, MAN_DX, MAN_DY, MAN_ROW = 50, 136, 6, 12, 12   # its humans: 12 a row
+
+
+def tally_sprites(game, sprites) -> list:
+    """The tally's sprites (the prototype's drawTally), (left, top, n): ATTACK WAVE, its
+    number, COMPLETED; BONUS X, its digits and two zeros; then the humans counted so far."""
+    SP = HR.SP
+
+    def put(n, x, y):
+        return x - sprites[n].ax, y - sprites[n].ay, n
+
+    def number(v, x, y):
+        return [put(SP.TALLY_DIGITS + int(c), x + 4 * k, y) for k, c in enumerate(str(v))]
+    out = [put(SP.TALLY_FIRST, TALLY_X[0], TALLY_ROW)] + number(game.level, LEVEL_X, TALLY_ROW)
+    out += [put(SP.TALLY_FIRST + 1, TALLY_X[1], TALLY_ROW), put(SP.TALLY_FIRST + 2, TALLY_X[2], BONUS_ROW)]
+    out += number(game.bonus, BONUS_X, BONUS_ROW)
+    out += [put(SP.TALLY_MAN, MAN_X + MAN_DX * (k % MAN_ROW), MAN_Y + MAN_DY * (k // MAN_ROW))
+            for k in range(game.tallied)]
+    return out
 
 
 PALETTE = 254                   # a pseudo-line (x0 PALETTE, logical, physical, 0): the host sets

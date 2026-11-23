@@ -3,6 +3,9 @@
 @ hud_lines: R10 = the context, R11 = the squares, R8 -> the game's block,
 @ R7 -> the flight block: the HUD's lines onto the frame's, a colour marker
 @ wherever the colour changes; then their count. Corrupts R0-R9, R12.
+@
+@ tally_sprites: R9 -> the sprite list, R8 -> the game's block: the tally's
+@ sprites onto it, as objects_ref.tally_sprites. Corrupts R0-R8, R12.
 
         .include "hud-tables.s"
         .include "game-tables.s"        @ (the game's block and constants)
@@ -29,7 +32,7 @@
         .equ    HU_K, 16
 
         .text
-        .global hud_lines
+        .global hud_lines, tally_sprites
 
         .macro  qmul rd, ra, rb, t1, t2
         add     \t1, \ra, \rb
@@ -370,15 +373,22 @@ contacts:
         ldr     r0, =hu
         mov     r1, #0
         str     r1, [r0, #HU_N]
-        ldr     r4, =h_ships            @ the motherships
-        mov     r5, #NSHIPS
+        ldr     r4, =h_ships            @ the motherships present
+        mov     r5, #0
 1:      ldmia   r4!, {r0, r1, r2}
+        ldr     r3, =hu
+        ldr     r3, [r3, #HU_GAME]
+        add     r3, r3, #G_PRESENT
+        ldr     r3, [r3, r5, lsl #2]
+        cmp     r3, #0
+        beq     8f
         stmfd   r13!, {r4, r5}
         mov     r3, #0                  @ (rank 0: magenta)
         bl      contact
         ldmfd   r13!, {r4, r5}
-        subs    r5, r5, #1
-        bne     1b
+8:      add     r5, r5, #1
+        cmp     r5, #NSHIPS
+        blo     1b
         ldr     r0, =hu                 @ the raiders: green, blinking yellow carrying
         ldr     r8, [r0, #HU_GAME]
         mov     r5, #0
@@ -581,6 +591,96 @@ add_contact:
 
         .ltorg
         .align  2
+@ The tally's sprites (objects_ref.tally_sprites): ATTACK WAVE, the level,
+@ COMPLETED; BONUS X, the bonus; the humans counted so far, MAN_ROW a row.
+tally_sprites:
+        stmfd   r13!, {r14}
+        ldr     r0, =t_words
+        bl      t_word
+        ldr     r0, [r8, #G_LEVEL]
+        mov     r1, #LEVEL_X
+        mov     r2, #TALLY_ROW
+        bl      t_number
+        ldr     r0, =t_words + 12
+        bl      t_word
+        ldr     r0, =t_words + 24
+        bl      t_word
+        ldr     r0, [r8, #G_BONUS]
+        mov     r1, #BONUS_X
+        mov     r2, #BONUS_ROW
+        bl      t_number
+        ldr     r7, [r8, #G_TALLIED]    @ the humans
+        mov     r4, #MAN_X
+        mov     r5, #MAN_Y
+        mov     r6, #0
+1:      subs    r7, r7, #1
+        ldmltfd r13!, {pc}
+        mov     r0, #TALLY_MAN
+        mov     r1, r4
+        mov     r2, r5
+        bl      t_put
+        add     r4, r4, #MAN_DX
+        add     r6, r6, #1
+        cmp     r6, #MAN_ROW
+        moveq   r6, #0
+        moveq   r4, #MAN_X
+        addeq   r5, r5, #MAN_DY
+        b       1b
+
+@ R0 -> a word's (sprite, x, y): t_put. Corrupts R0-R3, R12.
+t_word:
+        mov     r3, r0
+        ldmia   r3, {r0, r1, r2}
+
+@ R0 = a sprite, R1 R2 = where its anchor goes: onto the list at R9 (left,
+@ top, number, width, height; sprite_sizes). Corrupts R0-R3, R12.
+t_put:
+        stmfd   r13!, {r4-r7, r14}
+        ldr     r3, =sprite_sizes
+        add     r3, r3, r0, lsl #4
+        ldmia   r3, {r4, r5, r6, r7}    @ ax, ay, w, h
+        sub     r1, r1, r4
+        sub     r2, r2, r5
+        ldr     r3, [r9]
+        add     r12, r3, #1
+        str     r12, [r9]
+        add     r12, r3, r3, lsl #2     @ (5 words a sprite)
+        add     r12, r9, r12, lsl #2
+        add     r12, r12, #4
+        mov     r5, r0
+        stmia   r12, {r1, r2, r5, r6, r7}
+        ldmfd   r13!, {r4-r7, pc}
+
+@ R0 = a number (below 10000), R1 R2 = where: its digits (no leading zeros),
+@ 4 pixels apart, as t_put. Corrupts R0-R3, R12.
+t_number:
+        stmfd   r13!, {r4-r8, r14}
+        mov     r4, r0
+        mov     r5, r1
+        mov     r6, r2
+        ldr     r7, =h_tens + 8         @ 1000, 100, 10, 1
+        mov     r8, #0                  @ (a digit not 0 yet)
+1:      ldr     r1, [r7], #4
+        mov     r0, #0
+2:      cmp     r4, r1
+        subhs   r4, r4, r1
+        addhs   r0, r0, #1
+        bhs     2b
+        orrs    r8, r8, r0
+        bne     3f
+        cmp     r1, #1                  @ (the last digit always)
+        bne     4f
+3:      add     r0, r0, #TALLY_DIGITS
+        mov     r1, r5
+        mov     r2, r6
+        bl      t_put
+        add     r5, r5, #4
+4:      ldr     r0, =h_tens + 24
+        cmp     r7, r0
+        blo     1b
+        ldmfd   r13!, {r4-r8, pc}
+        .ltorg
+
 h_tens: .word   100000, 10000, 1000, 100, 10, 1
 h_ranks:
         .byte   MAGENTA, GREEN, YELLOW, WHITE

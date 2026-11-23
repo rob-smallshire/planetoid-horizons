@@ -2,7 +2,8 @@
 @
 @ mothership_lines: R10 = the renderer's context after render_frame (its eye,
 @ basis, finished skyline and line list), R11 = the quarter-squares table.
-@ Appends the motherships' lines to the frame's, yellow then green, each after
+@ Appends the lines of the motherships present (ms_present -> a word each, 0:
+@ absent; at first, all present) to the frame's, yellow then green, each after
 @ a colour marker, and sets the list's count. Corrupts R0-R9, R12.
 @
 @ For each mothership, its faces' sides of the eye (front if n . eye >
@@ -33,7 +34,7 @@
         .equ    MV_PASS, 12
 
         .text
-        .global mothership_lines, emit_marker, line_count
+        .global mothership_lines, emit_marker, line_count, ms_present
         .equ    MAX_LINES, 1024
 
         .macro  qmul rd, ra, rb, t1, t2
@@ -50,6 +51,12 @@ mothership_lines:
         ldr     r9, =ms_work
         mov     r8, #NSHIPS
 1:      stmfd   r13!, {r8, r9, r12}
+        ldr     r0, =ms_present         @ absent (game_ref's Game.present): nothing of it
+        ldr     r0, [r0]
+        rsb     r1, r8, #NSHIPS
+        ldr     r0, [r0, r1, lsl #2]
+        cmp     r0, #0
+        beq     ms_out
         add     r0, r12, #4 * 50        @ its centre: its bounding sphere wholly outside a
         bl      ms_cam                  @ clip plane (as render_ref.frustum_sides, each
         ldr     r1, =MS_HALF            @ less its radius times at least its normal's
@@ -274,3 +281,8 @@ mv:     .space  16
 ms_rec: .space  4 * 7                   @ a screen record: stamp, xa ya iza, xb yb izb
 ms_work:
         .space  WORK_BYTES * NSHIPS
+ms_present:                             @ -> each mothership's presence (live.s: the game's)
+        .word   ms_all
+ms_all: .rept   NSHIPS
+        .word   1
+        .endr
