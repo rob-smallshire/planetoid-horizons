@@ -12,8 +12,8 @@ levels.
 * **The motherships explain Planetoid's landers.** In the original the landers appear from
   nowhere above; ours are launched from motherships, which arrive at the start of a level
   and depart at its end.
-* **Planetoid's character, gentler.** The same cast (raiders, mutants, bombers, pods,
-  swarmers, baiters), the same scoring, the same end-of-wave tally and colour cycling, the
+* **Planetoid's character, gentler.** The same cast (raiders, bombers, pods, swarmers,
+  baiters; but no mutants: the battle against the motherships takes their place), the same scoring, the same end-of-wave tally and colour cycling, the
   same "too long here and it gets nasty"; but fewer at once, and fair in 3D: nothing shoots
   you that you cannot see.
 * **No end.** Levels go on, each a little harder, until the player can no longer survive.
@@ -26,8 +26,8 @@ levels.
 2. **Attack.** Each mothership carries a complement of raiders and launches them steadily
    from its lowest point, so that a level's raiders are out over about 2.5 minutes. Raiders
    seek humans and carry them up, as now. A raider that docks with its captive takes it
-   into the mothership (the human is lost); that mothership later releases a **mutant**
-   (below). Other enemy types join from later levels (the table below).
+   into the mothership (the human is lost). Other enemy types join from later levels (the
+   table below).
 3. **Lingering.** After about 3 minutes, **baiters** start to arrive (Planetoid: from 46-51 s
    in, then every 10 s), one at a time and then more often, until the level ends: the
    pressure that keeps the player from hanging back.
@@ -58,7 +58,7 @@ humans as their sprite, the score counting up with each.
 | Level | Motherships | New | The planetoid's colour |
 |---|---|---|---|
 | 1 | 1 | Raiders that seek and abduct; they **do not shoot**. A level to learn the game. | red |
-| 2 | 2 | Raiders **shoot** (when they can be seen: below). Mutants, from completed abductions. | red |
+| 2 | 2 | Raiders **shoot** (when they can be seen: below). | red |
 | 3 | 2 | **Bombers**, laying mines. | red |
 | 4 | 2 | **Pods**, bursting into **swarmers** when hit. | red |
 | 5 | 3 | Humans **restored**; raiders faster. | green |
@@ -86,11 +86,9 @@ bombers and pods (capped), the motherships' complements; and how soon baiters co
   least `_shootspeed` (rising with the level); at most two at once; **they decay**: each
   lives 160 frames (3.2 s at 50 Hz) or until it leaves the screen. Drawn as Planetoid's 2 x 2
   `imgKugel`. Being hit: death (Planetoid scores the bullet, +25, first).
-* **Mutants.** Planetoid's turn a lander into a mutant the moment its captive is taken, and
-  every lander when the planet is lost: too frantic in 3D. Ours: a mothership that has taken
-  a captive releases a mutant some time later, one at a time; it chases the ship (as
-  Planetoid's: straight at it across, dodging the laser's line), faster than a raider, and
-  shoots more often (25/256). The cost of failing to defend the humans.
+* **No mutants** (the user: too hard). Planetoid turns a lander into a mutant the moment its
+  captive is taken, and every lander when the planet is lost; here the battle against the
+  motherships, when the planet is lost, takes their place.
 * **Bombers** (from level 3). Planetoid's sprite, colours and all: its body in the rotating
   colours (Planetoid's 1-3, red, yellow, blue: our 9-11, which the host already cycles for
   the score popups), its outline magenta. They fly on a slow vertical sine about a height,
@@ -149,8 +147,6 @@ felt, then in the game, bit for bit on the ARM.
    the level (no drawing cost); the humans restored every 4th level.
 6. **Raider fire**: the visibility test (as the sprites'), Planetoid's bullets (two at most,
    aimed, straight, decaying), their sprite, the ship's death by them; `_shootspeed` by level.
-7. **Mutants**: a mothership's captives turned into mutants, released one at a time; their
-   chase and fire.
 8. **Bombers and mines**: the sprite (decoded from `imgBomber`, in our rotating colours), the
    sine flight, mines in the air (their sprite, collision).
 9. **Pods and swarmers**: pods' drift, their burst into swarmers, the swarmers' swing.

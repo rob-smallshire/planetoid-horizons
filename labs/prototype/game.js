@@ -72,6 +72,58 @@ const RAIDER = {
 };
 
 // ---------------------------------------------------------------------------
+// levels (docs/progression.md): each level's motherships warp in, launch the raiders they
+// carry over about 2.5 minutes, and warp out when every one is launched and gone; then
+// Planetoid's tally. No end: each level a little harder. Every 4th level the planetoid
+// changes colour and its humans are restored.
+const LAND_COLOURS = [RED, GREEN, YELLOW, CYAN, MAGENTA, BLUE, WHITE];
+const WARP = 2.0;                      // s: a mothership warping in or out
+const LEVEL_LAUNCHING = 150;           // s: over which a level's raiders are launched
+function levelPlan(n) {
+  const ships = Math.min(D.motherships.length, n === 1 ? 1 : n <= 4 ? 2 : 3);
+  const raiders = Math.min(24, 8 + 2 * (n - 1));
+  const perShip = Math.ceil(raiders / ships);
+  return {
+    ships, raiders, perShip, interval: LEVEL_LAUNCHING / perShip,
+    speed: Math.min(1.2, 0.5 + 0.1 * (n - 1)),     // the raiders' speeds, of the prototype's: slow at first
+    land: LAND_COLOURS[Math.floor((n - 1) / 4) % LAND_COLOURS.length],
+  };
+}
+
+// Planetoid's tally screen (done_level): its words in its custom characters (the loader's
+// DATA: two 4-pixel letters to a character), its score digits (e00.asm), its humanoid
+// (imgMan), in its flashing colour
+const PCHARS = { 224: 'EEA4A4E4A4A4A400', 225: 'EE4A4A4E4A4A4A00', 226: 'EA8A8A8C8A8AEA00',
+  227: '0A0A0A0A0E0E0A00', 228: 'EAAAAAEAAAA4A400', 229: 'E08080E08080E000', 230: '0E08080808080E00',
+  231: 'EAAEAEAAAAAAEA00', 232: 'E8A8A8E888888E00', 233: 'EE8484E48484E400', 234: 'EC8A8AEA8A8AEC00',
+  235: 'CEAAAACAAAAACE00', 236: 'AAAAEAEAEAAAAE00', 237: 'E08080E02020E000', 238: 'A0A0A040A0A0A000',
+  239: '3745455755553500', 240: '5774745754545700', 241: 'EAAAAAAAAAA4E400', 242: 'EC8A8AEC8A8AEA00' };
+const PDIGITS = ['1110101010101010101011100000', '0100110001000100010001001110', '1110001000101110100010001110',
+  '1110001000101110001000101110', '1010101010101110001000100010', '1110100010001110001000101110',
+  '1110100010001110101010101110', '1110001000100010001000100010', '1110101010101110101010101110',
+  '1110101010101110001000101110'];          // 4 x 7 each
+const PMAN = [[10, 10], [10, 11], [10, 11], [10, 10], [13, 13], [4, 13], [4, 13], [4, 13]];  // imgMan's logical colours
+const FLASH_PAL = [MAGENTA, GREEN, CYAN, YELLOW, WHITE, YELLOW, CYAN, GREEN];  // Planetoid's FlashPal
+const flashColour = () => FLASH_PAL[Math.floor((G.ticks || 0) * DT / 0.12) % 8];
+const pColour = (c) => ({ 10: GREEN, 11: YELLOW, 13: MAGENTA, 4: flashColour() })[c];
+function pchar(code, cx, cy, c) {
+  const hex = PCHARS[code];
+  if (!hex) return;
+  for (let j = 0; j < 8; j++) {
+    const b = parseInt(hex.substr(2 * j, 2), 16);
+    for (let i = 0; i < 8; i++) if (b & (0x80 >> i)) plot(cx * 8 + i, cy * 8 + j, c, 0);
+  }
+}
+function pnumber(n, x, y, c, zeros = false) {      // paint_bcd: digits, 4 pixels apart
+  for (const ch of zeros ? String(n) : String(n)) {
+    const g = PDIGITS[Number(ch)];
+    for (let j = 0; j < 7; j++) for (let i = 0; i < 4; i++) if (g[j * 4 + i] === '1') plot(x + i, y + j, c, 0);
+    x += 4;
+  }
+  return x;
+}
+
+// ---------------------------------------------------------------------------
 // vectors
 const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -242,7 +294,7 @@ function drawTerrain() {
         const xi = clamp(Math.floor(x), 0, W - 1);
         let vis = y < horizon[xi] + 0.5;
         if (!vis && owner[xi] >= 0) { const o = faces[owner[xi]]; vis = dot(o.n, w) - o.h > -1e-9; }
-        if (vis) plot(x, y, RED);
+        if (vis) plot(x, y, G.plan ? G.plan.land : RED);
       });
     }
     // raise the skyline with its outline, recording the owner face
@@ -372,10 +424,54 @@ function newGame() {
     ship: { u: u0, h: tangent([1, 0, 0], u0), hc: tangent([1, 0, 0], u0), alt: START_ALT, camAlt: START_ALT, speed: 0, bank: 0,
       climb: 0, dead: 0, invuln: 2, cargo: null, camClear: 0.15, camClimb: 0 },
     humans,
-    motherships: D.motherships.map((d) => ({ d: unit(d), hp: 3, spawn: RAIDER.firstSpawn[0] + Math.random() * (RAIDER.firstSpawn[1] - RAIDER.firstSpawn[0]), axis: unit(cross(d, [0, 0, 1])) })),
-    raiders: [], bombs: [], lasers: [], particles: [], lost: 0, saved: 0, fireCool: 0, bombCool: 0,
+    motherships: [], raiders: [], bombs: [], lasers: [], particles: [], lost: 0, saved: 0, fireCool: 0, bombCool: 0,
+    level: 0, phase: 'arrive', phaseT: 0, levelT: 0, ticks: 0, nextLife: 10000,
   };
-  for (const m of G.motherships) for (let k = 0; k < RAIDER.initialPerMothership; k++) spawnRaider(m);
+  startLevel(1);
+}
+
+// A level begins: its plan, its motherships warping in (staggered launches), every 4th level
+// the humans restored (and the planetoid's new colour, from the plan).
+function startLevel(n) {
+  G.level = n; G.plan = levelPlan(n);
+  if (n > 1 && (n - 1) % 4 === 0) {
+    G.humans = D.humans.map((d) => ({ d, state: 'ground', r: terrainR(d), carrier: null, v: 0 }));
+    G.ship.cargo = null;
+  }
+  const p = G.plan;
+  G.motherships = D.motherships.slice(0, p.ships).map((d, i) => ({
+    d: unit(d), hp: 3, axis: unit(cross(d, [0, 0, 1])), warp: 0,
+    left: Math.floor(p.raiders / p.ships) + (i < p.raiders % p.ships ? 1 : 0),
+    next: 3 + i * p.interval / p.ships,
+  }));
+  G.phase = 'arrive'; G.phaseT = 0; G.levelT = 0;
+}
+
+// Planetoid's tally: a human at a time (0.08 s apart, each adding the bonus), then 1.4 s.
+function startTally() {
+  G.phase = 'tally';
+  G.tally = { t: 0, shown: 0, men: G.humans.filter((h) => h.state !== 'lost').length, bonus: Math.min(G.level, 5) * 100 };
+  G.lasers = []; G.particles = []; G.bombs = [];
+}
+function updateTally() {
+  const T = G.tally;
+  T.t += DT;
+  while (T.shown < T.men && T.t >= T.shown * 0.08) { T.shown++; G.score += T.bonus; }
+  if (T.shown === T.men && T.t >= T.men * 0.08 + 1.4) startLevel(G.level + 1);
+}
+function drawTally() {
+  const c = flashColour(), T = G.tally;
+  // ATTACK WAVE n COMPLETED (text row 12; the number at x 80) / BONUS X n00 (row 15; at x 84)
+  for (let k = 0; k < 6; k++) pchar(224 + k, 4 + k, 12, c);
+  for (let k = 0; k < 5; k++) pchar(230 + k, 11 + k, 12, c);
+  pnumber(G.level, 80, 96, c);
+  for (let k = 0; k < 4; k++) pchar(235 + k, 7 + k, 15, c);
+  pnumber(String(T.bonus / 100) + '00', 84, 120, c);
+  // the humans, a row (Planetoid's: from x 50, 6 apart, at row 136; ours, more of them, two rows)
+  for (let k = 0; k < T.shown; k++) {
+    const x = 50 + 6 * (k % 12), y = 136 + 12 * Math.floor(k / 12);
+    for (let j = 0; j < 8; j++) for (let i = 0; i < 2; i++) plot(x + i, y + j, pColour(PMAN[j][i]), 0);
+  }
 }
 
 function spawnRaider(m) {
@@ -410,7 +506,10 @@ function killShip() {
 // update (one 1/25 s tick)
 function update() {
   if (G.paused || G.over) return;
+  G.ticks += 1;
+  if (G.phase === 'tally') { updateTally(); return; }
   G.t += DT;
+  while (G.score >= G.nextLife) { G.lives += 1; G.nextLife += 10000; }   // Planetoid's: every 10,000
   const s = G.ship;
   G.fireCool -= DT; G.bombCool -= DT;
 
@@ -578,14 +677,22 @@ function updateBombs() {
 }
 
 function updateMotherships() {
-  for (const m of G.motherships) {
-    if (m.hp <= 0) continue;
-    m.d = unit(rotateAbout(m.d, m.axis, 0.015 * DT)); // a slow, menacing drift
-    m.spawn -= DT;
-    if (m.spawn <= 0 && G.raiders.length < RAIDER.maxAlive) {
-      spawnRaider(m);
-      m.spawn = RAIDER.spawnEvery[0] + Math.random() * (RAIDER.spawnEvery[1] - RAIDER.spawnEvery[0]);
+  G.phaseT += DT; G.levelT += DT;
+  for (const m of G.motherships) if (m.hp > 0) m.d = unit(rotateAbout(m.d, m.axis, 0.015 * DT)); // a slow, menacing drift
+  if (G.phase === 'arrive') {
+    for (const m of G.motherships) m.warp = Math.min(1, G.phaseT / WARP);
+    if (G.phaseT >= WARP) { G.phase = 'attack'; G.phaseT = 0; }
+  } else if (G.phase === 'attack') {
+    for (const m of G.motherships) {
+      if (m.hp <= 0) m.left = 0;
+      if (m.left <= 0) continue;
+      m.next -= DT;
+      if (m.next <= 0 && G.raiders.length < RAIDER.maxAlive) { spawnRaider(m); m.left -= 1; m.next = G.plan.interval; }
     }
+    if (G.motherships.every((m) => m.left <= 0) && G.raiders.length === 0) { G.phase = 'depart'; G.phaseT = 0; }
+  } else if (G.phase === 'depart') {
+    for (const m of G.motherships) m.warp = Math.max(0, 1 - G.phaseT / WARP);
+    if (G.phaseT >= WARP) startTally();
   }
 }
 
@@ -612,25 +719,25 @@ function updateRaiders() {
       }
       if (r.target) {
         const h = r.target;
-        r.d = towards(r.d, h.d, RAIDER.seekSpeed * DT);
+        r.d = towards(r.d, h.d, RAIDER.seekSpeed * G.plan.speed * DT);
         const ang = Math.acos(clamp(dot(r.d, h.d), -1, 1));
         const want = ang < 0.08 ? h.r + 0.02 : Math.max(ground + 0.08, RAIDER.cruise);
-        r.alt += clamp(want - r.alt, -RAIDER.climb * DT, RAIDER.climb * DT);
+        r.alt += clamp(want - r.alt, -RAIDER.climb * G.plan.speed * DT, RAIDER.climb * G.plan.speed * DT);
         if (ang < 0.012 && Math.abs(r.alt - (h.r + 0.02)) < 0.02) {
           r.state = 'abduct'; r.carrying = h; h.state = 'carried'; h.carrier = r; r.target = null;
         }
       } else {
         // patrol: a slow drift, holding a cruising height above the terrain
         if (!r.wander || Math.random() < 0.01) r.wander = unit(add(r.d, mul(unit([Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5]), 0.5)));
-        r.d = towards(r.d, r.wander, 0.04 * DT);
+        r.d = towards(r.d, r.wander, 0.04 * G.plan.speed * DT);
         r.alt += clamp(Math.max(ground + 0.08, RAIDER.cruise) - r.alt, -RAIDER.climb * DT, RAIDER.climb * DT);
       }
     } else if (r.state === 'abduct') {
       const m = nearestMothership(r.d);
       if (m) {
         // carry the captive up to the mothership
-        r.d = towards(r.d, m.d, RAIDER.carrySpeed * DT);
-        r.alt += clamp(MOTHERSHIP_ALT - r.alt, -RAIDER.carryClimb * DT, RAIDER.carryClimb * DT);
+        r.d = towards(r.d, m.d, RAIDER.carrySpeed * G.plan.speed * DT);
+        r.alt += clamp(MOTHERSHIP_ALT - r.alt, -RAIDER.carryClimb * G.plan.speed * DT, RAIDER.carryClimb * G.plan.speed * DT);
         if (len(sub(mul(r.d, r.alt), mul(m.d, MOTHERSHIP_ALT))) < RAIDER.dock) {
           // delivered: the captive is lost and the raider docks (it leaves play)
           const h = r.carrying; h.state = 'lost'; G.lost += 1; r.carrying = null; r.docked = true;
@@ -695,6 +802,7 @@ function updateHumans() {
 // render
 function render() {
   fb.fill(0);
+  if (G.phase === 'tally') { drawTally(); drawHud(); present(); return; }
   const s = G.ship;
   const ref = mul(s.u, s.camAlt);
   // Keep the foot of the drop line in view: with clearance h the camera pulls
@@ -727,7 +835,7 @@ function render() {
 
   // sprites, far to near
   const items = [];
-  for (const m of G.motherships) if (m.hp > 0) items.push({ kind: Math.floor(G.t * 2.5) % 3 === 2 ? 'mothership-off' : 'mothership', p: mul(m.d, MOTHERSHIP_ALT), size: SIZES.mothership });
+  for (const m of G.motherships) if (m.hp > 0 && m.warp > 0.05) items.push({ kind: Math.floor(G.t * 2.5) % 3 === 2 ? 'mothership-off' : 'mothership', p: mul(m.d, MOTHERSHIP_ALT), size: SIZES.mothership * m.warp });
   for (const r of G.raiders) items.push({ kind: 'raider', p: mul(r.d, r.alt + 0.006 * Math.sin(r.phase * 3)), size: SIZES.raider });
   for (const h of G.humans) if (h.state !== 'lost') items.push({ kind: 'human', p: mul(h.d, h.r), size: SIZES.human, human: true });
   for (const it of items) it.z = dot(sub(it.p, cam.eye), cam.f);
