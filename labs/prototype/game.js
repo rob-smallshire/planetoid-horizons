@@ -40,7 +40,10 @@ const FLIGHT = {
 };
 const SIZES = { raider: 0.012, mothership: 0.07 * 1.6, human: 0.010 };
 const GRAVITY = 0.45;          // R/s^2, towards the centre
-const LASER_RANGE = 0.8, LASER_HIT = 0.03;
+const LASER_RANGE = CLASSIC ? 0.8 : 0.5, LASER_HIT = 0.03;  // (0.5 straight: at most 0.07 R above your altitude at 1.65 R)
+// Soft landing: touching the terrain this slowly (rad/s over the surface; the speed bar's
+// first two pixels) sets the ship down on it rather than destroying it (not ?cam=classic).
+const SOFT_SPEED = CLASSIC ? 0 : Number(Q.get('softspeed') ?? 0.03);
 const BOMB_LOFT = 0.6;         // R/s, upward at release
 const MOTHERSHIP_ALT = CLASSIC ? 1.65 : 1.9, ABDUCT_ALT = CLASSIC ? 1.55 : 1.78;  // the game's: lost at the mothership's bottom
 // The low camera: from LOW.from up to the ceiling it blends from the classic view (CAM.up above
@@ -361,7 +364,8 @@ const START_ALT = Number(new URLSearchParams(location.search).get('alt')) || 1.2
 function newGame() {
   const u0 = unit([0.3, 0.8, 0.5]);
   const humans = D.humans.map((d) => ({ d, state: 'ground', r: terrainR(d), carrier: null, v: 0 }));
-  window.G = G = {   // (window.G: for inspection from the console)
+  window.terrainR = terrainR;
+  window.G = G = {   // (window.G, window.terrainR: for inspection from the console)
     t: 0, score: 0, lives: 3, paused: false, assist: false, over: false,
     ship: { u: u0, h: tangent([1, 0, 0], u0), hc: tangent([1, 0, 0], u0), alt: START_ALT, camAlt: START_ALT, speed: 0, bank: 0,
       climb: 0, dead: 0, invuln: 2, cargo: null, camClear: 0.15, camClimb: 0 },
@@ -456,7 +460,10 @@ function update() {
     if (keys.has('KeyL') && G.fireCool <= 0) { fireLaser(); G.fireCool = 0.2; }  // L: fire
     if (keys.has('Semicolon') && G.bombCool <= 0) { dropBomb(); G.bombCool = 0.6; }  // ;: bomb
     // terrain collision
-    if (s.alt < terrainR(s.u) && s.invuln <= 0) killShip();
+    const below = terrainR(s.u);
+    s.landed = s.alt <= below && Math.abs(s.speed) < SOFT_SPEED;
+    if (s.landed) { s.alt = below; s.climb = Math.max(0, s.climb); }
+    else if (s.alt < below && s.invuln <= 0) killShip();
     // deliver a rescued human by flying low
     if (s.cargo && s.alt - terrainR(s.u) < 0.06) {
       const h = s.cargo; h.d = s.u; h.r = terrainR(s.u); h.state = 'ground'; s.cargo = null;
@@ -499,6 +506,7 @@ function laserChord(s) {
 
 // The ship's sprite pitch: 1 climbing, -1 diving, 0 level (a quarter of the maximum rate either way).
 function shipPitch(s) {
+  if (s.landed) return 0;
   return s.climb > 0.25 * FLIGHT.maxClimb ? 1 : s.climb < -0.25 * FLIGHT.maxDescent ? -1 : 0;
 }
 

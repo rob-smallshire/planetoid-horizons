@@ -2,6 +2,18 @@
 
 A log of decisions taken, newest first, with the evidence behind them.
 
+## 2026-11-23: soft landings, and a 0.5 R beam (on trial in the prototype)
+
+Setting a rescued human down on a steep pyramid was too hard: delivery comes 0.06 R above
+the ground, and the ship, still descending or drifting into the slope, then crashes. Now
+touching the terrain at under 0.03 rad/s over the surface (the speed bar's first two
+pixels; `?softspeed`) sets the ship down on it, level, at any rate of descent; K lifts off.
+Faster, it is destroyed as before.
+
+The beam is 0.5 R long, not 0.8: straight and tangent when level, it ends at most about
+0.07 R above your altitude at the ceiling (0.18 R at 0.8), so level shots hit raiders at
+your height along all of it.
+
 ## 2026-11-23: a camera that levels with the ship (on trial in the prototype)
 
 The user's idea: high up, the chase camera need not look down on the ship, and a lower camera
