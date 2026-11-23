@@ -507,7 +507,8 @@ function pSpriteColour(c) {
 // (8 pixels wide; ours, the raider, is drawn as wide as the ship would be at its depth), so a
 // step's scale k = the raider's width there / 8: half (each 2 x 2 block's first visible
 // pixel), Planetoid's own, or double (nearest neighbour), whichever is nearest (by ratio);
-// hidden below a quarter. Upright on the screen (no rotations: the sprites' budget).
+// hidden below a quarter. Upright on the screen: no rotations (Planetoid's never rotate, and
+// rotating 6 x 8 pixel art smears it; the host's sprites are software, and memory allows them).
 const PSTEPS = [0.5, 1, 2];
 function pSpriteStep(g, step) {
   if (step === 1) return g;
