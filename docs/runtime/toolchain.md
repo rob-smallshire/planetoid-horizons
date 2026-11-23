@@ -119,7 +119,7 @@ in Beebium.
 | `live-orbit-aes.adl` | `live-aes` looping for ever: a demo | the live orbit until Break |
 | `fly-aes.adl` | the ship's flight and the chase camera worked out on the ARM, every frame rendered from them | the ship and the humans (sprites, from sideways RAM) and the terrain as the prototype's demo flies it at 1.36 R, 250 frames, then `FRAMES=&00FA CS=&nnnn`. Beebium gives CS=&0813 (2067 cs, 12.09 fps: the ARM overruns 80 ms on some frames at this height) |
 | `fly-demo-aes.adl` | `fly-aes` for ever: a demo | flying until Break |
-| `play-aes.adl` | flying it yourself: the host reads the keys and sends them to the ARM | the ship, the humans and the terrain as you fly: Z/X bank, K/M climb/descend, Space thrust, C reverse. No collisions yet. Break to stop |
+| `play-aes.adl` | the game: the host reads the keys and sends them to the ARM | the game as you fly it: L fires, H shows and hides the scanner and HUD; Z/X bank, K/M climb/descend, Space thrust, C reverse. No collisions yet. Break to stop |
 | `stream-aes.adl` | host code runs from `*RUN` of an `&FFFF2000` file; raw R1 stream, ARM to host, 16 KB; the real host's speed | `HOST EOR=D2 CS=&0012`, `ARM  EOR=D2`, `Finished after ...`. The two EORs must match; CS is the time in hex centiseconds (18 in Beebium) |
 
 ## ARM timing in the emulator
@@ -463,3 +463,46 @@ the ship's clearance and sees more: about 54 lines a frame at 1.15 R, 58 at
 * **Exact**: the ARM's sprite list equals `humans_ref.frame_humans` over 25
   demo-route frames, and the fly demo's last frame (3 humans and the ship) is
   pixel-exact on the host.
+
+## The game
+
+`game/src/phgame/game_ref.py` (the frame), `objects_ref.py` (raiders, moving
+humans, effects), `hud_ref.py` (scanner and HUD); `arm/game.s`, `humans.s`
+(`object_sprites`, `effect_lines`), `hud.s`; `tests/test_game.py`,
+`test_objects.py`, `test_live.py`. Each ARM routine matches its reference bit
+for bit (the game's whole block frame by frame in four scenarios; the frame's
+sprites and the lines after the terrain over 500 frames of play), and the fly
+demo's last frame is pixel-exact.
+
+* **The game's frame** (12.5 Hz, the prototype's rates doubled a step), after
+  the flight's two ticks: the HUD's toggle (H); the ship (the laser's timers;
+  dead: its return 2 s on at max(1.25 R, ground + 0.1 R), invulnerable for 2 s;
+  flying: L fires, below the terrain it dies, low with cargo it delivers);
+  spawning raiders from the motherships' lowest points (one each at first,
+  then every 40-60 s, at most 6); each raider (seek the nearest free human,
+  take it, carry it to the nearest mothership's dock, or patrol; within 0.035 R
+  of the ship both die); the humans (held by the tractor beam, falling,
+  cargo); the particles. The live program flies the ship only while it lives.
+* **The laser**: from the ship along the chord to 0.8 R of arc ahead at its
+  altitude; stopped by the terrain (12 exact inside-the-terrain tests along it,
+  then 3 halvings) or the nearest raider within 0.03 R. Every 3 frames at most;
+  drawn 2 frames, white and yellow by turns.
+* **Humans** keep their positions in the game; one that has moved (fallen,
+  delivered, held, cargo) is drawn as a moving object, its hiding tested by the
+  boxes (as the raiders') rather than its fixed blockers.
+* **Colour**: a line with x0 = 255 sets the colour (its y0) for the lines
+  after it. After the terrain: the motherships (yellow, green), the ground
+  cross (cyan), the laser, the tractor beam (cyan), the particles (by colour),
+  then the HUD.
+* **The HUD** is about 90 lines (glyphs as few segments as a greedy cover
+  finds; contacts grouped by colour); while it shows the terrain is clipped
+  at row 64 (`CTX_TOP`).
+* **Cost** at 1.2 R with the HUD: the ARM about 92 ms a frame (rendering 60,
+  the rest 32: motherships, humans, objects, effects, HUD, dirty cells), the
+  host about 140k cycles: about 11 fps. The fly demo at 1.36 R: 9.29 fps with
+  the HUD, 11.23 without (decisions.md: frame drops accepted for now). The
+  costliest single frames are explosions (30 particles: up to 7 ms) and falling
+  humans (a terrain lookup each).
+* **Known issue**: on about 1 frame in 100 of the demo route the ARM's terrain
+  differs from `render_ref`'s by a pixel or two missing from a line (it
+  predates the game; `tests/test_objects.py` counts it). To look into.

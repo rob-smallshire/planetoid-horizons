@@ -217,7 +217,8 @@ Raiders pursue their mission and ignore the player.
 | K / M | climb / descend |
 | Space / C | thrust / reverse thrust |
 | L | fire laser |
-| ; | release bomb |
+| ; | release bomb (the game: not yet; see decisions.md) |
+| H | the game: show or hide the scanner and HUD (not in the prototype) |
 | A | terrain assist on/off |
 | D | drop line on/off |
 | P | pause |

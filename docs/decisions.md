@@ -2,6 +2,26 @@
 
 A log of decisions taken, newest first, with the evidence behind them.
 
+## 2026-11-23: the game, from the prototype, with these differences
+
+Built overnight from the prototype's rules (gameplay.md), with these
+differences, for the ARM or by request:
+
+* Raiders spawn from a mothership's lowest point and dock there; the
+  motherships stay put and cannot be destroyed: **no bombs yet** (they need
+  more thought, now the motherships are above the ceiling at 1.9 R).
+* The laser stops at terrain found by 12 exact tests along it and 3 halvings,
+  not a march in 0.008 R steps (about 100 terrain lookups, 40 ms on the ARM);
+  it fires every 0.24 s at most (the prototype 0.2 s).
+* Raiders have five size steps (the sixth's sprites overflow the host's 256
+  bytes a variant); the tractor beam is a solid cyan line (the prototype dots
+  it); at most 48 particles; randomness is a xorshift generator.
+* The scanner and HUD are lines in the frame's list, with H to show and hide
+  them (the user's idea: a trade-off between them and seeing the motherships
+  above); the scanner's contacts are grouped by colour, each far to near, and
+  have no flag pixel. They cost frames (toolchain.md, "The game"): accepted
+  for now, with the rest of the optimisation, until the game is together.
+
 ## 2026-11-23: motherships are wireframe octahedra, above the camera
 
 Not the prototype's sprites: three regular octahedra, a yellow pyramid on an
