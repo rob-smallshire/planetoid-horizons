@@ -14,6 +14,7 @@ from pathlib import Path
 from . import hostbuild
 from .armbuild import build
 from .disc import BOOT_EXEC, DiscFile, boot_file, make_adl
+from .packing import packed_program
 
 GAME_DIRPATH = Path(__file__).resolve().parents[2]
 HW_DIRPATH = GAME_DIRPATH / "build" / "hw"
@@ -133,6 +134,7 @@ def fly_aes(out_dirpath: Path = HW_DIRPATH, loops: int = 1, filename: str = "fly
     h = hostbuild.build(GAME_DIRPATH / "host" / "hframe.asm", out_dirpath / "host", "hframe.bin")
     from .live import FLY_START_ALT
     a = build_live(out_dirpath / "arm-fly", loops=loops, name="fly", fly=True, start_alt=start_alt or FLY_START_ALT)
+    a = packed_program(a, out_dirpath / "arm-fly" / "packed")
     return make_adl(out_dirpath / filename,
                     [boot_file(*sprite_loads(), "*RUN HFRAME", "*RUN FLY"),
                      DiscFile("HFRAME", h.data, h.io_load, h.io_load), *sprite_files(),
@@ -151,6 +153,7 @@ def play_aes(out_dirpath: Path = HW_DIRPATH, loops: int = 0) -> Path:
     from .live import build_live
     h = hostbuild.build(GAME_DIRPATH / "host" / "hframe.asm", out_dirpath / "host", "hframe.bin")
     a = build_live(out_dirpath / "arm-play", loops=loops, name="play", fly=True, demo=False)
+    a = packed_program(a, out_dirpath / "arm-play" / "packed")
     return make_adl(out_dirpath / "play-aes.adl",
                     [boot_file(*sprite_loads(), "*RUN HFRAME", "*RUN PLAY"),
                      DiscFile("HFRAME", h.data, h.io_load, h.io_load), *sprite_files(),

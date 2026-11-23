@@ -2,6 +2,22 @@
 
 A log of decisions taken, newest first, with the evidence behind them.
 
+## 2026-11-23: the program packed on the disc (shuffled, then LZ)
+
+The live program is 626 KB, almost all tables laid out for the ARM1's speed: 32-bit words for
+small values (it cannot load halfwords: 70% of the geometry's words fit 16 bits), records
+padded to powers of two (it has no multiply: 21% of the geometry's words are 0), and tables
+expanded from one another (the terrain index's 57,542 cell entries are 32-bit offsets to
+716 targets, neighbouring cells sharing most of them). The runtime layout stays: its size
+buys speed. On the disc (phgame.packing, arm/unpack.s) it is shuffled as Blosc does (the
+user's suggestion: each word's first bytes, then its second, third and fourth, so the
+high bytes run together) and compressed by an LZ77 after ZX0 (gamma codes, a repeat-offset
+match; its decoder only shifts, adds and loads bytes): 626 KB to 199 KB (zlib: 173 KB;
+LZ4-like: 225 KB; shuffling saved 8%). A 355-byte stub at &280000 unpacks it at &2C0000,
+unshuffles it into place and enters it with the OS's registers. In Beebium, the play disc
+reaches its first frame after 47 s of emulated time, not 89. Building every table from the
+mesh at load (about 20 KB a planetoid) is the next step if levels need more planetoids.
+
 ## 2026-11-23: Planetoid's death and laser
 
 The user: the original's ship explosion, with its chunky blocks, and its laser are iconic;
