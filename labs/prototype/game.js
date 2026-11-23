@@ -414,25 +414,18 @@ function update() {
 
   if (s.dead > 0) {
     s.dead -= DT;
-    if (s.dead <= 0) { s.alt = Math.max(1.25, terrainR(s.u) + 0.1); s.camAlt = s.alt; s.invuln = 2; s.speed = 0; s.climb = 0; s.rate = 0; s.stickX = s.stickY = undefined; }
+    if (s.dead <= 0) { s.alt = Math.max(1.25, terrainR(s.u) + 0.1); s.camAlt = s.alt; s.invuln = 2; s.speed = 0; s.climb = 0; s.rate = 0; }
   } else {
     s.invuln = Math.max(0, s.invuln - DT);
     // controls
-    // proportional keys (not ?cam=classic): each axis a stick, ramped while held, recentred
-    // after release (stickAxis); the commands follow the sticks
-    if (!CLASSIC) {
-      s.stickX = stickAxis(s.stickX, keys.has('KeyZ'), keys.has('KeyX'));
-      s.stickY = stickAxis(s.stickY, keys.has('KeyK'), keys.has('KeyM'));
-    }
-    const bankCmd = CLASSIC ? (keys.has('KeyZ') ? 1 : 0) - (keys.has('KeyX') ? 1 : 0) : s.stickX.v;
+    const bankCmd = (keys.has('KeyZ') ? 1 : 0) - (keys.has('KeyX') ? 1 : 0);
     s.bank += ease(FLIGHT.bankLag) * (bankCmd - s.bank);
     // Space thrusts forward, C in reverse (same behaviour, backwards); both together: coast
     const fwdKey = keys.has('Space'), revKey = keys.has('KeyC');
     if (fwdKey && !revKey) s.speed = Math.min(FLIGHT.maxSpeed, s.speed + FLIGHT.accel * DT);
     else if (revKey && !fwdKey) s.speed = Math.max(-FLIGHT.maxSpeed, s.speed - FLIGHT.accel * DT);
     else s.speed *= Math.exp(-FLIGHT.drag * DT);
-    let climbCmd = CLASSIC ? (keys.has('KeyK') ? FLIGHT.maxClimb : 0) - (keys.has('KeyM') ? FLIGHT.maxDescent : 0)
-      : s.stickY.v * (s.stickY.v > 0 ? FLIGHT.maxClimb : FLIGHT.maxDescent);
+    let climbCmd = (keys.has('KeyK') ? FLIGHT.maxClimb : 0) - (keys.has('KeyM') ? FLIGHT.maxDescent : 0);
     if (G.assist) {
       // terrain-following assist: climb to clear the predicted path
       // look along the direction of travel (backwards when reversing)
@@ -500,42 +493,15 @@ function laserChord(s) {
   const start = mul(s.u, s.alt);
   const phi = LASER_RANGE / s.alt;
   if (!CLASSIC) {
-    // along the nose: level (the heading) when the ship is, tilted up or down with its rate
-    // of climb, in proportion (all of LASER_PITCH at the most), so the reticle glides; LASER_RANGE long
-    const e = LASER_PITCH * beamTilt(s);
+    // along the nose: level (the heading) when the ship is, tilted up while the climbing
+    // sprite shows and down while the diving one does; LASER_RANGE long
+    const e = LASER_PITCH * shipPitch(s);
     const dir = add(mul(s.h, Math.cos(e)), mul(s.u, Math.sin(e)));
     return { start, target: add(start, mul(dir, LASER_RANGE)), chord: LASER_RANGE, dir };
   }
   const target = mul(add(mul(s.u, Math.cos(phi)), mul(s.h, Math.sin(phi))), s.alt);
   const chord = len(sub(target, start));
   return { start, target, chord, dir: mul(sub(target, start), 1 / chord) };
-}
-
-// The beam's tilt, -1 to 1: the ship's rate of climb as a share of its maximum (0 landed).
-function beamTilt(s) {
-  if (s.landed) return 0;
-  return s.climb >= 0 ? Math.min(1, s.climb / FLIGHT.maxClimb) : Math.max(-1, s.climb / FLIGHT.maxDescent);
-}
-
-// Proportional keys, after the Acorn Master Compact's simulated analogue joystick (its
-// PROPORTIONAL mode; the user's article): a stick, -1 to 1, a flight tick at a time. While one
-// key of its pair is held, a count t grows a tick (to 255) and the stick moves t STICK.accel
-// that way, at most STICK.step a tick: a tap moves it a little, a hold all the way in about
-// 0.45 s. Both held: it holds. Neither: it holds for STICK.hold ticks, then recentres at
-// STICK.centre a tick (the Compact's holds; ours returns the ship to straight and level).
-const STICK = { accel: 1 / 64, step: 1 / 8, hold: 6, centre: 1 / 16 };
-function stickAxis(a, plus, minus) {
-  a = a || { v: 0, run: 0, idle: 0 };
-  const d = (plus ? 1 : 0) - (minus ? 1 : 0);
-  if (d) {
-    const run = a.run * d > 0 ? a.run + d : d;
-    const t = Math.min(255, Math.abs(run));
-    return { v: clamp(a.v + d * Math.min(t * STICK.accel, STICK.step), -1, 1), run: d * t, idle: 0 };
-  }
-  if (plus && minus) return { v: a.v, run: 0, idle: 0 };
-  const idle = Math.min(255, a.idle + 1);
-  const v = idle > STICK.hold ? Math.sign(a.v) * Math.max(0, Math.abs(a.v) - STICK.centre) : a.v;
-  return { v, run: 0, idle };
 }
 
 // The ship's sprite pitch: 1 climbing, -1 diving, 0 level (a quarter of the maximum rate either way).

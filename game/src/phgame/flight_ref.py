@@ -66,11 +66,6 @@ MAX_DESCENT = round(0.18 * S * SUB / TICK_HZ)
 CEILING = 1.65
 ALT_MIN, ALT_MAX = S * SUB, round(CEILING * S * SUB)  # 1.0 R, the ceiling
 SOFT_SPEED = round(0.05 * 65536)                   # rad/s, 2^-16: slower, touching down is landing
-# Proportional keys (stick): after the Acorn Master Compact's simulated analogue joystick (its
-# PROPORTIONAL mode): each axis a stick, 1.14, ramped while a key is held (a count t, to 255;
-# each tick t STICK_ACCEL, at most STICK_STEP), held while both are, and after release held
-# STICK_HOLD ticks, then recentred STICK_CENTRE a tick. Bank and climb follow the sticks.
-STICK_ACCEL, STICK_STEP, STICK_HOLD, STICK_CENTRE = 256, 2048, 6, 1024
 
 
 def ease_factor(lag: float) -> int:
@@ -200,12 +195,6 @@ class Ship:
     cam_climb: int = 0
     rate: int = 0         # the altitude's change in the last tick (the camera pitches with it)
     landed: int = 0       # 1 while set down on the terrain (soft landing)
-    stick_x: int = 0      # the sticks (1.14: bank, left +; climb, up +), their runs (the held
-    stick_y: int = 0      # key's count, signed by its way) and idle counts (ticks since release)
-    run_x: int = 0
-    run_y: int = 0
-    idle_x: int = 0
-    idle_y: int = 0
 
     @classmethod
     def start(cls, u=(0.3, 0.8, 0.5), alt: float = 1.2) -> "Ship":
@@ -218,29 +207,13 @@ class Ship:
                    alt=round(alt * S * SUB), cam_alt=round(alt * S * SUB))
 
 
-def stick_axis(v: int, run: int, idle: int, plus: bool, minus: bool) -> tuple[int, int, int]:
-    """A stick a tick: (v, run, idle) from the axis's two keys (Compact-like; STICK_*)."""
-    d = (1 if plus else 0) - (1 if minus else 0)
-    if d:
-        t = min(255, abs(run) + 1) if run * d > 0 else 1
-        v = min(ONE, max(-ONE, v + d * min(t * STICK_ACCEL, STICK_STEP)))
-        return v, d * t, 0
-    if plus and minus:
-        return v, 0, 0
-    idle = min(255, idle + 1)
-    if idle > STICK_HOLD:
-        v = max(0, v - STICK_CENTRE) if v > 0 else min(0, v + STICK_CENTRE)
-    return v, 0, idle
-
-
 def tick(s: Ship, keys: int, ground) -> int:
     """One 1/25 s tick of the prototype's update (the ship's part), in place.
     ground: the terrain's radius beneath the ship, world units; or a function of the
     direction (1.14), looked up once the ship has moved (as radial_ref.radius).
     Returns the ground used."""
-    s.stick_x, s.run_x, s.idle_x = stick_axis(s.stick_x, s.run_x, s.idle_x, keys & KEY_LEFT, keys & KEY_RIGHT)
-    s.stick_y, s.run_y, s.idle_y = stick_axis(s.stick_y, s.run_y, s.idle_y, keys & KEY_UP, keys & KEY_DOWN)
-    s.bank = ease(s.bank, s.stick_x, EASE_BANK, 1)
+    bank_cmd = (ONE if keys & KEY_LEFT else 0) - (ONE if keys & KEY_RIGHT else 0)
+    s.bank = ease(s.bank, bank_cmd, EASE_BANK, 1)
     fwd, rev = keys & KEY_THRUST, keys & KEY_REVERSE
     if fwd and not rev:
         s.speed = min(MAX_SPEED, s.speed + ACCEL)
@@ -248,7 +221,7 @@ def tick(s: Ship, keys: int, ground) -> int:
         s.speed = max(-MAX_SPEED, s.speed - ACCEL)
     else:
         s.speed = m16(s.speed, DRAG) >> 14
-    climb_cmd = m16(s.stick_y, MAX_CLIMB if s.stick_y > 0 else MAX_DESCENT) >> 14
+    climb_cmd = (MAX_CLIMB if keys & KEY_UP else 0) - (MAX_DESCENT if keys & KEY_DOWN else 0)
     s.climb = ease(s.climb, climb_cmd, EASE_CLIMB)
     alt0 = s.alt
     s.alt = min(ALT_MAX, max(ALT_MIN, s.alt + s.climb))
@@ -329,9 +302,8 @@ def ship_pitch(s: Ship) -> int:
 # the flight block, as arm/flight.s keeps the ship (word offsets x 4)
 BLOCK = dict(U=0, H=12, ALT=24, SPEED=28, BANK=32, CLIMB=36, CAM_ALT=40, CAM_CLEAR=44, CAM_CLIMB=48,
              KEYS=52, GROUND=56, W=64, HR=76, UN=88, H2=100, RADIAL=112, RATE=116, LANDED=120,
-             LOWK=124, VIEW=128,                  # (LOWK: camera_pose's scratch; VIEW: its view_step)
-             STICK_X=132, STICK_Y=136, RUN_X=140, RUN_Y=144, IDLE_X=148, IDLE_Y=152)
-BLOCK_BYTES = 156
+             LOWK=124, VIEW=128)                  # (LOWK: camera_pose's scratch; VIEW: its view_step)
+BLOCK_BYTES = 132
 
 
 def block_words(s: Ship, keys: int = 0, ground: int = S, radial: int = 0) -> list[int]:
@@ -342,9 +314,7 @@ def block_words(s: Ship, keys: int = 0, ground: int = S, radial: int = 0) -> lis
     w[0:3], w[3:6] = s.u, s.h
     for name, v in (("ALT", s.alt), ("SPEED", s.speed), ("BANK", s.bank), ("CLIMB", s.climb),
                     ("CAM_ALT", s.cam_alt), ("CAM_CLEAR", s.cam_clear), ("CAM_CLIMB", s.cam_climb),
-                    ("KEYS", keys), ("GROUND", ground), ("RATE", s.rate), ("LANDED", s.landed),
-                    ("STICK_X", s.stick_x), ("STICK_Y", s.stick_y), ("RUN_X", s.run_x), ("RUN_Y", s.run_y),
-                    ("IDLE_X", s.idle_x), ("IDLE_Y", s.idle_y)):
+                    ("KEYS", keys), ("GROUND", ground), ("RATE", s.rate), ("LANDED", s.landed)):
         w[BLOCK[name] // 4] = v
     return w
 
@@ -353,8 +323,7 @@ def ship_from_words(w: list[int]) -> Ship:
     g = lambda name: w[BLOCK[name] // 4]
     return Ship(u=tuple(w[0:3]), h=tuple(w[3:6]), alt=g("ALT"), speed=g("SPEED"), bank=g("BANK"), climb=g("CLIMB"),
                 cam_alt=g("CAM_ALT"), cam_clear=g("CAM_CLEAR"), cam_climb=g("CAM_CLIMB"), rate=g("RATE"),
-                landed=g("LANDED"), stick_x=g("STICK_X"), stick_y=g("STICK_Y"), run_x=g("RUN_X"),
-                run_y=g("RUN_Y"), idle_x=g("IDLE_X"), idle_y=g("IDLE_Y"))
+                landed=g("LANDED"))
 
 
 def write_asm_tables(dirpath) -> None:
@@ -366,8 +335,7 @@ def write_asm_tables(dirpath) -> None:
                   EASE_CAM_CLEAR=EASE_CAM_CLEAR, EASE_CAM_CLIMB=EASE_CAM_CLIMB, CLIMB_TO_PITCH=CLIMB_TO_PITCH,
                   CLEAR_MAX=CLEAR_STEP * (len(PITCH_TABLE) - 2), CAM_BACK=round(CAM_BACK * S),
                   CAM_BACK_PER_CLEAR=round(0.4 * ONE), CAM_UP=round(CAM_UP * S),
-                  SOFT_SPEED=SOFT_SPEED, STICK_ACCEL=STICK_ACCEL, STICK_STEP=STICK_STEP,
-                  STICK_HOLD=STICK_HOLD, STICK_CENTRE=STICK_CENTRE, LOW_FROM=round(LOW_FROM * S), LOW_MAX=LOW_MAX, LOW_PITCH=LOW_PITCH,
+                  SOFT_SPEED=SOFT_SPEED, LOW_FROM=round(LOW_FROM * S), LOW_MAX=LOW_MAX, LOW_PITCH=LOW_PITCH,
                   LOW_BACK=round(LOW_BACK * S), LOW_TOP=round(LOW_TOP * S),
                   VIEW_TAN0=VIEW_TANS[0], VIEW_TAN1=VIEW_TANS[1],
                   KEY_LEFT=KEY_LEFT, KEY_RIGHT=KEY_RIGHT, KEY_UP=KEY_UP, KEY_DOWN=KEY_DOWN,

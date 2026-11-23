@@ -51,8 +51,7 @@ def test_follows_the_prototype(capsys):
     with capsys.disabled():
         print(f"\nflight vs prototype over {len(SCRIPT)} ticks: " + ", ".join(f"{k} {v:.4f}" for k, v in worst.items()))
     assert worst["ground"] < 0.0005
-    # (f: 0.0042 with the proportional keys, whose varied climbs compound the rounding)
-    assert worst["u"] < 0.002 and worst["alt"] < 0.004 and worst["eye"] < 0.005 and worst["f"] < 0.005
+    assert worst["u"] < 0.002 and worst["alt"] < 0.004 and worst["eye"] < 0.005 and worst["f"] < 0.004
 
 
 def norm28(v):

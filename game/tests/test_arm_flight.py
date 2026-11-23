@@ -47,8 +47,6 @@ def script():
     # up to the ceiling and held there (the low camera, wholly); then drifting to a hover and
     # down onto the ground (soft landing), thrusting off it, and lifting off
     keys += [K] * 120 + [0] * 60 + [M] * 220 + [M | T] * 10 + [K] * 30
-    # the sticks: both keys of an axis (they hold), a tap, a reversal, release (recentring)
-    keys += [Z] * 8 + [Z | X] * 6 + [X] * 3 + [0] * 30 + [K | M] * 5 + [K] * 2 + [0] * 4 + [M] * 10 + [0] * 30
     return keys
 
 

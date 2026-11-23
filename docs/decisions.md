@@ -2,24 +2,6 @@
 
 A log of decisions taken, newest first, with the evidence behind them.
 
-## 2026-11-23: proportional keys, and a beam tilted with the climb
-
-The reticle showed why aiming was hard: the beam's tilt had three values (level, 12 degrees
-up or down past a quarter of the climb's maximum), so the aim jumped. The user: turn the
-keys' switched signals into proportional ones, as the Acorn Master Compact simulated an
-analogue joystick from a switched one (the user's article,
-blog.smallshire.no/blog/compact-joystick/acorn-bbc-master-compact-joystick: its
-PROPORTIONAL mode ramps a 16-bit value by a count growing while a direction is held,
-quadratic then capped), but recentring a short time after release. Each axis is now a
-stick (flight_ref.stick_axis, flight.s): held, a count t grows a tick and the stick moves
-t/64 of its travel, at most 1/8 (a tap: a little; a hold: all of it in about 0.45 s);
-both keys: it holds; released: held 0.24 s, then recentred in about 0.6 s. Bank and climb
-follow the sticks through their easing, and the beam (and reticle) tilt with the rate of
-climb in proportion (12 degrees at the most; cos from 1 - sin^2 / 2). The ship's sprite
-keeps its three pitches. The camera's yaw stays locked to the heading, so the reticle
-moves up and down the screen, not across it. The sticks are a step towards real analogue
-joysticks (the BBC Micro's ADC), which can drive them directly.
-
 ## 2026-11-23: an aiming reticle (on trial)
 
 The user: aiming is hard. A small reticle (sprite 88: four dots about an empty middle, 3 x 5,
