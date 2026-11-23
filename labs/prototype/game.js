@@ -517,6 +517,7 @@ const FOE = {
   bomber: { speed: 0.05, points: 250 }, pod: { speed: 0.03, points: 1000 },
   swarmer: { speed: 0.22, points: 250 }, baiter: { speed: 0.3, points: 150 },
 };
+const BAITER = { flank: 0.95, range: 0.2, keepOff: 0.12, sweepRate: 0.9, hold: [4, 7], catchUp: 0.2 };
 const MINE = { max: 3, life: 8, hit: 0.025 };
 const along = (f, a) => {                                        // a radians along its heading
   const d = add(mul(f.d, Math.cos(a)), mul(f.h, Math.sin(a)));
@@ -549,11 +550,27 @@ function updateFoes() {
       f.alt += clamp(s.alt + 0.03 * Math.sin(f.phase * 3) - f.alt, -0.15 * DT, 0.15 * DT);
       if (f.coming) maybeShoot(mul(f.d, f.alt), 30);
     } else if (f.kind === 'baiter') {
-      f.aim -= DT;
-      if (f.aim <= 0) { f.h = tangent(sub(s.u, mul(f.d, dot(s.u, f.d))), f.d); f.aim = 1.2 + Math.random() * 0.8; }
-      along(f, spd * DT);
-      f.alt += clamp(s.alt - f.alt, -0.2 * DT, 0.2 * DT);
-      maybeShoot(mul(f.d, f.alt), 40);
+      // harrying, not ramming: a station off one of the ship's forward flanks (BAITER.flank
+      // off the heading, BAITER.range away), kept pace with however fast the ship flies;
+      // every so often a sweep across in front of its nose to the other flank (the chance
+      // to hit it). Never closer than BAITER.keepOff.
+      f.modeT -= DT;
+      if (f.modeT <= 0 && f.sweep === 0 && f.near) { f.sweep = -Math.sign(f.phi); f.modeT = BAITER.hold[0] + Math.random() * (BAITER.hold[1] - BAITER.hold[0]); }
+      if (f.sweep !== 0) {
+        f.phi += f.sweep * BAITER.sweepRate * DT;
+        if (Math.abs(f.phi) >= BAITER.flank && Math.sign(f.phi) === f.sweep) { f.phi = f.sweep * BAITER.flank; f.sweep = 0; }
+      }
+      const side = cross(s.h, s.u), wob = 0.02 * Math.sin(f.phase * 1.3);
+      const dir = add(mul(s.h, Math.cos(f.phi)), mul(side, Math.sin(f.phi)));
+      const r = BAITER.range + wob, target = unit(add(mul(s.u, Math.cos(r)), mul(dir, Math.sin(r))));
+      const gap = Math.acos(clamp(dot(f.d, target), -1, 1));
+      f.near = gap < 0.05;
+      const fast = Math.abs(s.speed) + BAITER.catchUp;              // always able to keep up
+      f.d = towards(f.d, target, Math.min(fast * DT, gap * (1 - Math.exp(-DT / 0.5)) + Math.abs(s.speed) * DT));
+      const off = Math.acos(clamp(dot(f.d, s.u), -1, 1));
+      if (off < BAITER.keepOff) f.d = towards(f.d, s.u, -(BAITER.keepOff - off));   // backing off
+      f.alt += clamp(s.alt + 0.04 + 0.015 * Math.sin(f.phase * 2) - f.alt, -0.2 * DT, 0.2 * DT);
+      if (f.near || f.sweep !== 0) maybeShoot(mul(f.d, f.alt), f.sweep !== 0 ? 40 : 15);
     }
     f.alt = Math.max(f.alt, terrainR(f.d) + 0.03);
     if (s.dead <= 0 && s.invuln <= 0 && len(sub(mul(f.d, f.alt), shipP)) < 0.035) { killFoe(f); killShip(); }
@@ -568,9 +585,14 @@ function updateFoes() {
   if (G.phase === 'attack' && G.levelT > 180) {
     G.baitT = (G.baitT ?? 0) - DT;
     if (G.baitT <= 0 && G.foes.filter((f) => f.kind === 'baiter').length < 3) {
-      const a = 0.3 + Math.random() * 0.2, side = cross(s.h, s.u);
-      const at = { d: unit(add(mul(s.u, Math.cos(a)), mul(side, Math.sin(a) * (Math.random() < 0.5 ? -1 : 1)))) };
-      launchFoe('baiter', at); G.foes[G.foes.length - 1].alt = s.alt;
+      // from the nearest mothership (or, none left, far behind): seen coming on the scanner
+      const ms = G.motherships.filter((m) => m.hp > 0).sort((a, b) => dot(b.d, s.u) - dot(a.d, s.u));
+      const from = ms.length ? ms[0].d : unit(sub(mul(s.u, Math.cos(0.8)), mul(s.h, Math.sin(0.8))));
+      launchFoe('baiter', { d: from });
+      const b = G.foes[G.foes.length - 1];
+      b.alt = ms.length ? MOTHERSHIP_ALT - 0.1 : s.alt;
+      b.phi = (Math.random() < 0.5 ? -1 : 1) * BAITER.flank; b.sweep = 0; b.near = false;
+      b.modeT = BAITER.hold[0] + Math.random() * (BAITER.hold[1] - BAITER.hold[0]);
       G.baitT = 10;
     }
   }

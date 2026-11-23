@@ -97,8 +97,13 @@ bombers and pods (capped), the motherships' complements; and how soon baiters co
 * **Pods and swarmers** (from level 4). A pod drifts and never shoots; however it dies (shot
   or rammed), it releases 5-12 swarmers, which swing through and past the ship and back,
   shooting as they come (30/256).
-* **Baiters** (lingering). Fast, re-aiming at the ship every 10-17 ticks and shooting often
-  (40/256); they don't count towards the level's end.
+* **Baiters** (lingering). Planetoid's re-aim at the ship every 10-17 ticks; flown straight
+  at it in 3D they appear from nowhere and ram (the user: too crude). Ours harry instead:
+  launched from the nearest mothership (seen coming on the scanner), they take a station off
+  one of the ship's forward flanks (about 55 degrees off the heading, 0.2 rad away, a little
+  above), keep pace however fast it flies, and every 4-7 s sweep across in front of its nose
+  to the other flank, the chance to hit them; never closer than 0.12 rad. They shoot (15/256
+  on station, 40/256 sweeping), and don't count towards the level's end.
 
 ## Planet lost: the battle in space
 
