@@ -517,7 +517,7 @@ const FOE = {
   bomber: { speed: 0.05, points: 250 }, pod: { speed: 0.03, points: 1000 },
   swarmer: { speed: 0.22, points: 250 }, baiter: { speed: 0.3, points: 150 },
 };
-const BAITER = { flank: 0.95, range: 0.2, keepOff: 0.12, sweepRate: 0.9, hold: [4, 7], catchUp: 0.2 };
+const BAITER = { flank: 0.95, range: 0.2, keepOff: 0.12, sweepRate: 0.5, hold: [4, 7], catchUp: 0.2, settle: 1.5 };
 const MINE = { max: 3, life: 8, hit: 0.025 };
 const along = (f, a) => {                                        // a radians along its heading
   const d = add(mul(f.d, Math.cos(a)), mul(f.h, Math.sin(a)));
@@ -566,10 +566,14 @@ function updateFoes() {
       const gap = Math.acos(clamp(dot(f.d, target), -1, 1));
       f.near = gap < 0.05;
       const fast = Math.abs(s.speed) + BAITER.catchUp;              // always able to keep up
-      f.d = towards(f.d, target, Math.min(fast * DT, gap * (1 - Math.exp(-DT / 0.5)) + Math.abs(s.speed) * DT));
+      f.d = towards(f.d, target, Math.min(fast * DT, gap * (1 - Math.exp(-DT / BAITER.settle)) + Math.abs(s.speed) * DT));
       const off = Math.acos(clamp(dot(f.d, s.u), -1, 1));
       if (off < BAITER.keepOff) f.d = towards(f.d, s.u, -(BAITER.keepOff - off));   // backing off
-      f.alt += clamp(s.alt + 0.04 + 0.015 * Math.sin(f.phase * 2) - f.alt, -0.2 * DT, 0.2 * DT);
+      // at the height of the ship's beam at its distance (the beam dips: a baiter level with
+      // the ship would sit above it), give or take a little
+      const lc = laserChord(s), reach = len(sub(mul(f.d, f.alt), mul(s.u, s.alt)));
+      const beamAlt = len(add(lc.start, mul(lc.dir, reach)));
+      f.alt += clamp(beamAlt + 0.012 * Math.sin(f.phase * 2) - f.alt, -0.2 * DT, 0.2 * DT);
       if (f.near || f.sweep !== 0) maybeShoot(mul(f.d, f.alt), f.sweep !== 0 ? 40 : 15);
     }
     f.alt = Math.max(f.alt, terrainR(f.d) + 0.03);
