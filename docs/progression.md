@@ -127,7 +127,9 @@ When the last human is lost:
    the band and the absence of terrain differ.
 3. **The motherships become targets**: their lowest points, the beams' emitters, their weak
    spots, needing many hits (the prototype: 12, 2000 points each). Their remaining raiders
-   launch quickly and fight as escorts, chasing the ship and shooting.
+   launch quickly and fight as escorts: swarming, not ramming, each circling the ship at its
+   own distance (0.15-0.25 rad), direction and rate, at the height of its beam there, never
+   nearer than 0.1 rad, shooting while seen (20/256 a tick, whatever the level).
 4. **Winning** (every mothership destroyed) earns a new planetoid for the next level: the
    same geometry, the next colour, its humans arriving after the tally (which has none to
    count). **Losing** costs lives as ever; the

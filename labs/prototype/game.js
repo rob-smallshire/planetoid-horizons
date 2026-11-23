@@ -518,6 +518,7 @@ const FOE = {
   swarmer: { speed: 0.22, points: 250 }, baiter: { speed: 0.3, points: 150 },
 };
 const BAITER = { flank: 0.95, range: 0.2, keepOff: 0.12, sweepRate: 0.5, hold: [4, 7], catchUp: 0.2, settle: 1.5 };
+const ESCORT = { range: [0.15, 0.25], omega: [0.3, 0.6], dz: 0.02, keepOff: 0.1, settle: 0.8, catchUp: 0.25, shoot: 20 };
 const MINE = { max: 3, life: 8, hit: 0.025 };
 const along = (f, a) => {                                        // a radians along its heading
   const d = add(mul(f.d, Math.cos(a)), mul(f.h, Math.sin(a)));
@@ -1027,12 +1028,24 @@ function updateRaiders() {
     r.phase += DT;
     const ground = terrainR(r.d);
     if (G.phase === 'space') {
-      r.h = r.h || tangent([1, 0, 0], r.d);
-      r.aim = (r.aim ?? 0) - DT;
-      if (r.aim <= 0) { r.h = tangent(sub(s.u, mul(r.d, dot(s.u, r.d))), r.d); r.aim = 1 + Math.random(); }
-      const a = 0.15 * DT, d = add(mul(r.d, Math.cos(a)), mul(r.h, Math.sin(a)));
-      r.h = tangent(sub(mul(r.h, Math.cos(a)), mul(r.d, Math.sin(a))), unit(d)); r.d = unit(d);
-      r.alt += clamp(s.alt - r.alt, -0.15 * DT, 0.15 * DT);
+      // escorts swarm, not ram: each circling the ship at its own distance, direction and
+      // rate, at the height of its beam there (give or take), never nearer than ESCORT.keepOff
+      if (r.phi === undefined) {
+        r.phi = Math.random() * 2 * Math.PI;
+        r.omega = (Math.random() < 0.5 ? -1 : 1) * (ESCORT.omega[0] + Math.random() * (ESCORT.omega[1] - ESCORT.omega[0]));
+        r.range = ESCORT.range[0] + Math.random() * (ESCORT.range[1] - ESCORT.range[0]);
+        r.dz = (Math.random() - 0.5) * 2 * ESCORT.dz;
+      }
+      r.phi += r.omega * DT;
+      const side = cross(s.h, s.u), dir = add(mul(s.h, Math.cos(r.phi)), mul(side, Math.sin(r.phi)));
+      const target = unit(add(mul(s.u, Math.cos(r.range)), mul(dir, Math.sin(r.range))));
+      const gap = Math.acos(clamp(dot(r.d, target), -1, 1));
+      r.d = towards(r.d, target, Math.min((Math.abs(s.speed) + ESCORT.catchUp) * DT,
+        gap * (1 - Math.exp(-DT / ESCORT.settle)) + Math.abs(s.speed) * DT));
+      const off = Math.acos(clamp(dot(r.d, s.u), -1, 1));
+      if (off < ESCORT.keepOff) r.d = towards(r.d, s.u, -(ESCORT.keepOff - off));
+      const lc = laserChord(s), reach = len(sub(mul(r.d, r.alt), mul(s.u, s.alt)));
+      r.alt += clamp(len(add(lc.start, mul(lc.dir, reach))) + r.dz - r.alt, -0.2 * DT, 0.2 * DT);
     } else if (r.state === 'seek' || r.state === 'patrol') {
       if (!r.target || r.target.state !== 'ground') {
         const free = G.humans.filter((h) => h.state === 'ground' && !G.raiders.some((o) => o !== r && o.target === h));
@@ -1070,7 +1083,8 @@ function updateRaiders() {
       }
     }
     r.alt = Math.max(r.alt, ground + 0.02);
-    if (G.plan.shoot) maybeShoot(mul(r.d, r.alt), 10);
+    if (G.phase === 'space') maybeShoot(mul(r.d, r.alt), ESCORT.shoot);
+    else if (G.plan.shoot) maybeShoot(mul(r.d, r.alt), 10);
     if (s.dead <= 0 && s.invuln <= 0 && len(sub(mul(r.d, r.alt), shipP)) < 0.035) { killRaider(r); killShip(); }
   }
   G.raiders = G.raiders.filter((r) => !r.docked);
