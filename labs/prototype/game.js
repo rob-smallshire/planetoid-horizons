@@ -1249,6 +1249,17 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyP' && !e.repeat) G.paused = !G.paused;
   if (e.code === 'KeyA' && !e.repeat) G.assist = !G.assist;
   if (e.code === 'KeyD' && !e.repeat) showDropLine = !showDropLine;
+  if (e.code === 'KeyH' && !e.repeat) {               // testing: one human left, the one nearest a mothership
+    const ms = G.motherships.filter((m) => m.hp > 0), left = G.humans.filter((h) => h.state !== 'lost');
+    const near = (h) => Math.max(...ms.map((m) => dot(h.d, m.d)), -2);
+    const keep = left.reduce((a, b) => (near(b) > near(a) ? b : a), left[0]);
+    for (const h of left) if (h !== keep) {
+      h.state = 'lost';
+      if (G.ship.cargo === h) G.ship.cargo = null;
+      for (const r of G.raiders) if (r.carrying === h) { r.carrying = null; r.state = 'seek'; }
+      for (const r of G.raiders) if (r.target === h) r.target = null;
+    }
+  }
   if (e.code === 'Enter' && !e.repeat) newGame();
   keys.add(e.code);
 });
