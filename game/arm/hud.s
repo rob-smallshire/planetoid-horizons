@@ -399,13 +399,13 @@ contacts:
         ldr     r0, [r9]                @ R_STATE
         cmp     r0, #0
         beq     3f
-        mov     r3, #1
+        mov     r3, #2                  @ (rank 2: green; 3: yellow)
         ldr     r0, [r9, #24]           @ R_CARRY
         cmp     r0, #0
         blt     4f
         ldr     r0, [r8, #G_FRAME]
         tst     r0, #2
-        movne   r3, #2
+        movne   r3, #3
 4:      ldr     r0, [r9, #16]           @ R_ALT >> 4, along R_D
         mov     r0, r0, asr #4
         stmfd   r13!, {r3, r5}
@@ -420,6 +420,30 @@ contacts:
 3:      add     r5, r5, #1
         cmp     r5, #MAX_RAIDERS
         blo     2b
+        mov     r5, #0                  @ the foes: their kinds' colours
+14:     add     r9, r8, #G_FOES
+        mov     r0, #FOE_BYTES
+        qmul    r0, r0, r5, r1, r2
+        add     r9, r9, r0
+        ldr     r0, [r9, #F_KIND]
+        cmp     r0, #0
+        beq     15f
+        ldr     r1, =h_foe_ranks
+        ldrb    r3, [r1, r0]
+        ldr     r0, [r9, #F_ALT]        @ F_ALT >> 4, along F_D
+        mov     r0, r0, asr #4
+        stmfd   r13!, {r3, r5}
+        add     r1, r9, #F_D
+        bl      along3
+        ldmfd   r13!, {r3, r5}
+        stmfd   r13!, {r5}
+        bl      contact
+        ldmfd   r13!, {r5}
+        ldr     r0, =hu
+        ldr     r8, [r0, #HU_GAME]
+15:     add     r5, r5, #1
+        cmp     r5, #MAX_FOES
+        blo     14b
         mov     r5, #0                  @ the humans not taken: yellow
 5:      add     r0, r8, #G_HUMANS
         ldr     r0, [r0, r5, lsl #2]
@@ -436,7 +460,7 @@ contacts:
         add     r1, r1, r5, lsl #2
         stmfd   r13!, {r5}
         bl      along3
-        mov     r3, #2
+        mov     r3, #3
         bl      contact
         ldmfd   r13!, {r5}
         ldr     r0, =hu
@@ -451,8 +475,8 @@ contacts:
         ldr     r2, [r7, #FL_ALT]
         sub     r2, r2, #A16
         mov     r2, r2, asr #STICK + 4  @ its height
-        mov     r0, #3 << 16
-        add     r0, r0, #CY * 16        @ key: rank 3, y16
+        mov     r0, #4 << 16
+        add     r0, r0, #CY * 16        @ key: rank 4, y16
         ldr     r1, =CX * 16
         bl      add_contact
 7:      ldr     r4, =hc                 @ sorted (insertion, stable) by key
@@ -524,7 +548,7 @@ along3:
         mov     r0, r0, asr #14
         mov     pc, r14
 
-@ R0 R1 R2 = a point (world), R3 = its colour's rank (0 magenta, 1 green, 2 yellow):
+@ R0 R1 R2 = a point (world), R3 = its colour's rank (h_ranks: 0 magenta, 1 red, 2 green, 3 yellow):
 @ a contact, unless beyond the ship's hemisphere (hud_ref.contact). Corrupts R0-R9, R12.
 contact:
         stmfd   r13!, {r14}
@@ -682,11 +706,13 @@ t_number:
         .ltorg
 
 h_tens: .word   100000, 10000, 1000, 100, 10, 1
-h_ranks:
-        .byte   MAGENTA, GREEN, YELLOW, WHITE
+h_ranks:                                @ the contacts' colours, in drawing order (hud_ref.RANKS)
+        .byte   MAGENTA, RED, GREEN, YELLOW, WHITE
+h_foe_ranks:                            @ each foe kind's rank: bombers magenta, pods and swarmers
+        .byte   0, 0, 1, 1, 2           @ red, baiters green
         .align  2
 hu:     .space  20
 hf:     .space  36                      @ the ship's u, h, left
 hp:     .space  12
-hc:     .space  16 * 48                 @ the contacts: key, x16, hgt, colour
+hc:     .space  16 * 64                 @ the contacts: key, x16, hgt, colour
 hstr:   .space  8

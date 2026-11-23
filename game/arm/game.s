@@ -3,8 +3,9 @@
 @ launching their raiders, departing; the tally; the next level); each
 @ raider seeking a human, taking it and carrying it to a mothership, or
 @ patrolling, shooting (from level 2, if seen) and colliding with the ship;
-@ the laser's beams and the raiders' bullets; falling humans; the particles;
-@ extra lives.
+@ the other enemies (bombers and their mines, pods and their swarmers,
+@ baiters); the laser's beams and the bullets; falling humans; the
+@ particles; extra lives.
 @
 @ game_frame: R12 -> the game's block (game_ref.BLOCK), R1 -> the radial
 @ index (radial.s), R2 -> the flight block (flight.s; 0: no ship), R11 = the
@@ -54,8 +55,23 @@
         .equ    GV_I, 44
         .equ    GV_LO, 48
         .equ    GV_HI, 52
-        .equ    GV_SPD, 56              @ a bullet's speed, its ship's part (raider_shoots)
+        .equ    GV_SPD, 56              @ a bullet's speed, its ship's part (shoot_from)
         .equ    GV_VMAG, 60
+        .equ    GV_BESTF, 64            @ the laser: the nearest foe hit (-1: none, or a raider)
+        .equ    GV_ODDS, 68             @ a shooter's odds (shoot_from)
+        .equ    FV_J, 0                 @ the foes' working variables (fv): the slot,
+        .equ    FV_REC, 4               @ -> its record;
+        .equ    FV_T, 8                 @ a baiter's station (3 words);
+        .equ    FV_W, 20                @ two vectors (6 words);
+        .equ    FV_U, 44                @ the ship's up (3 words);
+        .equ    FV_STEP, 56             @ a step (3 words);
+        .equ    FV_LJ, 68               @ launch_foe's: the slot, kind, height;
+        .equ    FV_LKIND, 72
+        .equ    FV_LALT, 76
+        .equ    FV_KD, 80               @ kill_foe's: a pod's direction, height, ground
+        .equ    FV_N, 100               @ (swarmers to release)
+        .equ    FV_D, 104               @ launch_baiter's direction (3 words)
+        .equ    FV_BYTES, 116
         .equ    SH_LIFE, 24             @ a bullet: x y z, vx vy vz (sixteenths), frames left
         .equ    ONE, 1 << 27
 
@@ -171,6 +187,7 @@ r_loop: add     r9, r12, #G_RAIDERS
 r_next: add     r8, r8, #1
         cmp     r8, #MAX_RAIDERS
         blo     r_loop
+        bl      foes_frame              @ the other enemies, the mines, the baiters' coming
         bl      beams_frame             @ the laser's beams in flight
         bl      shots_frame             @ the raiders' bullets
         mov     r8, #0                  @ the humans: in the tractor beam, falling, cargo
@@ -499,8 +516,9 @@ l_store:
 
 @ Each beam in flight, as game_ref.beams_frame: freed once its head has reached
 @ its end; else its head runs out HEAD_STEP (to its end at most) and its tail
-@ TAIL_STEP behind it; the nearest raider within reach of the head's new
-@ stretch is destroyed, and the beam ends at it. Corrupts R0-R10.
+@ TAIL_STEP behind it; the nearest raider or foe (a raider of equals) within
+@ reach of the head's new stretch is destroyed, and the beam ends at it.
+@ Corrupts R0-R10.
 beams_frame:
         stmfd   r13!, {r14}
         add     r10, r12, #G_BEAMS
@@ -533,6 +551,7 @@ bf_loop:
         str     r3, [r10, #B_TAIL]
         mvn     r1, #0
         str     r1, [r0, #GV_BEST]
+        str     r1, [r0, #GV_BESTF]
         mov     r8, #0
 bf_r:   add     r9, r12, #G_RAIDERS     @ each raider about
         mov     r0, #RAIDER_BYTES
@@ -541,40 +560,9 @@ bf_r:   add     r9, r12, #G_RAIDERS     @ each raider about
         ldr     r0, [r9, #R_STATE]
         cmp     r0, #FREE
         beq     bf_rn
-        bl      game_position           @ off = it - the origin
-        ldr     r1, =gv
-        ldr     r10, [r1, #GV_LEN]
-        ldmia   r10, {r0, r1, r2}
-        sub     r4, r4, r0
-        sub     r5, r5, r1
-        sub     r6, r6, r2
-        ldr     r0, =lw
-        stmia   r0, {r4, r5, r6}
-        add     r1, r10, #12
-        dot28   r7, r0, r1, r2, r3, r4, r5 @ t = off . direction >> 14
-        mov     r7, r7, asr #14
-        ldr     r2, =gv
-        ldr     r3, [r2, #GV_LO]        @ within the head's new stretch?
-        cmp     r7, r3
-        blt     bf_rn
-        ldr     r3, [r10, #B_HEAD]
-        cmp     r7, r3
-        bgt     bf_rn
-        ldr     r0, =lw                 @ miss = off - direction t >> 14
-        add     r1, r10, #12
-        mov     r6, #0
-1:      ldr     r2, [r1, r6]
-        qmul    r2, r2, r7, r3, r4
-        ldr     r3, [r0, r6]
-        sub     r3, r3, r2, asr #14
-        str     r3, [r0, r6]
-        add     r6, r6, #4
-        cmp     r6, #12
-        blo     1b
-        dot28   r2, r0, r0, r3, r4, r5, r6
-        ldr     r3, =LASER_HIT2
-        cmp     r2, r3
-        bge     bf_rn
+        bl      game_position
+        bl      beam_reaches            @ within reach of the head's new stretch?
+        bne     bf_rn
         ldr     r1, =gv                 @ the nearest so far?
         ldr     r0, [r1, #GV_BEST]
         cmp     r0, #0
@@ -587,12 +575,44 @@ bf_r:   add     r9, r12, #G_RAIDERS     @ each raider about
 bf_rn:  add     r8, r8, #1
         cmp     r8, #MAX_RAIDERS
         blo     bf_r
+        mov     r8, #0
+bf_f:   add     r9, r12, #G_FOES        @ then each foe about (nearer: it; a raider of equals)
+        mov     r0, #FOE_BYTES
+        qmul    r0, r0, r8, r1, r2
+        add     r9, r9, r0
+        ldr     r0, [r9, #F_KIND]
+        cmp     r0, #0
+        beq     bf_fn
+        bl      foe_position
+        bl      beam_reaches
+        bne     bf_fn
         ldr     r1, =gv
-        ldr     r9, [r1, #GV_BEST]
+        ldr     r0, [r1, #GV_BEST]
+        ldr     r2, [r1, #GV_BESTF]
+        and     r0, r0, r2              @ (both -1: none yet)
+        cmp     r0, #0
+        blt     2f
+        ldr     r0, [r1, #GV_BESTT]
+        cmp     r7, r0
+        bge     bf_fn
+2:      mvn     r0, #0
+        str     r0, [r1, #GV_BEST]
+        str     r8, [r1, #GV_BESTF]
+        str     r7, [r1, #GV_BESTT]
+bf_fn:  add     r8, r8, #1
+        cmp     r8, #MAX_FOES
+        blo     bf_f
+        ldr     r1, =gv
+        ldr     r0, [r1, #GV_BESTF]
+        cmp     r0, #0
+        blt     3f
+        bl      kill_foe                @ destroyed; the beam ends at it
+        b       4f
+3:      ldr     r9, [r1, #GV_BEST]
         cmp     r9, #0
         blt     bf_next
         bl      kill_raider             @ destroyed; the beam ends at it
-        ldr     r1, =gv
+4:      ldr     r1, =gv
         ldr     r10, [r1, #GV_LEN]
         ldr     r7, [r1, #GV_BESTT]
         str     r7, [r10, #B_LEN]
@@ -610,6 +630,49 @@ bf_next:
         str     r0, [r1, #GV_I]
         bne     bf_loop
         ldmfd   r13!, {pc}
+
+@ R4 R5 R6 = a point (world units), GV_LEN -> a beam, GV_LO where its head was:
+@ EQ, R7 = t (its distance along the beam), if t is within the head's new
+@ stretch and the point within LASER_HIT of the beam there (game_ref.
+@ beams_frame); else NE. Corrupts R0-R7, R10.
+beam_reaches:
+        ldr     r1, =gv
+        ldr     r10, [r1, #GV_LEN]
+        ldmia   r10, {r0, r1, r2}       @ off = it - the origin
+        sub     r4, r4, r0
+        sub     r5, r5, r1
+        sub     r6, r6, r2
+        ldr     r0, =lw
+        stmia   r0, {r4, r5, r6}
+        add     r1, r10, #12
+        dot28   r7, r0, r1, r2, r3, r4, r5 @ t = off . direction >> 14
+        mov     r7, r7, asr #14
+        ldr     r2, =gv
+        ldr     r3, [r2, #GV_LO]        @ within the head's new stretch?
+        cmp     r7, r3
+        blt     9f
+        ldr     r3, [r10, #B_HEAD]
+        cmp     r7, r3
+        bgt     9f
+        ldr     r0, =lw                 @ miss = off - direction t >> 14
+        add     r1, r10, #12
+        mov     r6, #0
+1:      ldr     r2, [r1, r6]
+        qmul    r2, r2, r7, r3, r4
+        ldr     r3, [r0, r6]
+        sub     r3, r3, r2, asr #14
+        str     r3, [r0, r6]
+        add     r6, r6, #4
+        cmp     r6, #12
+        blo     1b
+        dot28   r2, r0, r0, r3, r4, r5, r6
+        ldr     r3, =LASER_HIT2
+        cmp     r2, r3
+        bge     9f
+        cmp     r0, r0
+        mov     pc, r14
+9:      movs    r0, #1
+        mov     pc, r14
 
 @ R0 = t (0.12) -> R4 R5 R6 = start + (d t >> 12), world units. Corrupts R0-R3, R7.
 beam_point:
@@ -812,11 +875,8 @@ raider_hits_ship:
         ldmfd   r13!, {pc}
 
 @ GV_REC -> a raider, GV_K its slot: perhaps it fires (game_ref.maybe_shoot): if
-@ it is still about, its level's raiders shoot, the ship flies, the raider was
-@ seen (drawn) last frame, a bullet's slot is free and the ship within
-@ SHOT_RANGE, then with odds SHOT_ODDS: a bullet from it aimed at the ship, at
-@ max(the distance, the level's least speed) sixteenths a frame, the ship's
-@ velocity added; Planetoid's shooting sound. Corrupts R0-R10.
+@ it is still about, its level's raiders shoot and it was seen (drawn) last
+@ frame, as shoot_from, with SHOT_ODDS. Corrupts R0-R10.
 raider_shoots:
         stmfd   r13!, {r14}
         ldr     r9, =gv
@@ -828,6 +888,30 @@ raider_shoots:
         ldr     r1, [r0, #PL_SHOOT]
         cmp     r1, #0
         ldmeqfd r13!, {pc}
+        ldr     r1, =gv                 @ seen last frame?
+        ldr     r0, [r1, #GV_K]
+        add     r2, r12, #G_SEEN
+        ldr     r2, [r2, r0, lsl #2]
+        cmp     r2, #0
+        ldmeqfd r13!, {pc}
+        bl      game_position           @ the raider's point
+        ldr     r0, =SHOT_ODDS
+        bl      shoot_from
+        ldmfd   r13!, {pc}
+
+@ R4 R5 R6 = a shooter's point (world; seen last frame), R0 = its odds (a
+@ frame, of 2^32): perhaps it fires (game_ref.shoot_from): if the ship flies, a
+@ bullet's slot is free and the ship within SHOT_RANGE, then with the odds: a
+@ bullet aimed at the ship, at max(the distance, the level's least speed)
+@ sixteenths a frame, the ship's velocity added; Planetoid's shooting sound.
+@ Corrupts R0-R10.
+shoot_from:
+        stmfd   r13!, {r14}
+        ldr     r1, =gv
+        str     r0, [r1, #GV_ODDS]
+        ldr     r0, =sw
+        stmia   r0, {r4, r5, r6}
+        bl      plan_row
         ldr     r0, [r0, #PL_SHOT_SPEED]
         ldr     r1, =gv
         str     r0, [r1, #GV_SPD]
@@ -836,12 +920,6 @@ raider_shoots:
         ldmeqfd r13!, {pc}
         bl      flying
         ldmnefd r13!, {pc}
-        ldr     r1, =gv                 @ seen last frame?
-        ldr     r0, [r1, #GV_K]
-        add     r2, r12, #G_SEEN
-        ldr     r2, [r2, r0, lsl #2]
-        cmp     r2, #0
-        ldmeqfd r13!, {pc}
         add     r10, r12, #G_SHOTS      @ a free slot
         mov     r1, #MAX_SHOTS
 1:      ldr     r2, [r10, #SH_LIFE]
@@ -851,37 +929,11 @@ raider_shoots:
         subs    r1, r1, #1
         bne     1b
         ldmfd   r13!, {pc}
-2:      bl      game_position           @ the raider's point
-        ldr     r0, =sw
-        stmia   r0, {r4, r5, r6}
-        ldr     r9, =gv
-        ldr     r9, [r9, #GV_FLIGHT]
-        bl      ship_point
-        ldr     r0, =sw
-        ldmia   r0, {r1, r2, r3}
-        sub     r4, r4, r1              @ the gap, to the ship
-        sub     r5, r5, r2
-        sub     r6, r6, r3
-        mov     r7, #SHOT_RANGE         @ each coordinate within range,
-        .irp    rc, r4, r5, r6
-        cmp     \rc, r7
-        ldmgtfd r13!, {pc}
-        cmn     \rc, r7
-        ldmltfd r13!, {pc}
-        .endr
-        add     r0, r0, #12
-        stmia   r0, {r4, r5, r6}
-        qmul    r7, r4, r4, r1, r2      @ then the distance
-        qmul    r8, r5, r5, r1, r2
-        add     r7, r7, r8
-        qmul    r8, r6, r6, r1, r2
-        adds    r7, r7, r8
-        ldmeqfd r13!, {pc}
-        ldr     r1, =SHOT_RANGE2
-        cmp     r7, r1
-        ldmgtfd r13!, {pc}
+2:      bl      ship_gap                @ the ship within range?
+        ldmnefd r13!, {pc}
         bl      rand                    @ the odds
-        ldr     r1, =SHOT_ODDS
+        ldr     r1, =gv
+        ldr     r1, [r1, #GV_ODDS]
         cmp     r0, r1
         ldmhsfd r13!, {pc}
         mov     r0, r7
@@ -928,6 +980,43 @@ raider_shoots:
         mov     r0, #SHOT_LIFE
         str     r0, [r10, #SH_LIFE]
         sound   SND_FIRE
+        ldmfd   r13!, {pc}
+
+@ sw = a point (world units): EQ if the ship (GV_FLIGHT, flying) is within
+@ SHOT_RANGE of it (each coordinate, then the distance, not 0), as
+@ game_ref.ship_gap: sw + 12 the gap from it to the ship, R7 its square, R9 ->
+@ the flight block; else NE. Corrupts R0-R9.
+ship_gap:
+        stmfd   r13!, {r14}
+        ldr     r9, =gv
+        ldr     r9, [r9, #GV_FLIGHT]
+        bl      ship_point
+        ldr     r0, =sw
+        ldmia   r0, {r1, r2, r3}
+        sub     r4, r4, r1              @ the gap, to the ship
+        sub     r5, r5, r2
+        sub     r6, r6, r3
+        mov     r7, #SHOT_RANGE         @ each coordinate within range,
+        .irp    rc, r4, r5, r6
+        cmp     \rc, r7
+        bgt     9f
+        cmn     \rc, r7
+        blt     9f
+        .endr
+        add     r0, r0, #12
+        stmia   r0, {r4, r5, r6}
+        qmul    r7, r4, r4, r1, r2      @ then the distance
+        qmul    r8, r5, r5, r1, r2
+        add     r7, r7, r8
+        qmul    r8, r6, r6, r1, r2
+        adds    r7, r7, r8
+        beq     9f
+        ldr     r1, =SHOT_RANGE2
+        cmp     r7, r1
+        bgt     9f
+        cmp     r0, r0
+        ldmfd   r13!, {pc}
+9:      movs    r0, #1
         ldmfd   r13!, {pc}
 
 @ Each bullet in flight, as game_ref.shots_frame: a step, a frame less to live;
@@ -1730,6 +1819,7 @@ start_level:
         str     r0, [r12, #G_PHASE]
         mov     r0, #0
         str     r0, [r12, #G_PHASE_T]
+        str     r0, [r12, #G_LEVEL_T]
         ldmfd   r13!, {pc}
 
 @ R0 = a mothership: it warps in or out, a burst at its centre and the
@@ -1747,11 +1837,16 @@ warp:
         ldmfd   r13!, {pc}
 
 @ The level's phase, but the tally's, as game_ref.level_frame: arriving (the
-@ motherships appearing at its end), attacking (each launching its raiders;
-@ departing when all are launched and none is about, the motherships gone),
-@ departing (then the tally). Corrupts R0-R9.
+@ motherships appearing at its end, the bombers and pods launched from them in
+@ turn), attacking (each launching its raiders; departing when all are
+@ launched and no raider, bomber, pod or swarmer is about, the motherships
+@ gone), departing (then the tally); the level's frames counted. Corrupts
+@ R0-R10.
 level_frame:
         stmfd   r13!, {r14}
+        ldr     r0, [r12, #G_LEVEL_T]
+        add     r0, r0, #1
+        str     r0, [r12, #G_LEVEL_T]
         ldr     r0, [r12, #G_PHASE]
         cmp     r0, #ATTACK
         beq     lf_attack
@@ -1766,11 +1861,12 @@ level_frame:
         str     r0, [r12, #G_PHASE]
         mov     r0, #0
         str     r0, [r12, #G_PHASE_T]
+        str     r0, [r12, #G_BAIT_T]
         bl      plan_row
         ldr     r9, [r0, #PL_SHIPS]
         mov     r8, #0
 1:      cmp     r8, r9
-        ldmhsfd r13!, {pc}
+        bhs     lf_launch
         add     r1, r12, #G_PRESENT
         mov     r0, #1
         str     r0, [r1, r8, lsl #2]
@@ -1780,6 +1876,41 @@ level_frame:
         ldmfd   r13!, {r8, r9}
         add     r8, r8, #1
         b       1b
+lf_launch:                              @ each mothership m: bombers m, m + ships, ...;
+        mov     r8, #0                  @ then pods the same
+1:      cmp     r8, r9
+        ldmhsfd r13!, {pc}
+        mov     r7, r8
+2:      bl      plan_row
+        ldr     r1, [r0, #PL_BOMBERS]
+        cmp     r7, r1
+        bge     3f
+        mov     r0, #BOMBER
+        bl      lf_one
+        add     r7, r7, r9
+        b       2b
+3:      mov     r7, r8
+4:      bl      plan_row
+        ldr     r1, [r0, #PL_PODS]
+        cmp     r7, r1
+        bge     5f
+        mov     r0, #POD
+        bl      lf_one
+        add     r7, r7, r9
+        b       4b
+5:      add     r8, r8, #1
+        b       1b
+@ R0 = a kind, R8 = a mothership: a foe of that kind launched from it. Keeps
+@ R7-R9; corrupts R0-R6, R10.
+lf_one:
+        stmfd   r13!, {r7, r8, r9, r14}
+        mov     r1, #SHIP_BYTES
+        qmul    r2, r8, r1, r3, r4
+        ldr     r1, =g_ships
+        add     r1, r1, r2
+        mvn     r2, #0
+        bl      launch_foe
+        ldmfd   r13!, {r7, r8, r9, pc}
 lf_attack:
         mov     r9, #0                  @ each mothership with raiders left: one due?
 2:      add     r1, r12, #G_LEFT
@@ -1819,6 +1950,14 @@ lf_attack:
         bl      alive
         cmp     r0, #0
         ldmnefd r13!, {pc}
+        add     r1, r12, #G_FOES        @ nor bomber, pod or swarmer?
+        mov     r2, #MAX_FOES
+7:      ldr     r3, [r1], #FOE_BYTES
+        sub     r3, r3, #BOMBER
+        cmp     r3, #SWARMER - BOMBER
+        ldmlsfd r13!, {pc}
+        subs    r2, r2, #1
+        bne     7b
         mov     r0, #DEPART             @ then departing: those present warp out
         str     r0, [r12, #G_PHASE]
         mov     r0, #0
@@ -1848,7 +1987,7 @@ lf_depart:
 
 @ Planetoid's tally begins (game_ref.start_tally): the humans not lost to
 @ count, the bonus each (100 a level, 500 from level 5); the beams,
-@ particles, popups and bullets gone. Corrupts R0-R3.
+@ particles, popups, bullets, foes and mines gone. Corrupts R0-R3.
 start_tally:
         stmfd   r13!, {r14}
         mov     r0, #TALLY
@@ -1882,6 +2021,12 @@ start_tally:
         bl      zero
         add     r0, r12, #G_SHOTS
         mov     r1, #SHOT_BYTES * MAX_SHOTS
+        bl      zero
+        add     r0, r12, #G_FOES
+        mov     r1, #FOE_BYTES * MAX_FOES
+        bl      zero
+        add     r0, r12, #G_MINES
+        mov     r1, #MINE_BYTES * MAX_MINES
         bl      zero
         ldmfd   r13!, {pc}
 
@@ -2308,9 +2453,984 @@ t_there:
         blo     4b
         ldmfd   r13!, {r9, r10, pc}
 
+
+@ ---- Planetoid's other enemies (game_ref.foes_frame): bombers and their mines,
+@ pods and their swarmers, baiters
+
+@ The foes, slot by slot (game_ref.foes_frame): each its flight (foe_moves), its
+@ ground every GROUND_EVERY frames, kept FOE_CLEAR above it; flying into the
+@ ship (not invulnerable): both destroyed. Planetoid's swarmer sound now and
+@ then while swarmers are about. Then the mines; then, attacking from BAIT_FROM
+@ frames into the level (with a ship), a baiter every BAIT_EVERY while fewer
+@ than MAX_BAITERS are about. Corrupts R0-R10.
+foes_frame:
+        stmfd   r13!, {r14}
+        mov     r0, #0
+        ldr     r1, =fv
+        str     r0, [r1, #FV_J]
+ff_loop:
+        ldr     r1, =fv
+        ldr     r0, [r1, #FV_J]
+        cmp     r0, #MAX_FOES
+        bhs     ff_after
+        add     r9, r12, #G_FOES
+        mov     r2, #FOE_BYTES
+        qmul    r2, r2, r0, r3, r4
+        add     r9, r9, r2
+        str     r9, [r1, #FV_REC]
+        ldr     r2, [r9, #F_KIND]
+        cmp     r2, #0
+        beq     ff_next
+        bl      foe_moves
+        ldr     r1, =fv
+        ldr     r9, [r1, #FV_REC]
+        ldr     r0, [r12, #G_FRAME3]    @ its ground, every third frame
+        ldr     r2, [r1, #FV_J]
+        add     r0, r0, r2
+1:      cmp     r0, #GROUND_EVERY       @ (frame3 + j) mod 3 = 0?
+        subhs   r0, r0, #GROUND_EVERY
+        bhs     1b
+        cmp     r0, #0
+        bne     2f
+        add     r0, r9, #F_D
+        bl      ground
+        str     r0, [r9, #F_GROUND]
+2:      ldr     r0, [r9, #F_GROUND]     @ never below FOE_CLEAR over it
+        ldr     r1, =FOE_CLEAR
+        add     r0, r0, r1
+        ldr     r1, [r9, #F_ALT]
+        cmp     r1, r0
+        strlt   r0, [r9, #F_ALT]
+        ldr     r0, =gv                 @ into the ship?
+        ldr     r0, [r0, #GV_FLIGHT]
+        cmp     r0, #0
+        beq     ff_next
+        bl      flying
+        bne     ff_next
+        ldr     r0, [r12, #G_INVULN]
+        cmp     r0, #0
+        bne     ff_next
+        bl      foe_position
+        stmfd   r13!, {r4, r5, r6}
+        ldr     r9, =gv
+        ldr     r9, [r9, #GV_FLIGHT]
+        bl      ship_point
+        ldmfd   r13!, {r0, r1, r2}
+        sub     r4, r0, r4
+        sub     r5, r1, r5
+        sub     r6, r2, r6
+        qmul    r0, r4, r4, r1, r2
+        qmul    r1, r5, r5, r2, r3
+        add     r0, r0, r1
+        qmul    r1, r6, r6, r2, r3
+        add     r0, r0, r1
+        ldr     r1, =SHIP_HIT2
+        cmp     r0, r1
+        bge     ff_next
+        ldr     r1, =fv                 @ both destroyed
+        ldr     r0, [r1, #FV_J]
+        bl      kill_foe
+        ldr     r9, =gv
+        ldr     r9, [r9, #GV_FLIGHT]
+        bl      kill_ship
+ff_next:
+        ldr     r1, =fv
+        ldr     r0, [r1, #FV_J]
+        add     r0, r0, #1
+        str     r0, [r1, #FV_J]
+        b       ff_loop
+ff_after:
+        add     r1, r12, #G_FOES        @ swarmers about: their sound, now and then
+        mov     r2, #MAX_FOES
+3:      ldr     r3, [r1, #F_KIND]
+        cmp     r3, #SWARMER
+        beq     4f
+        add     r1, r1, #FOE_BYTES
+        subs    r2, r2, #1
+        bne     3b
+        b       5f
+4:      bl      rand
+        ldr     r1, =SWARM_SND_ODDS
+        cmp     r0, r1
+        bhs     5f
+        sound   SND_SWARMER
+5:      bl      mines_frame
+        ldr     r0, [r12, #G_PHASE]     @ the baiters' coming
+        cmp     r0, #ATTACK
+        ldmnefd r13!, {pc}
+        ldr     r0, [r12, #G_LEVEL_T]
+        ldr     r1, =BAIT_FROM
+        cmp     r0, r1
+        ldmlefd r13!, {pc}
+        ldr     r0, =gv
+        ldr     r0, [r0, #GV_FLIGHT]
+        cmp     r0, #0
+        ldmeqfd r13!, {pc}
+        ldr     r0, [r12, #G_BAIT_T]
+        sub     r0, r0, #1
+        str     r0, [r12, #G_BAIT_T]
+        cmp     r0, #0
+        ldmgtfd r13!, {pc}
+        add     r1, r12, #G_FOES        @ fewer than MAX_BAITERS?
+        mov     r2, #MAX_FOES
+        mov     r0, #0
+6:      ldr     r3, [r1], #FOE_BYTES
+        cmp     r3, #BAITER
+        addeq   r0, r0, #1
+        subs    r2, r2, #1
+        bne     6b
+        cmp     r0, #MAX_BAITERS
+        ldmhsfd r13!, {pc}
+        bl      launch_baiter
+        ldmfd   r13!, {pc}
+        .ltorg
+
+@ R9 -> a foe, FV_J its slot: its flight by its kind (game_ref.foe_moves).
+@ Corrupts R0-R10.
+foe_moves:
+        stmfd   r13!, {r14}
+        ldr     r0, [r9, #F_KIND]
+        cmp     r0, #POD
+        beq     fm_pod
+        cmp     r0, #SWARMER
+        beq     fm_swarmer
+        cmp     r0, #BAITER
+        beq     fm_baiter
+        ldr     r0, [r9, #F_PH]         @ a bomber: its phase on,
+        ldr     r1, =BOMB_PH
+        add     r0, r0, r1
+        mov     r0, r0, lsl #16
+        mov     r0, r0, lsr #16
+        str     r0, [r9, #F_PH]
+        bl      plan_row                @ along its circle,
+        add     r0, r0, #PL_BOMB_STEP
+        bl      along_foe
+        ldr     r0, [r9, #F_PH]         @ its height on its sine
+        bl      sin16
+        ldr     r1, =BOMB_AMP
+        qmul    r0, r0, r1, r2, r3
+        ldr     r1, [r9, #F_BASE]
+        add     r0, r1, r0, asr #14
+        str     r0, [r9, #F_ALT]
+        bl      foe_seen                @ seen: perhaps a mine
+        ldmeqfd r13!, {pc}
+        bl      foe_position
+        bl      lay_mine
+        ldmfd   r13!, {pc}
+fm_pod: bl      plan_row                @ a pod: along its circle
+        add     r0, r0, #PL_POD_STEP
+        bl      along_foe
+        ldmfd   r13!, {pc}
+fm_swarmer:
+        ldr     r0, [r9, #F_PH]         @ a swarmer: its phase on
+        ldr     r1, =SWARM_PH
+        add     r0, r0, r1
+        mov     r0, r0, lsl #16
+        mov     r0, r0, lsr #16
+        str     r0, [r9, #F_PH]
+        ldr     r8, =gv
+        ldr     r8, [r8, #GV_FLIGHT]
+        cmp     r8, #0
+        beq     5f
+        ldr     r10, =fv + FV_U         @ the ship's up (1.14)
+        .irp    c, 0, 4, 8
+        ldr     r0, [r8, #FL_U + \c]
+        mov     r0, r0, asr #14
+        str     r0, [r10, #\c]
+        .endr
+        add     r0, r9, #F_D
+        dot28   r7, r0, r10, r1, r2, r3, r4 @ c28
+        ldr     r0, [r9, #F_A]          @ coming: until near it; going: until far
+        cmp     r0, #0
+        beq     1f
+        ldr     r1, =SWARM_NEAR28
+        cmp     r7, r1
+        movgt   r0, #0
+1:      cmp     r0, #0
+        bne     2f
+        ldr     r1, =SWARM_TURN28
+        cmp     r7, r1
+        movlt   r0, #1
+2:      str     r0, [r9, #F_A]
+        cmp     r0, #0
+        beq     5f
+        mov     r7, r7, asr #14         @ coming: its heading at the ship, (u - c d) / |.|
+        ldr     r6, =fv + FV_W
+        mov     r5, #0
+3:      add     r0, r9, #F_D
+        ldr     r0, [r0, r5]
+        qmul    r0, r7, r0, r1, r2
+        ldr     r1, [r10, r5]
+        sub     r0, r1, r0, asr #14
+        str     r0, [r6, r5]
+        add     r5, r5, #4
+        cmp     r5, #12
+        blo     3b
+        dot28   r0, r6, r6, r1, r2, r3, r4
+        bl      isqrt
+        movs    r5, r0
+        beq     5f
+        mov     r7, #0
+4:      ldr     r0, [r6, r7]
+        mov     r1, r5
+        bl      sdiv15
+        add     r1, r9, #F_H
+        str     r0, [r1, r7]
+        add     r7, r7, #4
+        cmp     r7, #12
+        blo     4b
+5:      bl      plan_row                @ along its circle
+        add     r0, r0, #PL_SWARM_STEP
+        bl      along_foe
+        ldr     r8, =gv
+        ldr     r8, [r8, #GV_FLIGHT]
+        cmp     r8, #0
+        ldmeqfd r13!, {pc}
+        ldr     r0, [r9, #F_PH]         @ towards the ship's height, on its sine
+        bl      sin16
+        ldr     r1, =SWARM_AMP
+        qmul    r0, r0, r1, r2, r3
+        ldr     r1, [r8, #FL_ALT]
+        add     r0, r1, r0, asr #14
+        ldr     r1, =SWARM_CLIMB
+        bl      foe_climb
+        ldr     r0, [r9, #F_A]          @ coming and seen: perhaps it shoots
+        cmp     r0, #0
+        ldmeqfd r13!, {pc}
+        bl      foe_seen
+        ldmeqfd r13!, {pc}
+        bl      foe_position
+        ldr     r0, =SWARM_ODDS
+        bl      shoot_from
+        ldmfd   r13!, {pc}
+fm_baiter:
+        bl      baiter_moves
+        ldmfd   r13!, {pc}
+        .ltorg
+
+@ R9 -> a foe, R0 = the height it wants, R1 = its most a frame: its height that
+@ far towards it. Corrupts R0, R2.
+foe_climb:
+        ldr     r2, [r9, #F_ALT]
+        sub     r0, r0, r2
+        cmp     r0, r1
+        movgt   r0, r1
+        cmn     r0, r1
+        rsblt   r0, r1, #0
+        add     r0, r2, r0
+        str     r0, [r9, #F_ALT]
+        mov     pc, r14
+
+@ FV_J = a foe's slot: NE if it was seen (drawn) last frame, else EQ.
+@ Corrupts R0, R1.
+foe_seen:
+        ldr     r1, =fv
+        ldr     r0, [r1, #FV_J]
+        add     r1, r12, #G_SEEN
+        add     r1, r1, #4 * MAX_RAIDERS
+        ldr     r0, [r1, r0, lsl #2]
+        cmp     r0, #0
+        mov     pc, r14
+
+@ R9 -> a baiter, FV_J its slot: its flight (game_ref.baiter_moves): a station
+@ off a forward flank of the ship, kept pace with, swept across the nose now
+@ and then, never nearer than BAIT_KEEP, at the height of the ship's beam at
+@ its distance; shooting, if seen, on station or sweeping. Corrupts R0-R10.
+baiter_moves:
+        stmfd   r13!, {r14}
+        ldr     r8, =gv
+        ldr     r8, [r8, #GV_FLIGHT]
+        cmp     r8, #0
+        ldmeqfd r13!, {pc}
+        ldr     r0, [r9, #F_PH]         @ its phases on
+        ldr     r1, =BAIT_WOB_PH
+        add     r0, r0, r1
+        mov     r0, r0, lsl #16
+        mov     r0, r0, lsr #16
+        str     r0, [r9, #F_PH]
+        ldr     r0, [r9, #F_PH2]
+        ldr     r1, =BAIT_DZ_PH
+        add     r0, r0, r1
+        mov     r0, r0, lsl #16
+        mov     r0, r0, lsr #16
+        str     r0, [r9, #F_PH2]
+        ldr     r0, [r9, #F_C]          @ on station long enough: a sweep
+        sub     r0, r0, #1
+        str     r0, [r9, #F_C]
+        cmp     r0, #0
+        bgt     1f
+        ldr     r1, [r9, #F_B]
+        cmp     r1, #0
+        bne     1f
+        ldr     r1, [r9, #F_BASE]       @ (its near flag, last frame's)
+        cmp     r1, #0
+        beq     1f
+        ldr     r1, [r9, #F_A]
+        cmp     r1, #0
+        mvngt   r1, #0
+        movle   r1, #1
+        str     r1, [r9, #F_B]
+        ldr     r0, =BAIT_HOLD_LO
+        mov     r1, #BAIT_HOLD_HI - BAIT_HOLD_LO
+        bl      rand_range
+        str     r0, [r9, #F_C]
+1:      ldr     r1, [r9, #F_B]          @ sweeping: on to the other flank
+        cmp     r1, #0
+        beq     2f
+        ldr     r0, [r9, #F_A]
+        ldr     r2, =BAIT_SWEEP
+        cmp     r1, #0
+        addgt   r0, r0, r2
+        suble   r0, r0, r2
+        ldr     r2, =BAIT_FLANK
+        bgt     3f
+        cmn     r0, r2
+        rsble   r0, r2, #0
+        movle   r1, #0
+        b       4f
+3:      cmp     r0, r2
+        movge   r0, r2
+        movge   r1, #0
+4:      str     r0, [r9, #F_A]
+        str     r1, [r9, #F_B]
+2:      ldr     r9, =gv                 @ the ship's frame (tv)
+        ldr     r9, [r9, #GV_FLIGHT]
+        bl      ship_axes
+        ldr     r9, =fv
+        ldr     r9, [r9, #FV_REC]
+        ldr     r0, [r9, #F_A]          @ its bearing: h cos phi + side sin phi
+        bl      cos16
+        mov     r7, r0
+        ldr     r0, [r9, #F_A]
+        bl      sin16
+        mov     r8, r0
+        ldr     r10, =fv + FV_W
+        ldr     r6, =tv
+        mov     r5, #0
+5:      ldr     r0, [r6, r5]
+        qmul    r0, r0, r7, r1, r2
+        add     r1, r6, #12
+        ldr     r1, [r1, r5]
+        qmul    r1, r1, r8, r2, r3
+        add     r0, r0, r1
+        mov     r0, r0, asr #14
+        str     r0, [r10, r5]
+        add     r5, r5, #4
+        cmp     r5, #12
+        blo     5b
+        ldr     r0, [r9, #F_PH]         @ its station: BAIT_RANGE (give or take) along it
+        bl      sin16
+        mov     r1, #BAIT_WOB
+        qmul    r0, r0, r1, r2, r3
+        ldr     r1, =BAIT_RANGE
+        add     r4, r1, r0, asr #14
+        mov     r0, r4
+        bl      cos16
+        mov     r7, r0
+        mov     r0, r4
+        bl      sin16
+        mov     r8, r0
+        ldr     r6, =fv + FV_T          @ u cos r + bearing sin r, renormalised
+        ldr     r4, =tv + 24
+        mov     r5, #0
+6:      ldr     r0, [r4, r5]
+        qmul    r0, r0, r7, r1, r2
+        ldr     r1, [r10, r5]
+        qmul    r1, r1, r8, r2, r3
+        add     r0, r0, r1
+        mov     r0, r0, asr #14
+        str     r0, [r6, r5]
+        add     r5, r5, #4
+        cmp     r5, #12
+        blo     6b
+        mov     r0, r6
+        bl      renorm
+        ldr     r6, =fv + FV_T
+        add     r1, r9, #F_D            @ the gap: the chord, sqrt(2 - 2 d . t)
+        dot28   r0, r1, r6, r2, r3, r4, r5
+        mov     r1, #1 << 29
+        subs    r0, r1, r0, lsl #1
+        movmi   r0, #0
+        bl      isqrt
+        ldr     r1, =32767
+        cmp     r0, r1
+        movgt   r0, r1
+        mov     r7, r0
+        ldr     r1, =BAIT_NEAR          @ near it?
+        cmp     r0, r1
+        movlt   r1, #1
+        movge   r1, #0
+        str     r1, [r9, #F_BASE]
+        ldr     r8, =gv                 @ its step: min(speed + CATCH, gap SETTLE + speed)
+        ldr     r8, [r8, #GV_FLIGHT]
+        ldr     r0, [r8, #FL_SPEED]
+        cmp     r0, #0
+        rsblt   r0, r0, #0
+        ldr     r1, =SPEED_K14
+        qmul    r0, r0, r1, r2, r3
+        mov     r6, r0, asr #14
+        ldr     r1, =BAIT_CATCH
+        add     r5, r6, r1
+        ldr     r1, =BAIT_SETTLE
+        qmul    r0, r7, r1, r2, r3
+        add     r0, r6, r0, asr #15
+        cmp     r0, r5
+        movgt   r0, r5
+        qmul    r1, r0, r0, r2, r3      @ (step_of: cos 1 - s^2 / 2, sin s)
+        ldr     r4, =fv + FV_STEP
+        mov     r2, #1 << 14
+        sub     r2, r2, r1, asr #15
+        str     r2, [r4]
+        str     r0, [r4, #4]
+        mov     r2, #1 << 28
+        sub     r2, r2, r1, asr #1
+        str     r2, [r4, #8]
+        add     r0, r9, #F_D
+        ldr     r1, =fv + FV_T
+        mov     r2, r4
+        bl      towards
+        ldr     r10, =tv + 24           @ too near the ship: backed off to BAIT_KEEP
+        add     r0, r9, #F_D
+        dot28   r7, r0, r10, r1, r2, r3, r4
+        ldr     r1, =BAIT_KEEP28
+        cmp     r7, r1
+        ble     8f
+        mov     r7, r7, asr #14
+        ldr     r6, =fv + FV_W          @ w = d - c u
+        mov     r5, #0
+7:      ldr     r0, [r10, r5]
+        qmul    r0, r7, r0, r1, r2
+        add     r1, r9, #F_D
+        ldr     r1, [r1, r5]
+        sub     r0, r1, r0, asr #14
+        str     r0, [r6, r5]
+        add     r5, r5, #4
+        cmp     r5, #12
+        blo     7b
+        dot28   r0, r6, r6, r1, r2, r3, r4
+        bl      isqrt
+        movs    r5, r0
+        beq     8f
+        mov     r7, #0                  @ d = u cos K + (w / |w|) sin K, renormalised
+9:      ldr     r0, [r6, r7]
+        mov     r1, r5
+        bl      sdiv15
+        ldr     r1, =BAIT_KEEP_S
+        qmul    r0, r0, r1, r2, r3
+        ldr     r1, [r10, r7]
+        ldr     r2, =BAIT_KEEP_C
+        qmul    r1, r1, r2, r3, r4
+        add     r0, r0, r1
+        mov     r0, r0, asr #14
+        add     r1, r9, #F_D
+        str     r0, [r1, r7]
+        add     r7, r7, #4
+        cmp     r7, #12
+        blo     9b
+        add     r0, r9, #F_D
+        bl      renorm
+8:      ldr     r8, =gv                 @ the beam's tilt (game_ref.beam_tilt)
+        ldr     r8, [r8, #GV_FLIGHT]
+        ldr     r0, [r8, #FL_AIM]
+        ldr     r1, =LASER_SIN
+        qmul    r0, r0, r1, r2, r3
+        mov     r0, r0, asr #14
+        ldr     r1, =LASER_BIAS
+        sub     r8, r0, r1              @ sin
+        qmul    r7, r8, r8, r2, r3
+        mov     r7, r7, asr #15
+        rsb     r7, r7, #1 << 14        @ cos
+        ldr     r6, =fv + FV_W          @ its direction: h cos + u sin
+        ldr     r10, =tv
+        mov     r5, #0
+10:     ldr     r0, [r10, r5]
+        qmul    r0, r0, r7, r1, r2
+        add     r1, r10, #24
+        ldr     r1, [r1, r5]
+        qmul    r1, r1, r8, r2, r3
+        add     r0, r0, r1
+        mov     r0, r0, asr #14
+        str     r0, [r6, r5]
+        add     r5, r5, #4
+        cmp     r5, #12
+        blo     10b
+        bl      foe_position            @ its reach: the baiter's distance (at most BAIT_REACH)
+        ldr     r10, =tv + 36
+        ldmia   r10, {r0, r1, r2}
+        sub     r4, r4, r0
+        sub     r5, r5, r1
+        sub     r6, r6, r2
+        qmul    r7, r4, r4, r0, r1
+        qmul    r8, r5, r5, r0, r1
+        add     r7, r7, r8
+        qmul    r8, r6, r6, r0, r1
+        add     r0, r7, r8
+        bl      isqrt
+        cmp     r0, #BAIT_REACH
+        movgt   r0, #BAIT_REACH
+        mov     r7, r0
+        ldr     r6, =fv + FV_W          @ the beam's point there: start + dir reach
+        ldr     r8, =fv + FV_T
+        mov     r5, #0
+11:     ldr     r0, [r6, r5]
+        qmul    r0, r0, r7, r1, r2
+        ldr     r1, [r10, r5]
+        add     r0, r1, r0, asr #14
+        str     r0, [r8, r5]
+        add     r5, r5, #4
+        cmp     r5, #12
+        blo     11b
+        dot28   r0, r8, r8, r1, r2, r3, r4 @ its height, give or take BAIT_DZ
+        bl      isqrt
+        mov     r7, r0, lsl #4
+        ldr     r0, [r9, #F_PH2]
+        bl      sin16
+        ldr     r1, =BAIT_DZ
+        qmul    r0, r0, r1, r2, r3
+        add     r0, r7, r0, asr #14
+        ldr     r1, =BAIT_CLIMB
+        bl      foe_climb
+        ldr     r0, [r9, #F_BASE]       @ on station or sweeping, and seen: perhaps it shoots
+        ldr     r1, [r9, #F_B]
+        orrs    r0, r0, r1
+        ldmeqfd r13!, {pc}
+        bl      foe_seen
+        ldmeqfd r13!, {pc}
+        bl      foe_position
+        ldr     r1, [r9, #F_B]
+        cmp     r1, #0
+        ldrne   r0, =SWEEP_ODDS
+        ldreq   r0, =BAIT_ODDS
+        bl      shoot_from
+        ldmfd   r13!, {pc}
+        .ltorg
+
+@ R0 = an angle (16-bit turns) -> R0 = its sine (cos16: cosine), 1.14, from
+@ g_sines (game_ref.sin16). Corrupts R1.
+cos16:  add     r0, r0, #1 << 14
+sin16:  mov     r0, r0, lsl #16
+        mov     r0, r0, lsr #22
+        ldr     r1, =g_sines
+        ldr     r0, [r1, r0, lsl #2]
+        mov     pc, r14
+
+@ R0 -> a vector (1.14) near unit length: one Newton step towards it, v (3 -
+@ |v|^2) / 2, in place (game_ref.renormalise). Corrupts R1-R6.
+renorm:
+        dot28   r1, r0, r0, r2, r3, r4, r5
+        mov     r2, #3 << 28
+        sub     r1, r2, r1
+        mov     r1, r1, asr #15
+        mov     r6, #0
+1:      ldr     r2, [r0, r6]
+        qmul    r2, r2, r1, r3, r4
+        mov     r2, r2, asr #14
+        str     r2, [r0, r6]
+        add     r6, r6, #4
+        cmp     r6, #12
+        blo     1b
+        mov     pc, r14
+
+@ R9 -> a foe -> R4 R5 R6 = where it is, world units. Corrupts R0-R3.
+foe_position:
+        ldr     r0, [r9, #F_ALT]
+        mov     r0, r0, asr #4
+        ldr     r1, [r9, #F_D]
+        qmul    r4, r1, r0, r2, r3
+        mov     r4, r4, asr #14
+        ldr     r1, [r9, #F_D + 4]
+        qmul    r5, r1, r0, r2, r3
+        mov     r5, r5, asr #14
+        ldr     r1, [r9, #F_D + 8]
+        qmul    r6, r1, r0, r2, r3
+        mov     r6, r6, asr #14
+        mov     pc, r14
+
+@ R9 -> a foe, R0 -> a step (cos, sin 1.14): the foe that step along its
+@ heading's great circle (game_ref.along): d cos + h sin, renormalised; h cos -
+@ d sin, made across d again and renormalised. Corrupts R0-R8, R10.
+along_foe:
+        stmfd   r13!, {r14}
+        ldmia   r0, {r7, r8}
+        ldr     r10, =fv + FV_W         @ d', then h'
+        mov     r6, #0
+1:      add     r0, r9, r6
+        ldr     r1, [r0, #F_D]
+        ldr     r2, [r0, #F_H]
+        qmul    r3, r1, r7, r4, r5      @ d c + h s
+        qmul    r4, r2, r8, r5, r0
+        add     r3, r3, r4
+        mov     r3, r3, asr #14
+        str     r3, [r10, r6]
+        qmul    r3, r2, r7, r4, r5      @ h c - d s
+        qmul    r4, r1, r8, r5, r0
+        sub     r3, r3, r4
+        mov     r3, r3, asr #14
+        add     r0, r10, #12
+        str     r3, [r0, r6]
+        add     r6, r6, #4
+        cmp     r6, #12
+        blo     1b
+        mov     r0, r10
+        bl      renorm
+        add     r0, r10, #12            @ h' less its part along d'
+        dot28   r7, r0, r10, r1, r2, r3, r4
+        mov     r7, r7, asr #14
+        mov     r6, #0
+2:      ldr     r1, [r10, r6]
+        qmul    r1, r7, r1, r2, r3
+        add     r0, r10, #12
+        ldr     r2, [r0, r6]
+        sub     r2, r2, r1, asr #14
+        str     r2, [r0, r6]
+        add     r6, r6, #4
+        cmp     r6, #12
+        blo     2b
+        add     r0, r10, #12
+        bl      renorm
+        ldmia   r10, {r0-r5}
+        add     r6, r9, #F_D
+        stmia   r6, {r0-r5}
+        ldmfd   r13!, {pc}
+
+@ R0 -> d (1.14), R1 -> out: a random unit direction across d (game_ref.
+@ random_tangent): a random vector (each coordinate in [-1, 1)) less its part
+@ along d, normalised; drawn again if nothing is left. Corrupts R0-R7.
+random_tangent:
+        stmfd   r13!, {r8, r9, r10, r14}
+        mov     r9, r0
+        mov     r10, r1
+1:      mov     r6, #0
+2:      bl      rand
+        mov     r0, r0, lsr #17
+        sub     r0, r0, #16384
+        str     r0, [r10, r6]
+        add     r6, r6, #4
+        cmp     r6, #12
+        blo     2b
+        dot28   r7, r10, r9, r1, r2, r3, r4
+        mov     r7, r7, asr #14         @ c
+        mov     r6, #0
+3:      ldr     r0, [r9, r6]
+        qmul    r0, r7, r0, r1, r2
+        ldr     r1, [r10, r6]
+        sub     r1, r1, r0, asr #14
+        str     r1, [r10, r6]
+        add     r6, r6, #4
+        cmp     r6, #12
+        blo     3b
+        dot28   r0, r10, r10, r1, r2, r3, r4
+        bl      isqrt
+        movs    r5, r0
+        beq     1b
+        mov     r6, #0
+4:      ldr     r0, [r10, r6]
+        mov     r1, r5
+        bl      sdiv15
+        str     r0, [r10, r6]
+        add     r6, r6, #4
+        cmp     r6, #12
+        blo     4b
+        ldmfd   r13!, {r8, r9, r10, pc}
+
+@ R0 = a kind, R1 -> a direction (1.14), R2 = a height (A16; -1: at random, a
+@ pod's POD_LOW + POD_SPAN, others' FOE_LOW + FOE_SPAN): a foe into the first
+@ free slot, heading a random way across d, its phases at random, not yet seen
+@ (game_ref.launch_foe). -> R0 = its slot, or -1 if none was free. Corrupts
+@ R0-R8.
+launch_foe:
+        stmfd   r13!, {r9, r10, r14}
+        add     r9, r12, #G_FOES
+        mov     r3, #0
+1:      ldr     r4, [r9, #F_KIND]
+        cmp     r4, #0
+        beq     2f
+        add     r9, r9, #FOE_BYTES
+        add     r3, r3, #1
+        cmp     r3, #MAX_FOES
+        blo     1b
+        mvn     r0, #0
+        ldmfd   r13!, {r9, r10, pc}
+2:      ldr     r4, =fv
+        str     r3, [r4, #FV_LJ]
+        str     r0, [r4, #FV_LKIND]
+        str     r2, [r4, #FV_LALT]
+        ldmia   r1, {r5, r6, r7}        @ its direction
+        add     r4, r9, #F_D
+        stmia   r4, {r5, r6, r7}
+        add     r0, r9, #F_D            @ its heading
+        add     r1, r9, #F_H
+        bl      random_tangent
+        ldr     r4, =fv                 @ its height
+        ldr     r0, [r4, #FV_LALT]
+        cmp     r0, #0
+        bge     3f
+        ldr     r0, [r4, #FV_LKIND]
+        cmp     r0, #POD
+        ldreq   r0, =POD_LOW
+        ldreq   r1, =POD_SPAN
+        ldrne   r0, =FOE_LOW
+        ldrne   r1, =FOE_SPAN
+        bl      rand_range
+3:      str     r0, [r9, #F_ALT]
+        str     r0, [r9, #F_BASE]
+        bl      rand                    @ its phases
+        mov     r0, r0, lsr #16
+        str     r0, [r9, #F_PH]
+        str     r0, [r9, #F_PH2]
+        mov     r0, #0
+        str     r0, [r9, #F_GROUND]
+        str     r0, [r9, #F_A]
+        str     r0, [r9, #F_B]
+        str     r0, [r9, #F_C]
+        ldr     r4, =fv
+        ldr     r0, [r4, #FV_LKIND]
+        str     r0, [r9, #F_KIND]
+        ldr     r0, [r4, #FV_LJ]        @ not yet seen
+        add     r1, r12, #G_SEEN
+        add     r1, r1, #4 * MAX_RAIDERS
+        mov     r2, #0
+        str     r2, [r1, r0, lsl #2]
+        ldmfd   r13!, {r9, r10, pc}
+        .ltorg
+
+@ R0 = a foe's slot: destroyed (game_ref.kill_foe): the raiders' sounds, its
+@ burst, Planetoid's score; a pod releases 5-12 swarmers where it was, into
+@ free slots (the rest lost). Corrupts R0-R8.
+kill_foe:
+        stmfd   r13!, {r9, r14}
+        add     r9, r12, #G_FOES
+        mov     r1, #FOE_BYTES
+        qmul    r1, r1, r0, r2, r3
+        add     r9, r9, r1
+        sound   SND_HIT
+        sound   SND_EXPLODE
+        bl      foe_position
+        ldr     r7, [r9, #F_KIND]
+        cmp     r7, #POD
+        ldreq   r0, =g_bursts + 5 * BURST_BYTES @ (a pod's: red, magenta, white)
+        ldrne   r0, =g_bursts + 6 * BURST_BYTES
+        stmfd   r13!, {r7}
+        bl      explode_at
+        ldmfd   r13!, {r7}
+        ldr     r0, =g_scores
+        ldr     r0, [r0, r7, lsl #2]
+        ldr     r1, [r12, #G_SCORE]
+        add     r1, r1, r0
+        str     r1, [r12, #G_SCORE]
+        ldr     r0, =fv + FV_KD         @ (where it was)
+        add     r1, r9, #F_D
+        ldmia   r1, {r1, r2, r3}
+        stmia   r0, {r1, r2, r3}
+        ldr     r1, [r9, #F_ALT]
+        str     r1, [r0, #12]
+        ldr     r1, [r9, #F_GROUND]
+        str     r1, [r0, #16]
+        mov     r0, r9                  @ its slot free
+        mov     r1, #FOE_BYTES
+        bl      zero
+        cmp     r7, #POD
+        ldmnefd r13!, {r9, pc}
+        bl      rand                    @ a pod: its swarmers
+        mov     r0, r0, lsr #29
+        and     r0, r0, #POD_SWARM_MASK
+        add     r0, r0, #POD_SWARM_MIN
+        ldr     r1, =fv
+        str     r0, [r1, #FV_N]
+1:      ldr     r1, =fv
+        ldr     r0, [r1, #FV_N]
+        subs    r0, r0, #1
+        ldmltfd r13!, {r9, pc}
+        str     r0, [r1, #FV_N]
+        mov     r0, #SWARMER
+        add     r1, r1, #FV_KD
+        ldr     r2, [r1, #12]
+        bl      launch_foe
+        cmp     r0, #0
+        ldmltfd r13!, {r9, pc}
+        add     r1, r12, #G_FOES        @ its ground: the pod's
+        mov     r2, #FOE_BYTES
+        qmul    r2, r2, r0, r3, r4
+        add     r1, r1, r2
+        ldr     r2, =fv + FV_KD + 16
+        ldr     r2, [r2]
+        str     r2, [r1, #F_GROUND]
+        b       1b
+
+@ A baiter (game_ref.launch_baiter): from the nearest mothership present,
+@ BAIT_ALT high (none: 0.8 rad behind the ship, at its height); its station on
+@ a flank at random, its first sweep 4-7 s on; the next BAIT_EVERY on. (No
+@ free slot: none.) Corrupts R0-R10.
+launch_baiter:
+        stmfd   r13!, {r14}
+        ldr     r8, =gv
+        ldr     r8, [r8, #GV_FLIGHT]
+        ldr     r10, =fv + FV_U         @ the ship's up
+        .irp    c, 0, 4, 8
+        ldr     r0, [r8, #FL_U + \c]
+        mov     r0, r0, asr #14
+        str     r0, [r10, #\c]
+        .endr
+        mvn     r6, #0                  @ the nearest present (the first of equals)
+        mov     r7, #1 << 31
+        mov     r9, #0
+        ldr     r5, =g_ships
+1:      add     r0, r12, #G_PRESENT
+        ldr     r0, [r0, r9, lsl #2]
+        cmp     r0, #0
+        beq     2f
+        dot28   r0, r5, r10, r1, r2, r3, r4
+        cmp     r0, r7
+        movgt   r7, r0
+        movgt   r6, r9
+2:      add     r5, r5, #SHIP_BYTES
+        add     r9, r9, #1
+        cmp     r9, #NSHIPS
+        blo     1b
+        ldr     r4, =fv + FV_D
+        cmp     r6, #0
+        blt     3f
+        mov     r0, #SHIP_BYTES
+        qmul    r0, r0, r6, r1, r2
+        ldr     r1, =g_ships
+        add     r1, r1, r0
+        ldmia   r1, {r0, r1, r2}
+        stmia   r4, {r0, r1, r2}
+        ldr     r2, =BAIT_ALT
+        b       5f
+3:      mov     r5, #0                  @ none: u cos 0.8 - h sin 0.8, renormalised
+4:      ldr     r0, [r10, r5]
+        ldr     r1, =BAIT_BEHIND_C
+        qmul    r0, r0, r1, r2, r3
+        add     r1, r8, #FL_H
+        ldr     r1, [r1, r5]
+        mov     r1, r1, asr #14
+        ldr     r2, =BAIT_BEHIND_S
+        qmul    r1, r1, r2, r3, r6
+        sub     r0, r0, r1
+        mov     r0, r0, asr #14
+        str     r0, [r4, r5]
+        add     r5, r5, #4
+        cmp     r5, #12
+        blo     4b
+        mov     r0, r4
+        bl      renorm
+        ldr     r2, [r8, #FL_ALT]
+5:      mov     r0, #BAITER
+        ldr     r1, =fv + FV_D
+        bl      launch_foe
+        cmp     r0, #0
+        ldmltfd r13!, {pc}
+        add     r9, r12, #G_FOES
+        mov     r1, #FOE_BYTES
+        qmul    r1, r1, r0, r2, r3
+        add     r9, r9, r1
+        mov     r0, #0                  @ (not near its station)
+        str     r0, [r9, #F_BASE]
+        bl      rand                    @ its flank
+        ldr     r1, =BAIT_FLANK
+        tst     r0, #1 << 31
+        rsbeq   r1, r1, #0
+        str     r1, [r9, #F_A]
+        ldr     r0, =BAIT_HOLD_LO
+        mov     r1, #BAIT_HOLD_HI - BAIT_HOLD_LO
+        bl      rand_range
+        str     r0, [r9, #F_C]
+        mov     r0, #BAIT_EVERY
+        str     r0, [r12, #G_BAIT_T]
+        ldmfd   r13!, {pc}
+        .ltorg
+
+@ R4 R5 R6 = a bomber's point (world; seen last frame): perhaps a mine there
+@ (game_ref.lay_mine): a mine's slot free, the ship flying within SHOT_RANGE,
+@ then with odds MINE_ODDS, MINE_LIFE frames. Corrupts R0-R10.
+lay_mine:
+        stmfd   r13!, {r14}
+        ldr     r0, =sw
+        stmia   r0, {r4, r5, r6}
+        add     r10, r12, #G_MINES      @ a free slot
+        mov     r1, #MAX_MINES
+1:      ldr     r2, [r10, #12]
+        cmp     r2, #0
+        beq     2f
+        add     r10, r10, #MINE_BYTES
+        subs    r1, r1, #1
+        bne     1b
+        ldmfd   r13!, {pc}
+2:      ldr     r0, =gv
+        ldr     r0, [r0, #GV_FLIGHT]
+        cmp     r0, #0
+        ldmeqfd r13!, {pc}
+        bl      flying
+        ldmnefd r13!, {pc}
+        bl      ship_gap
+        ldmnefd r13!, {pc}
+        bl      rand
+        ldr     r1, =MINE_ODDS
+        cmp     r0, r1
+        ldmhsfd r13!, {pc}
+        ldr     r0, =sw
+        ldmia   r0, {r1, r2, r3}
+        mov     r4, #MINE_LIFE
+        stmia   r10, {r1, r2, r3, r4}
+        ldmfd   r13!, {pc}
+
+@ Each mine, hanging still (game_ref.mines_frame): a frame less; touching the
+@ flying ship (not invulnerable; swept, as the bullets': shot_hits over the
+@ ship's step): gone, SCORE_SHOT, the ship destroyed. Corrupts R0-R10.
+mines_frame:
+        stmfd   r13!, {r14}
+        add     r10, r12, #G_MINES
+        mov     r0, #MAX_MINES
+        ldr     r1, =gv
+        str     r0, [r1, #GV_I]
+mf_loop:
+        ldr     r0, [r10, #12]
+        cmp     r0, #0
+        beq     mf_next
+        sub     r0, r0, #1
+        str     r0, [r10, #12]
+        ldr     r9, =gv
+        ldr     r9, [r9, #GV_FLIGHT]
+        cmp     r9, #0
+        beq     mf_next
+        bl      flying
+        bne     mf_next
+        ldr     r0, [r12, #G_INVULN]
+        cmp     r0, #0
+        bne     mf_next
+        ldmia   r10, {r0, r1, r2}       @ its step: none
+        ldr     r3, =sw
+        stmia   r3!, {r0, r1, r2}
+        stmia   r3, {r0, r1, r2}
+        stmfd   r13!, {r10}
+        bl      shot_hits
+        ldmfd   r13!, {r10}
+        bne     mf_next
+        mov     r0, #0
+        str     r0, [r10, #12]
+        ldr     r0, [r12, #G_SCORE]
+        add     r0, r0, #SCORE_SHOT
+        str     r0, [r12, #G_SCORE]
+        ldr     r9, =gv
+        ldr     r9, [r9, #GV_FLIGHT]
+        stmfd   r13!, {r10}
+        bl      kill_ship
+        ldmfd   r13!, {r10}
+mf_next:
+        add     r10, r10, #MINE_BYTES
+        ldr     r1, =gv
+        ldr     r0, [r1, #GV_I]
+        subs    r0, r0, #1
+        str     r0, [r1, #GV_I]
+        bne     mf_loop
+        ldmfd   r13!, {pc}
+        .ltorg
+
         .ltorg
         .align  2
-gv:     .space  64
+gv:     .space  72
+fv:     .space  FV_BYTES                @ the foes'
 sw:     .space  48                      @ a bullet's: its two points; then r0, d (shot_hits)
 lv:     .space  72                      @ the laser: u, h, start, d, end, unit
 lw:     .space  12

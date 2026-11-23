@@ -3,6 +3,7 @@ the raiders and their captives, the bullets, far to near, and which raiders were
 ARM's (humans.s object_sprites) against the reference, bit for bit."""
 
 import json
+import math
 import os
 import struct
 from pathlib import Path
@@ -53,7 +54,7 @@ def played(frames: int, every: int, alt: float = 1.2, dive_every: int = 0, rescu
             game.hd[7] = F.hi(s.u)
             game.hr[7] = game.hdrop[7] = s.alt - round(0.08 * GR.A16)
         if fire:
-            game.seen = [1] * GR.MAX_RAIDERS
+            game.seen = [1] * GR.NSEEN
         GR.game_frame(game, w, s, ground, keys)
         if f % every == every - 1:
             out.append((F.camera_pose(s), F.ship_from_words(F.block_words(s)), ground,
@@ -112,7 +113,8 @@ def test_arm_matches_the_reference(tmp_path, capsys):
     blob_address, list_address, game_address, flight_address = 0x300000, 0x2F0000, 0x2E0000, 0x2D0000
     blob = blob_words(rad)
     drawn = worst = effects = terrain_differs = popups = shrapnel = reticles = brackets = 0
-    bullets = hidden_bullets = seen = 0
+    bullets = hidden_bullets = seen = foes_seen = mines = 0
+    steps = set()
     from phgame.render_ref import render_frame
     with Machine() as m:
         m.boot()
@@ -133,6 +135,12 @@ def test_arm_matches_the_reference(tmp_path, capsys):
             OR.set_top(g, game)
             if stamp % 5 == 0 and game.shots[1][6] == 0:  # a bullet beyond the planetoid, ahead: hidden
                 game.shots[1][:] = [c * 16 for c in far_side(pose, s)] + [0, 0, 0, 5]
+            if stamp % 3 == 0:                            # a swarmer and a baiter ahead, near and far
+                for k, kind in ((14, GR.SWARMER), (15, GR.BAITER)):
+                    a = 0.05 + 0.1 * ((stamp // 3 + k) % 4)
+                    u, h = F.hi(s.u), F.hi(s.h)
+                    d = [uc * math.cos(a) + hc * math.sin(a) for uc, hc in zip(u, h)]
+                    game.foes[k][:] = [kind, *(round(c) for c in d), *h, s.alt - 2000, 0, 0, 0, 0, 0, 0, 0]
             words = GR.block_words(game)
             bench.poke(game_address, struct.pack(f"<{len(words)}i", *words))
             fw = F.block_words(s, ground=ground)
@@ -168,10 +176,18 @@ def test_arm_matches_the_reference(tmp_path, capsys):
             popups += sum(1 for _, _, k in listed if SP.POPUP_FIRST <= k < SP.SHRAP_SPRITE)
             want = [(left, top, k, sprites[k].w, sprites[k].h) for left, top, k in listed]
             assert got == want, (stamp, got, want)
-            got_seen = list(struct.unpack(f"<{GR.MAX_RAIDERS}i", bench.peek(game_address + GR.BLOCK["SEEN"],
-                                                                         4 * GR.MAX_RAIDERS)))
+            got_seen = list(struct.unpack(f"<{GR.NSEEN}i", bench.peek(game_address + GR.BLOCK["SEEN"],
+                                                                         4 * GR.NSEEN)))
             assert got_seen == game.seen, (stamp, got_seen, game.seen)        # (frame_sprites sets them)
-            seen += sum(game.seen)
+            seen += sum(game.seen[:GR.MAX_RAIDERS])
+            foes_seen += sum(game.seen[GR.MAX_RAIDERS:])
+            steps |= {(k - SP.FOE_FIRST) for _, _, k in listed if SP.FOE_FIRST <= k < SP.FOE_FIRST + 12}
+            if any(m[3] for m in game.mines):           # (the mines drawn: as bullets, the bullets left out)
+                alone = GR.game_from_words(GR.block_words(game))
+                alone.shots = [[0] * GR.SHOT_WORDS for _ in range(GR.MAX_SHOTS)]
+                mines += sum(1 for _, _, k in OR.frame_sprites(g, rad, pose, w.humans, alone, sprites, None,
+                                                               OR.ship_depth(pose, s), hz, boxes)
+                             if k == SP.BULLET_SPRITE)
             bullets += sum(1 for _, _, k in listed if k == SP.BULLET_SPRITE)
             hidden_bullets += sum(1 for c in OR.object_candidates(g, pose, game, sprites, OR.ship_depth(pose, s))
                                   if c[1][2] == SP.BULLET_SPRITE) - sum(1 for _, _, k in listed if k == SP.BULLET_SPRITE)
@@ -194,6 +210,8 @@ def test_arm_matches_the_reference(tmp_path, capsys):
         print(f"\nobjects on the ARM: {len(frames)} frames, {drawn} raiders drawn, {effects} effect groups; "
               f"at most {worst * 50e-6:.2f} ms a frame; terrain differs on {terrain_differs} frames; "
               f"{popups} score popups, {shrapnel} blocks of shrapnel, {reticles} reticles, about {brackets} brackets drawn; "
-              f"{bullets} bullets drawn, {hidden_bullets} hidden; {seen} raiders seen")
+              f"{bullets} bullets drawn, {hidden_bullets} hidden; {seen} raiders seen; {foes_seen} foes seen, "
+              f"their sprites {sorted(steps)}; {mines} mines drawn")
     assert popups > 0 and shrapnel > 0 and reticles > 0 and brackets > 0 and bullets > 0 and hidden_bullets > 0
-    assert seen > 0
+    assert seen > 0 and foes_seen > 0 and mines > 0
+    assert {s % 3 for s in steps} == {0, 1, 2} and {s // 3 for s in steps} == {0, 1, 2, 3}

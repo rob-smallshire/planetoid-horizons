@@ -35,6 +35,7 @@ def test_sprites_draw_exactly(cpu, capsys):
             c.mem[0x3000:0x8000] = background
             want = mode2_pixels(c.mem)
             draw(want, sp, left, top)
+            want = {k: v for k, v in want.items() if v}     # (opaque black, 8: drawn black, which is no pixel)
             c.mem[0x60 + 1], c.mem[0x60 + 2] = left, top
             c.mem[0xF4] = c.mem[0xFE30] = 7     # another bank in: put back after
             cycles.append(c.call(b.symbols["draw_sprite"], a=n))
@@ -44,7 +45,7 @@ def test_sprites_draw_exactly(cpu, capsys):
         ship, humans = 5 * SHIP_COUNT, 5 * (SHIP_COUNT + 15)
         print(f"\nsprites on the host: ship {min(cycles[:ship])}-{max(cycles[:ship])} cycles, "
               f"humans {min(cycles[ship:humans])}-{max(cycles[ship:humans])}, "
-              f"raiders {min(cycles[humans:])}-{max(cycles[humans:])}")
+              f"raiders and the rest {min(cycles[humans:])}-{max(cycles[humans:])}")
 
 
 def test_the_sprite_files_fit_sideways_ram():

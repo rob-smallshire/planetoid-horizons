@@ -289,3 +289,91 @@ def test_bullet(tmp_path):
     assert got == want
     left, top, _ = next(sp for sp in on_screen if sp[2] == BULLET_SPRITE)
     assert all(got.get((left + i, top + j)) == 7 for i in range(2) for j in range(2))
+
+
+def test_foes_drawn(tmp_path):
+    """Planetoid's bomber and pod on the host: each placed to fly to just ahead of where the demo
+    route takes the ship by the last frame (250); the last frame pixel for pixel as
+    phgame.objects_ref has it: both drawn, upright, in their size steps, the bomber in the
+    rotating colours (logical 9-11) and magenta, the pod red and the flashing colour (12)."""
+    import json
+    import math
+    from phgame import flight_ref as F
+    from phgame import game_ref as GR
+    from phgame import motherships_ref as MS
+    from phgame import objects_ref as OR
+    from phgame import sprites as SP
+    from phgame.emu import Machine
+    from phgame.hwdiscs import fly_aes
+    from phgame.live import FLY_START_ALT, GEOMETRY_FILEPATH, demo_keys
+    from phgame.radial_ref import Radial, radius
+    from phgame.sprites import draw, game_sprites, reticle_sprite, ship_sprite
+    doc = json.loads(GEOMETRY_FILEPATH.read_text())
+    g = Geometry.load(GEOMETRY_FILEPATH)
+    rad = Radial.from_geometry(doc)
+    world = GR.world_from(doc, g, rad)
+
+    def fly(game):
+        s = F.Ship.start(alt=FLY_START_ALT)
+        ground, tick = radius(rad, F.hi(s.u)), 0
+        for frame in range(250):
+            if GR.ship_flies(game):
+                for _ in range(2):
+                    ground = F.tick(s, demo_keys(tick), lambda d: radius(rad, d))
+                    tick += 1
+            GR.game_frame(game, world, s, ground)
+        return s, ground
+    s, _ = fly(GR.new_game(world))                      # where the ship will be
+    u, h = [c / (1 << 28) for c in s.u], [c / (1 << 28) for c in s.h]
+    side = [h[1] * u[2] - h[2] * u[1], h[2] * u[0] - h[0] * u[2], h[0] * u[1] - h[1] * u[0]]
+    start = GR.new_game(world)
+    plan = GR.plan_of(world, 1)
+    for k, (kind, step, lateral) in enumerate(((GR.BOMBER, plan.bomb_step, -0.06), (GR.POD, plan.pod_step, 0.06))):
+        t = [uc + 0.13 * hc + lateral * sc for uc, hc, sc in zip(u, h, side)]   # (where it is to be)
+        n = math.sqrt(sum(c * c for c in t))
+        t = [c / n for c in t]
+        a = 250 * math.asin(step[1] / (1 << 14))        # flown back along a heading across it
+        d = [tc * math.cos(a) - sc * math.sin(a) for tc, sc in zip(t, side)]
+        hd = [tc * math.sin(a) + sc * math.cos(a) for tc, sc in zip(t, side)]
+        alt = s.alt - round(0.02 * GR.A16)
+        start.foes[k][:] = [kind, *(round(c * (1 << 14)) for c in d), *(round(c * (1 << 14)) for c in hd),
+                            alt, alt, 0, 0, 0, 0, 0, 0]
+    game = GR.game_from_words(GR.block_words(start))
+    s, ground = fly(game)
+    assert GR.flying(game)
+    pose = F.camera_pose(s)
+    boxes = OR.Boxes(g, pose)
+    want_lines = OR.frame_lines(g, rad, pose, MS.build(doc), game, s, ground, boxes)
+    sprites = game_sprites()
+    ship = ship_sprite(g, s, pose, sprites) if game.shown else None
+    on_screen = OR.frame_sprites(g, rad, pose, world.humans, game, sprites, ship, OR.ship_depth(pose, s), boxes=boxes)
+    reticle = reticle_sprite(g, s, pose, sprites) if GR.flying(game) else None
+    on_screen += [reticle] if reticle else []
+    on_screen += OR.shrapnel_sprites(g, pose, game, sprites, len(on_screen))
+    on_screen += OR.popup_sprites(g, pose, game, sprites, len(on_screen))
+    foes = [sp for sp in on_screen if SP.FOE_FIRST <= sp[2] < SP.FOE_FIRST + 4 * SP.FOE_STEPS]
+    assert sorted((n - SP.FOE_FIRST) // SP.FOE_STEPS for _, _, n in foes) == [0, 1], on_screen
+    disc_filepath = fly_aes(tmp_path, game=start)
+    h2 = hostbuild.build(GAME_DIRPATH / "host" / "hframe.asm", tmp_path / "h2", "hframe.bin")
+    with Machine(disc_filepath) as m:
+        m.boot()
+        m.shift_break()
+        m.bbc.debugger.run_to(h2.symbols["finish"] + 8, timeout=600)
+        screen = bytes(m.host_peek(0x3000, 0x5000))
+        m.bbc.debugger.ensure_running()
+        m.settle(1.0)
+        f = m.host_peek(0x71, 2)
+    assert f[0] | f[1] << 8 == 250
+    mem = [0] * 0x10000
+    mem[0x3000:0x8000] = list(screen)
+    got = {p: c for p, c in mode2_pixels(mem).items() if p[1] >= TEXT_ROWS and c}
+    want_px = expected_pixels(want_lines, tmp_path)
+    for left, top, n in on_screen:
+        draw(want_px, sprites[n], left, top)
+    want = {p: c for p, c in want_px.items() if p[1] >= TEXT_ROWS and c}
+    assert got == want
+    for left, top, n in foes:
+        sp = sprites[n]
+        drawn = {got.get((left + i, top + j)) for j in range(sp.h) for i in range(sp.w) if sp.px[j][i]}
+        drawn = {got[(left + i, top + j)] for j in range(sp.h) for i in range(sp.w) if sp.px[j][i]}
+        assert drawn == ({9, 10, 11, 5} if (n - SP.FOE_FIRST) // SP.FOE_STEPS == 0 else {1, 12}), (n, drawn)

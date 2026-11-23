@@ -42,17 +42,17 @@ pitch of 230, or a duration of 255, gets &FF as its high byte).
 | Sound | Planetoid | In the game (`game_ref.SND_*`) |
 |---|---|---|
 | 0 | the game starts (`planetoid`) | the game's first frame |
-| 3 | the laser hits a unit (`hitfound`): the noise channel silenced | a raider destroyed (with 10) |
+| 3 | the laser hits a unit (`hitfound`): the noise channel silenced | a raider or other enemy destroyed (with 10) |
 | 4 | the laser fires (`fire_laser`) | a beam fired |
 | 6 | a unit warps in (`anim_warp`) | a raider launched from a mothership; a mothership warping in or out |
-| 8 | an enemy shoots (`shootchance`) | a raider fires (from level 2) |
-| 10 | a unit destroyed (`kill_unit`) | a raider destroyed; a human dying on landing |
+| 8 | an enemy shoots (`shootchance`) | a raider (from level 2), swarmer or baiter fires |
+| 10 | a unit destroyed (`kill_unit`) | a raider or other enemy destroyed; a human dying on landing |
 | 12 | the ship destroyed (`do_death`, as the shrapnel bursts) | the same: the shrapnel's first frame |
 | 14 | a falling human caught (`collision`) | a human caught by the tractor beam |
 | 15 | a human landing safely, or set down (`landsafe`, `rescued`) | the same |
 | 16 | a mutant, now and then (20/256 a tick) | (the motherships' great beams: to come) |
 | 18 | an extra life and smart bomb (`reward`) | an extra life (every 10,000) |
-| 19 | a swarmer, now and then (15/256 a tick) | (swarmers: to come) |
+| 19 | a swarmer, now and then (15/256 a tick) | the same, while any swarmer is about (15/256 a tick, once a frame however many) |
 
 ## In the game
 

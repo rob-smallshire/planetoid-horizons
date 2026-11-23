@@ -337,8 +337,8 @@ vdu_setup_end:
         .align  2
         .ltorg
 sprites:                                @ the frame's sprites (humans.s, sprite.s): a count, then
-        .word   0                       @ 5 words each; at most 12 humans, 6 raiders, 6 captives,
-        .space  5 * 4 * 64              @ the ship, the shrapnel and the score popups (MAX_SPRITES)
+        .word   0                       @ 5 words each; the humans, the moving objects (at most
+        .space  5 * 4 * 64              @ OBJECT_ROOM), the ship, the shrapnel, the popups (MAX_SPRITES)
 sendbuf:                                @ a frame to send: count, lines, sprites, clear
         .space  4 + 4 * 254 + 1 + 3 * 64 + 1 + 3 * 200 + 4
         .align  2

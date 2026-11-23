@@ -437,8 +437,28 @@ def write_asm_tables(dirpath, humans: list[Human], rad) -> None:
              f"        .equ    MAX_SHOTS, {GR.MAX_SHOTS}",
              f"        .equ    SHOT_BYTES, {4 * GR.SHOT_WORDS}",
              f"        .equ    BULLET_SPRITE, {SP.BULLET_SPRITE}",
+             f"        .equ    NSEEN, {GR.NSEEN}",
+             f"        .equ    G_FOES, {GR.BLOCK['FOES']}",
+             f"        .equ    MAX_FOES, {GR.MAX_FOES}",
+             f"        .equ    FOE_BYTES, {4 * GR.FOE_WORDS}",
+             f"        .equ    F_D, {4 * GR.FOE_AT['D']}",
+             f"        .equ    F_ALT, {4 * GR.FOE_AT['ALT']}",
+             f"        .equ    G_MINES, {GR.BLOCK['MINES']}",
+             f"        .equ    MAX_MINES, {GR.MAX_MINES}",
+             f"        .equ    MINE_BYTES, {4 * GR.MINE_WORDS}",
+             f"        .equ    FOE_FIRST, {SP.FOE_FIRST}",
+             f"        .equ    FOE_STEPS, {SP.FOE_STEPS}",
+             f"        .equ    FOE_SMALLEST, {_objects().FOE_SMALLEST}",
+             f"        .equ    FOE_HALF, {_objects().FOE_HALF}",
+             f"        .equ    FOE_ONE, {_objects().FOE_ONE}",
+             f"        .equ    OBJECT_ROOM, {SP.MAX_SPRITES - 2}",
              "human_table:"]
     for k in range(0, len(words), HUMAN_WORDS):
         lines.append("        .word   " + ", ".join(str(w) for w in words[k:k + HUMAN_WORDS]))
     Path(dirpath).mkdir(parents=True, exist_ok=True)
     (Path(dirpath) / "humans-tables.s").write_text("\n".join(lines) + "\n")
+
+
+def _objects():
+    from . import objects_ref
+    return objects_ref

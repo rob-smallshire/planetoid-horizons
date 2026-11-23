@@ -2,6 +2,58 @@
 
 A log of decisions taken, newest first, with the evidence behind them.
 
+## 2026-11-23: the other enemies in the game (progression stage 3)
+
+The prototype's bombers, mines, pods, swarmers and baiters (FOE, MINE, BAITER, launchFoe,
+updateFoes, killFoe, the laser on foes, levelPlan's bombers and pods), bit for bit on the ARM
+(game_ref.foes_frame and its helpers, game.s), with these choices for the BBC:
+
+* **Sixteen foe slots** (MAX_FOES), shared by bombers, pods, swarmers and baiters. The
+  prototype has no cap; Planetoid shares 30 slots with everything and drops a burst's
+  swarmers without a free one. Ours do the same: level 6 on starts with 8 (5 bombers, 3
+  pods), so a pod shot then can release up to 9 (the pod's own slot is freed first); baiters
+  wait for a free slot. At most 3 mines (the prototype's), 2 bullets (shared by every
+  shooter, as Planetoid's). Sixteen keeps the frame's sprites (at most OBJECT_ROOM, 62, the
+  ship's and reticle's kept) and its time in bounds.
+* **Seen means drawn**, as the raiders': G_SEEN now holds the foes' flags after the raiders';
+  a bomber lays mines, a swarmer or baiter shoots, only if drawn the frame before and within
+  1 R of the flying ship. Odds a frame from Planetoid's a tick, drawn only when all else
+  holds. Baiters shoot at any level (the prototype's), at the level's least bullet speed
+  (level 1's now set: 0.09 R/s, which its raiders never use).
+* **Integers**: phases and the baiter's flank angle in 16-bit turns, on a 1024-step sine
+  table; a foe's great circle (the prototype's along) d cos + h sin with one Newton
+  renormalisation, h made across d again; the baiter's gap to its station is the chord
+  sqrt(2 - 2 d . t) (within half a percent of the arc where the settling, not the speed
+  cap, decides); its varying step towards() by the series cos 1 - a^2/2; its beam height
+  looked up at most 1 R along the beam (to keep 16-bit products; it is 0.2 R away on
+  station). A launch's heading is a random vector less its part along d, drawn again in the
+  (vanishingly rare) case nothing is left.
+* **Ground every third frame**, staggered by slot, as the raiders' (a lookup is 0.4 ms); a
+  new foe's ground is 0 until its first (a swarmer takes its pod's), so the 0.03 R clearance
+  can lag by two frames.
+* **Mines' touch swept** as the bullets' (shot_hits with a still mine): at 12.5 Hz the ship
+  steps up to 0.05 R a frame against a 0.025 R reach.
+* **Sprites**: Planetoid's bomber, pod, swarmer and baiter (the last two as decoded again from
+  imgSwarmer, imgBaiter), each in three size steps (half: each 2 x 2 block's first pixel;
+  Planetoid's; double), upright, centred; the step by k, the raider's width at the depth
+  (objects_ref.raider_step's target) over 8 pixels: half under 1/sqrt 2, double from sqrt 2,
+  none under 1/4 (foe_step: thresholds 91, 182 and 32 sixteenths). Sprites 104-115: 116 in
+  all (of 128), in two sideways RAM banks (4: 16,318 bytes, 5: 8,240). Mines are the
+  bullet's sprite.
+* **Laser**: beams_frame's head stretch now tests the foes after the raiders; the nearest
+  wins, a raider of equals.
+* **Scanner**: a red rank between magenta and green (hud.s's contacts hold 64).
+* **Swarmer sound**: Planetoid's 15/256 a tick, once a frame while any swarmer is about (not
+  per swarmer).
+* **Quick levels** (play-quick-aes.adl, scenario_levels): a raider a mothership launched over
+  30 s (QUICK_LAUNCHING), so levels 3 and 4 (bombers; pods) come within minutes; their
+  bombers and pods are the full levels'.
+* **Frame time** (accepted for now: gameplay before optimisation): the game frame's heaviest
+  in the benches is now 13.59 ms (level 9's start, five bombers and three pods, every one
+  seen; 12.85 ms at level 5's), against 10.06 ms; the objects' sprites (test_objects, level 6
+  with every foe seen and swarmers and baiters added) at most 10.9 ms. The host draws the double-size baiter in
+  about 7,100 cycles, the most of any sprite.
+
 ## 2026-11-23: raider fire in the game (progression stage 2)
 
 The prototype's raider fire (SHOT, maybeShoot, updateShots), bit for bit on the ARM (game_ref,

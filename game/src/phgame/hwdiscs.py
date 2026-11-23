@@ -152,7 +152,7 @@ def play_aes(out_dirpath: Path = HW_DIRPATH, loops: int = 0, quick: bool = False
              filename: str = "play-aes.adl") -> Path:
     """Play: Z/X bank, K/M climb/descend, Space thrust, C reverse, L fire, H the HUD (the
     prototype's keys); the levels without end. Stop with Break. quick: a raider a mothership,
-    to see the levels' ends, tallies and colours soon."""
+    launched over 30 s, to see the levels' ends, tallies, colours and later enemies soon."""
     from .live import build_live
     h = hostbuild.build(GAME_DIRPATH / "host" / "hframe.asm", out_dirpath / "host", "hframe.bin")
     a = build_live(out_dirpath / ("arm-play-quick" if quick else "arm-play"), loops=loops, name="play", fly=True,
@@ -185,7 +185,8 @@ def sprite_loads() -> list[str]:
 
 
 def play_quick_aes(out_dirpath: Path = HW_DIRPATH) -> Path:
-    """play_aes with quick levels: a raider a mothership (for play-testing the levels)."""
+    """play_aes with quick levels: a raider a mothership, launched over 30 s (for play-testing
+    the levels: levels 3 and 4, bombers and pods, come within minutes)."""
     return play_aes(out_dirpath, quick=True, filename="play-quick-aes.adl")
 
 

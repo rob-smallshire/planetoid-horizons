@@ -149,8 +149,8 @@ extra with each life, and its hyperspace: candidates for later.)
 
 Roughly in the order to build them; each first in the prototype where the pacing is to be
 felt, then in the game, bit for bit on the ARM. **On the BBC** marks what the game has
-(2026-11-23: items 1-6 and the extra lives; decisions.md, "levels in the game" and "raider fire in the
-game").
+(2026-11-23: items 1-6, 8-10 and the extra lives; decisions.md, "levels in the game", "raider fire in the
+game" and "the other enemies in the game").
 
 1. **Levels.** *On the BBC: game_ref.level_plans / start_level / level_frame, game.s.* A level state (number, phase: arriving, attacking, departing, tally) and the
    level's parameters from a table (motherships, complements, launch interval, which types,
@@ -174,9 +174,13 @@ game").
    drawn the frame before (objects_ref.frame_sprites, humans.s: G_SEEN); the bullet sprite
    103; the hit swept over the frame.*
 8. **Bombers and mines**: the sprite (decoded from `imgBomber`, in our rotating colours), the
-   sine flight, mines in the air (their sprite, collision).
-9. **Pods and swarmers**: pods' drift, their burst into swarmers, the swarmers' swing.
-10. **Baiters**: the lingering timer, their re-aiming chase.
+   sine flight, mines in the air (their sprite, collision). *On the BBC: game_ref.foes_frame,
+   lay_mine, mines_frame, game.s; sprites 104-106 (three size steps), mines as bullets.*
+9. **Pods and swarmers**: pods' drift, their burst into swarmers, the swarmers' swing. *On the
+   BBC: kill_foe's burst (into free slots: 16 foes at most), the swing; sprites 107-112.*
+10. **Baiters**: the lingering timer, their re-aiming chase. *On the BBC: the prototype's
+    harrying baiters (launch_baiter, baiter_moves: a flank station, sweeps across the nose,
+    at the beam's height); sprites 113-115.*
 11. **Planet lost**: the motherships' beams, the planetoid's destruction (its lines as
     debris), the battle in space (the open band, the tractor field, motherships as targets
     with weak points and hit counts, escorts), and the new planetoid after.

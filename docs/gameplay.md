@@ -185,6 +185,51 @@ shoot at it when it can see them.
   a raider destroys both.
 * Raiders bob slightly (±0.006 R).
 
+## Planetoid's other enemies
+
+Planetoid's bombers, pods, swarmers and baiters (progression.md), at
+Planetoid's size, each a 3D reading of its rule. Nothing shoots or lays a
+mine unless it can be seen (as the raiders). Their speeds below are level
+6's, scaled by the level as the raiders'.
+
+* **Launched** at the attack's start from the motherships in turn: bombers
+  from level 3 (min(5, n - 1)), pods from level 4 (min(3, n - 3)), at
+  1.15-1.35 R (pods 1.35-1.5 R), each heading a random way. The level does
+  not end while a bomber, pod or swarmer is about; baiters don't hold it.
+* **Bombers** fly a great circle at 0.05 rad/s, on a slow sine about their
+  launch height (±0.08 R at 0.8 rad/s), and lay **mines** where they are
+  (Planetoid's 60/256 a tick, a quarter of it: 3.9% a 12.5 Hz frame) while
+  seen within 1 R of the ship; at most three; a mine hangs still for 8 s.
+  Touching one (within 0.025 R; the game's test swept over the frame) scores
+  25, then the ship is destroyed. Drawn as bullets.
+* **Pods** drift on a great circle at 0.03 rad/s. However one dies (shot or
+  rammed) it releases 5-12 **swarmers** where it was (the game: into free
+  slots, at most 16 foes at once; the rest lost, as Planetoid's).
+* **Swarmers** rush the ship (0.22 rad/s), past it, on to 0.25 rad, and swing
+  back, about its height (±0.03 R at 3 rad/s, climbing at most 0.15 R/s),
+  shooting as they come (Planetoid's 30/256 a tick). They may ram: both are
+  destroyed. Planetoid's swarmer sound now and then (15/256 a tick) while
+  any are about.
+* **Baiters** harry, not ram: from 3 minutes into a level (attacking), one
+  every 10 s, at most three, launched from the nearest mothership present
+  (0.1 R below its centre; none present: 0.8 rad behind the ship). Each takes
+  a station off one of the ship's forward flanks (0.95 rad off the heading,
+  0.2 rad away, ±0.02 rad), keeping pace however fast the ship flies (at
+  most its speed + 0.2 rad/s), settling with a time constant of 1.5 s, so it
+  can be turned on; every 4-7 s on station it sweeps across in front of the
+  nose to the other flank at 0.5 rad/s, the chance to hit it; never nearer
+  than 0.12 rad; at the height of the ship's beam at its distance (±0.012
+  R), so that the beam can reach it. It shoots 15/256 a tick on station,
+  40/256 sweeping.
+* Kept 0.03 R above the ground. The laser hits them as raiders (the nearest
+  along the beam). Explosions: pods red, magenta and white; the others
+  green, yellow and white. The tally clears them and the mines.
+* **Drawn** as Planetoid's own sprites (its rotating colours: our 9-11; its
+  flashing one: 12), upright, centred, in three size steps (half, Planetoid's,
+  double) by k, the raider's width at their depth over 8 pixels: half under
+  1/√2, double from √2, none under 1/4; hidden by the terrain as the others.
+* **Scanner**: bombers magenta, pods and swarmers red, baiters green.
+
 ## Motherships
 
 * One to three a level (1 at level 1, 2 to level 4, then 3), warping in
@@ -245,7 +290,7 @@ shoot at it when it can see them.
   bearing (θ its angle from the ship's radial); its stick's height is its
   altitude above 1 R, 16 pixels per R (the prototype 32), cut at row 0. Contacts are drawn far to near.
   Motherships magenta, raiders green (blinking yellow while carrying),
-  humans yellow; the ship a white stick of its own altitude. Coverage does
+  bombers magenta, pods and swarmers red, baiters green, humans yellow; the ship a white stick of its own altitude. Coverage does
   not depend on altitude.
 * **Altimeter**: a vertical blue scale at column 134, rows 4–28 (the prototype 4–57), covering
   0.95–1.70 R, ticks every 0.1 R (wider at 1.0). A red bar shows the terrain
@@ -284,7 +329,10 @@ prototype's first, 250 for a catch and nothing for a safe landing.
 | Falling human caught | 500 |
 | Human delivered | 500 |
 | Human lands safely by itself | 250 |
-| Hit by a raider's bullet (then destroyed) | 25 |
+| Hit by a bullet or a mine (then destroyed) | 25 |
+| Baiter destroyed | 150 |
+| Bomber, swarmer destroyed | 250 |
+| Pod destroyed | 1000 |
 | Mothership destroyed | 1000 |
 
 In the game each of the humans' three shows Planetoid's own floating "500" or

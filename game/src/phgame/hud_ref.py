@@ -8,7 +8,8 @@ list (the host draws them with the terrain's, colour by colour after markers):
   26.25 and 13: a stereographic disc of the ship's hemisphere, forward up;
 * contacts as height sticks (16 pixels a radius above 1 R, cut at row 0; the prototype:
   32 pixels, and a pixel at the top, under a HUD twice as tall), by colour and each colour far to near (the prototype: all far to near): the
-  motherships present (magenta), raiders (green; blinking yellow while carrying), humans not taken
+  motherships present (magenta), raiders (green; blinking yellow while carrying), the foes
+  (bombers magenta, pods and swarmers red, baiters green: the prototype's), humans not taken
   (yellow), and the ship (white, at the centre), with its foot;
   a contact at p is at (-p . left, p . h) / (|p| + p . u) (tan(theta / 2) along its bearing);
 * the altimeter at column 134 (0.95-1.70 R over rows 28-4), its ticks, the terrain beneath
@@ -127,6 +128,10 @@ def contact(ship, p, colour: int):
     return y16, x16, (r - S) >> STICK, colour
 
 
+RANKS = (MAGENTA, RED, GREEN, YELLOW, WHITE)      # the contacts' colours in drawing order
+FOE_COLOURS = {GR.BOMBER: MAGENTA, GR.POD: RED, GR.SWARMER: RED, GR.BAITER: GREEN}
+
+
 def stick(y16: int, x16: int, hgt: int) -> tuple:
     """A contact's stick, from where it is up its height, cut at row 0."""
     x, y = (x16 + 8) >> 4, (y16 + 8) >> 4
@@ -151,13 +156,16 @@ def hud_items(game, ship, ground: int, ms_centres: list) -> list:
         if r.state != GR.FREE:
             blink = r.carrying >= 0 and (game.frame >> 1) & 1
             contacts.append(contact(ship, GR.position(r), YELLOW if blink else GREEN))
+    for f in game.foes:
+        if f[0] != GR.FREE_FOE:
+            contacts.append(contact(ship, GR.foe_position(f), FOE_COLOURS[f[0]]))
     for i, st in enumerate(game.humans):
         if st in (GR.GROUND, GR.MOVED, GR.FALLING, GR.TRACTOR):
             contacts.append(contact(ship, GR.human_point(game, i), YELLOW))
     if GR.flying(game):
         contacts.append((CY * 16, CX * 16, (ship.alt - A16) >> (STICK + 4), WHITE))
     contacts = [c for c in contacts if c is not None]
-    for colour in (MAGENTA, GREEN, YELLOW, WHITE):  # by colour, each far to near (stably)
+    for colour in RANKS:                            # by colour, each far to near (stably)
         for y16, x16, hgt, _ in sorted((c for c in contacts if c[3] == colour), key=lambda c: c[0]):
             items.append((colour, stick(y16, x16, hgt)))
     items.append((WHITE, (CX - 1, CY, CX + 1, CY)))

@@ -1,5 +1,5 @@
-"""The moving objects' sprites: the raiders, the humans they carry, the raiders' bullets, in
-integers, exactly as the ARM draws them (arm/humans.s object_sprites); and the frame's sprites
+"""The moving objects' sprites: the raiders, the humans they carry, the bullets, the foes
+(bombers, pods, swarmers, baiters) and the mines, in integers, exactly as the ARM draws them (arm/humans.s object_sprites); and the frame's sprites
 all together. In the tally
 (game_ref.TALLY) the frame is only Planetoid's tally (tally_sprites: its words, numbers and
 humans as sprites, arm/hud.s), the HUD, the palette and the sounds: none of the world.
@@ -17,6 +17,14 @@ As the prototype (docs/gameplay.md):
   its top left at its point, hidden by the terrain as the raiders are.
 * Drawing the raiders tells the game which were seen (game_ref.Game.seen: drawn, so not
   hidden by the terrain, on the screen below the scanner): only those shoot, the next frame.
+* A foe is Planetoid's sprite for its kind (sprites.FOE_FIRST on), upright, centred on its
+  point, in one of three size steps (the prototype's drawPSprite): k, the raider's width at its
+  depth (raider_step's target) over 8 pixels: half under 1/sqrt 2, Planetoid's own under
+  sqrt 2, else double; none under 1/4 (foe_step). Hidden by the terrain as the raiders are;
+  drawn, it was seen (game_ref.Game.seen, after the raiders'): only those
+  shoot or lay mines. A mine is drawn as a bullet.
+* At most OBJECT_ROOM sprites (the humans' on the ground first, then the moving objects in
+  order; MAX_SPRITES less the ship's and the reticle's): those beyond are not drawn (nor seen).
 
 Hidden or not: the segment from the eye to the object's point (a raider's centre, a
 human's point TEST_UP above its feet) against the core (the segment's point nearest the
@@ -35,6 +43,7 @@ from .render_ref import idiv, m16, project_edges, project_point
 
 RAIDER_FIRST = HR.RAIDER_FIRST  # sprite numbers: the ship's 45, the humans' 15, then the raiders' 25
 RAIDER_STEPS = 5
+OBJECT_ROOM = HR.SP.MAX_SPRITES - 2     # the frame's sprites but the ship's and the reticle's
 
 
 def raider_widths(sprites) -> list[int]:
@@ -57,6 +66,19 @@ def raider_step(widths: list[int], ship_w: int, zs: int, iz: int) -> int:
         if abs(16 * w - target) < abs(16 * widths[best] - target):
             best = k
     return best
+
+
+FOE_SMALLEST, FOE_HALF, FOE_ONE = 32, 91, 182   # foe_step's: the target width (16ths) where k is 1/4,
+                                                # just over 1/sqrt 2, just over sqrt 2
+
+
+def foe_step(ship_w: int, zs: int, iz: int) -> int:
+    """A foe's size step at depth iz (0 half, 1 Planetoid's, 2 double), from the raider's width
+    there (raider_step's target, 16ths of a pixel: k = target / 128); -1 under k = 1/4."""
+    target = m16(m16(zs, iz) >> 15, 16 * ship_w) >> 6
+    if target < FOE_SMALLEST:
+        return -1
+    return 0 if target < FOE_HALF else 1 if target < FOE_ONE else 2
 
 
 def core_hides_point(rad, e, p) -> bool:
@@ -110,9 +132,10 @@ def ship_depth(pose: dict, s) -> int:
 
 def object_candidates(g, pose: dict, game, sprites, zs: int) -> list:
     """The raiders and their captives, then the humans falling or standing where they did not
-    start, then the bullets, that would be drawn if the terrain hid none, in order (each
-    raider then its captive, by slot; the humans by number; the bullets by slot): (depth,
-    sprite (left, top, n), the point to test, its x16, y16, the raider's slot or -1)."""
+    start, then the bullets, the foes and the mines, that would be drawn if the terrain hid
+    none, in order (each raider then its captive, by slot; the humans by number; the others
+    by slot): (depth, sprite (left, top, n), the point to test, its x16, y16, its index in
+    game.seen (a raider's slot; a foe's MAX_RAIDERS on) or -1)."""
     widths, ship_w = raider_widths(sprites), ship_width(sprites)
     out = []
     for k, r in enumerate(game.raiders):
@@ -170,6 +193,32 @@ def object_candidates(g, pose: dict, game, sprites, zs: int) -> list:
         place = HR.SP.place(sprites[HR.SP.BULLET_SPRITE], (x16 + 8) >> 4, (y16 + 8) >> 4)
         if place is not None:
             out.append((iz, (place[0], place[1], HR.SP.BULLET_SPRITE), p, x16, y16, -1))
+    for j, f in enumerate(game.foes):
+        if f[0] == GR.FREE_FOE:
+            continue
+        p = HR.along(f[1:4], f[7] >> 4)
+        at = on_screen_projected(g, HR.to_camera(pose, p))
+        if at is None:
+            continue
+        x16, y16, iz = at
+        step = foe_step(ship_w, zs, iz)
+        if step < 0:
+            continue
+        n = HR.SP.FOE_FIRST + (f[0] - 1) * HR.SP.FOE_STEPS + step
+        place = HR.SP.place(sprites[n], (x16 + 8) >> 4, (y16 + 8) >> 4)
+        if place is not None:
+            out.append((iz, (place[0], place[1], n), p, x16, y16, GR.MAX_RAIDERS + j))
+    for m in game.mines:
+        if m[3] == 0:
+            continue
+        p = tuple(m[0:3])
+        at = on_screen_projected(g, HR.to_camera(pose, p))
+        if at is None:
+            continue
+        x16, y16, iz = at
+        place = HR.SP.place(sprites[HR.SP.BULLET_SPRITE], (x16 + 8) >> 4, (y16 + 8) >> 4)
+        if place is not None:
+            out.append((iz, (place[0], place[1], HR.SP.BULLET_SPRITE), p, x16, y16, -1))
     return out
 
 
@@ -217,12 +266,15 @@ def frame_sprites(g, rad, pose: dict, humans: list, game, sprites, ship=None, zs
                   boxes: Boxes | None = None) -> list:
     """All the frame's sprites, (left, top, n) in drawing order: the humans on the ground in
     sight and the moving objects in sight, far to near (a stable sort by depth, the humans
-    first), then the ship (ship: its sprite, or None). Sets game.seen: the raiders drawn."""
+    first; at most OBJECT_ROOM), then the ship (ship: its sprite, or None). Sets game.seen:
+    the raiders and foes drawn."""
     set_top(g, game)
     boxes = boxes or Boxes(g, pose)
     pairs = HR.frame_humans(g, rad, pose, humans, sprites, hz, states=game.humans, with_depth=True)
-    game.seen = [0] * GR.MAX_RAIDERS
+    game.seen = [0] * GR.NSEEN
     for depth, sprite, p, x16, y16, k in object_candidates(g, pose, game, sprites, zs):
+        if len(pairs) >= OBJECT_ROOM:
+            break
         if visible_point(rad, pose, p, x16, y16, boxes.get()):
             pairs.append((depth, sprite))
             if k >= 0:

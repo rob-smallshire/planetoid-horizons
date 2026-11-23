@@ -26,6 +26,21 @@ rates doubled a step), with these differences:
   scores SCORE_SHOT, then the ship dies. The hit is swept (the bullet's step against the
   ship's over the frame, within SHOT_HIT): at 12.5 Hz a bullet steps up to 0.1 R a frame,
   past the prototype's point test's reach.
+* Planetoid's other enemies (the prototype's FOE, MINE, BAITER, launchFoe, updateFoes,
+  killFoe): from level 3 bombers (a great circle, a slow sine about their height, laying
+  mines while seen: at most MAX_MINES, each hanging MINE_LIFE frames, a touch scoring
+  SCORE_SHOT and killing the ship, the touch swept as the bullets'), from level 4 pods (a
+  slow great circle; however they die, 5-12 swarmers), swarmers (rushing the ship,
+  overshooting to SWARM_TURN and swinging back, shooting as they come), launched at the
+  attack's start from the motherships in turn; and from BAIT_FROM frames into a level,
+  baiters (one every BAIT_EVERY, at most MAX_BAITERS: from the nearest mothership, to a
+  station off a forward flank, sweeping across the nose now and then, never nearer than
+  BAIT_KEEP, at the height of the ship's beam at their distance, shooting while seen). In
+  at most MAX_FOES slots (Planetoid's: a burst's swarmers without a free slot are lost).
+  Each a foe's ground is looked up every GROUND_EVERY frames, as the raiders'. Their phases
+  are 16-bit turns on a 1024-step sine table (SINES); a baiter's flank angle too; its gap
+  to its station the chord (the arc's within half a percent where it matters). The level
+  ends with no bomber, pod or swarmer about (baiters do not hold it open).
 * Raiders spawn from a mothership's lowest point (its green apex, motherships_ref), not
   jittered about its centre; and dock at the nearest present one.
 * The motherships stay at their stations (docs/decisions.md; the prototype's drift slowly)
@@ -148,6 +163,58 @@ SHOT_FAR = 2 * S                 # a bullet this far out (a coordinate) is gone
 SCORE_SHOT = 25                  # Planetoid's: the bullet scores, then the ship dies
 SHIP_V_K = round(16 * FRAME_DT * (1 << 14))  # the ship's speed (2^-16 rad/s) x height (world) >> 16, x this
                                  # >> 14: its velocity, sixteenths of world units a frame
+# Planetoid's other enemies (the prototype's FOE, MINE, BAITER; docs/progression.md)
+MAX_FOES = 16                    # bombers, pods, swarmers and baiters (the cap: docs/decisions.md)
+NSEEN = MAX_RAIDERS + MAX_FOES   # Game.seen: the raiders', then the foes'
+FREE_FOE, BOMBER, POD, SWARMER, BAITER = 0, 1, 2, 3, 4
+FOE_WORDS = 15                   # kind, d (3), h (3), alt, base, ph, ph2, ground, a, b, c
+FOE_AT = dict(KIND=0, D=1, H=4, ALT=7, BASE=8, PH=9, PH2=10, GROUND=11, A=12, B=13, C=14)
+# (a, b, c: a swarmer's coming; a baiter's flank angle, its sweep (-1, 0, 1), frames to its
+# next sweep; and its near flag in base, which a baiter does not use)
+FOE_SCORES = {BOMBER: 250, POD: 1000, SWARMER: 250, BAITER: 150}   # Planetoid's
+FOE_SPEEDS = {BOMBER: 0.05, POD: 0.03, SWARMER: 0.22}              # rad/s, scaled by the level's
+TURN16 = 65536                   # angles: 16-bit turns
+SINES = [round(math.sin(2 * math.pi * k / 1024) * (1 << 14)) for k in range(1024)]
+FOE_CLEAR = round(0.03 * A16)    # a foe stays this far above the ground
+FOE_LOW, FOE_SPAN = round(1.15 * A16), round(0.2 * A16)      # a bomber's (swarmer's, baiter's) height
+POD_LOW, POD_SPAN = round(1.35 * A16), round(0.15 * A16)     # a pod's
+BOMB_AMP = round(0.08 * A16)     # a bomber's sine: 0.08 R at 0.8 rad/s
+BOMB_PH = round(0.8 * FRAME_DT * TURN16 / (2 * math.pi))
+SWARM_AMP = round(0.03 * A16)    # a swarmer's: about the ship's height, 0.03 R at 3 rad/s,
+SWARM_PH = round(3.0 * FRAME_DT * TURN16 / (2 * math.pi))
+SWARM_CLIMB = round(0.15 * FRAME_DT * A16)   # climbing at most 0.15 R/s
+SWARM_NEAR28 = round(math.cos(0.03) * (1 << 28))   # rushing until 0.03 rad from the ship,
+SWARM_TURN28 = round(math.cos(0.25) * (1 << 28))   # then on to 0.25 rad before turning back
+POD_SWARM_MIN, POD_SWARM_MASK = 5, 7               # a pod's swarmers: 5 + 0-7 (Planetoid's)
+MAX_MINES = 3
+MINE_WORDS = 4                   # x, y, z (world units), frames left
+MINE_LIFE = round(8 / FRAME_DT)  # 100 frames
+MINE_ODDS = round(60 / 256 * 50 / 6 * FRAME_DT / 4 * (1 << 32))   # the prototype's shotOdds(60) / 4
+SWARM_ODDS = round(30 / 256 * 50 / 6 * FRAME_DT * (1 << 32))      # Planetoid's: 30/256 a tick
+BAIT_ODDS = round(15 / 256 * 50 / 6 * FRAME_DT * (1 << 32))       # on station
+SWEEP_ODDS = round(40 / 256 * 50 / 6 * FRAME_DT * (1 << 32))      # sweeping
+SWARM_SND_ODDS = round(15 / 256 * 50 / 6 * FRAME_DT * (1 << 32))  # Planetoid's swarmer sound
+MAX_BAITERS = 3
+BAIT_FROM = round(180 / FRAME_DT)            # frames into a level (2250: 3 minutes)
+BAIT_EVERY = round(10 / FRAME_DT)            # one every 10 s
+BAIT_ALT = round((1.9 - 0.1) * A16)          # launched from below a mothership's centre
+BAIT_BEHIND = (round(math.cos(0.8) * (1 << 14)), round(math.sin(0.8) * (1 << 14)))  # (none: 0.8 rad behind)
+BAIT_FLANK = round(0.95 * TURN16 / (2 * math.pi))           # its station: this far off the heading,
+BAIT_RANGE = round(0.2 * TURN16 / (2 * math.pi))            # this far from the ship,
+BAIT_WOB = round(0.02 * TURN16 / (2 * math.pi))             # give or take this, at 1.3 rad/s
+BAIT_WOB_PH = round(1.3 * FRAME_DT * TURN16 / (2 * math.pi))
+BAIT_DZ = round(0.012 * A16)                                # the beam's height, give or take this,
+BAIT_DZ_PH = round(2.0 * FRAME_DT * TURN16 / (2 * math.pi))  # at 2 rad/s
+BAIT_CLIMB = round(0.2 * FRAME_DT * A16)                    # climbing at most 0.2 R/s
+BAIT_SWEEP = round(0.5 * FRAME_DT * TURN16 / (2 * math.pi))  # sweeping at 0.5 rad/s
+BAIT_HOLD = (round(4 / FRAME_DT), round(7 / FRAME_DT))      # 4-7 s between sweeps
+BAIT_NEAR = round(0.05 * (1 << 14))                         # on station: within 0.05 rad (1.14)
+BAIT_CATCH = round(0.2 * FRAME_DT * (1 << 14))              # its most a frame: the ship's speed + 0.2 rad/s
+BAIT_SETTLE = round((1 - math.exp(-FRAME_DT / 1.5)) * 32768)  # settling, time constant 1.5 s (0.15)
+SPEED_K14 = round(FRAME_DT * (1 << 14) / 65536 * (1 << 14))  # the ship's speed (2^-16 rad/s) -> 1.14 rad a frame
+BAIT_KEEP28 = round(math.cos(0.12) * (1 << 28))             # never nearer than 0.12 rad
+BAIT_KEEP = (round(math.cos(0.12) * (1 << 14)), round(math.sin(0.12) * (1 << 14)))
+BAIT_REACH = S                   # the beam's height looked up at most 1 R along it
 MAX_POPUPS = 3                   # Planetoid's: three slots (shared there with bullets)
 POPUP_WORDS = 5                  # x, y, z (world units), kind, frames left
 POPUP_FRAMES = 40                # 3.2 s: Planetoid's 160 frames at 50 Hz
@@ -165,6 +232,8 @@ RAIDER_BURST = ((GREEN_C, YELLOW, WHITE), 16, round(0.12 * FRAME_DT * A16))
 HUMAN_BURST = ((YELLOW, MAGENTA), 6, round(0.04 * FRAME_DT * A16))
 DELIVERY_BURST = ((YELLOW, GREEN_C), 8, round(0.05 * FRAME_DT * A16))
 WARP_BURST = ((YELLOW, GREEN_C, WHITE), 16, round(0.25 * FRAME_DT * A16))   # a mothership warping
+POD_BURST = ((RED, MAGENTA, WHITE), 16, round(0.12 * FRAME_DT * A16))      # the prototype's killFoe
+FOE_BURST = ((GREEN_C, YELLOW, WHITE), 16, round(0.12 * FRAME_DT * A16))
 
 # raider states
 FREE, SEEK, ABDUCT, PATROL = 0, 1, 2, 3
@@ -231,9 +300,13 @@ class Game:
     bonus: int = 0                                  # the bonus each
     left: list = field(default_factory=list)        # each mothership's raiders still to launch
     present: list = field(default_factory=list)     # each mothership here (1) or not (0)
-    seen: list = field(default_factory=list)        # each raider drawn last frame (1) or not (0)
+    seen: list = field(default_factory=list)        # each raider, then foe, drawn last frame (1) or not (0)
     shots: list = field(default_factory=list)       # [x, y, z, vx, vy, vz, frames left] (SHOT_WORDS)
     ship_at: tuple = (0, 0, 0)                      # where the ship was last frame (world units)
+    foes: list = field(default_factory=list)        # FOE_WORDS each (FOE_AT)
+    mines: list = field(default_factory=list)       # [x, y, z, frames left] (MINE_WORDS)
+    level_t: int = 0                                # frames into the level
+    bait_t: int = 0                                 # frames to the next baiter
 
 
 def xorshift(x: int) -> int:
@@ -301,26 +374,42 @@ class Plan:
     carry_climb: int
     shoot: int = 0              # its raiders shoot (1) or not
     shot_speed: int = 0         # the bullets' least speed, sixteenths of world units a frame
+    bombers: int = 0            # launched at the attack's start, from the motherships in turn
+    pods: int = 0
+    bomb_step: tuple = (1 << 14, 0)     # (cos, sin) 1.14 of a frame's step along: bombers',
+    pod_step: tuple = (1 << 14, 0)      # pods',
+    swarm_step: tuple = (1 << 14, 0)    # swarmers'
+
+
+QUICK_LAUNCHING = 30.0           # s: the quick levels' (a raider a mothership)
 
 
 def level_plan(n: int, nships: int, quick: bool = False) -> Plan:
     """Level n's plan: motherships min(nships, 1 at level 1, 2 to level 4, then 3); raiders
     min(24, 8 + 2 (n - 1)) shared among them, launched over LAUNCHING (each mothership's
     first FIRST_LAUNCH after arriving, staggered by an interval over the motherships); the
-    raiders' speeds min(1.2, 0.5 + 0.1 (n - 1)) of the prototype's; from level 2 they shoot,
-    the bullets at least 0.12 + 0.03 (n - 2) R/s. quick (for trying the levels out): a raider
-    a mothership."""
+    raiders' speeds min(1.2, 0.5 + 0.1 (n - 1)) of the prototype's (the bombers', pods' and
+    swarmers' too); from level 2 they shoot, the bullets (any foe's too) at least 0.12 +
+    0.03 (n - 2) R/s; bombers min(5, n - 1) from level 3, pods min(3, n - 3) from level 4.
+    quick (for trying the levels out): a raider a mothership, launched over QUICK_LAUNCHING."""
     ships = min(nships, 1 if n == 1 else 2 if n <= 4 else 3)
     raiders = ships if quick else min(24, 8 + 2 * (n - 1))
     per_ship = -(-raiders // ships)
-    interval = LAUNCHING / per_ship
+    interval = (QUICK_LAUNCHING if quick else LAUNCHING) / per_ship
     speed = min(1.2, 0.5 + 0.1 * (n - 1))
     left = [raiders // ships + (1 if i < raiders % ships else 0) if i < ships else 0 for i in range(nships)]
     first = [round((FIRST_LAUNCH + i * interval / ships) / FRAME_DT) if i < ships else 0 for i in range(nships)]
     return Plan(ships, round(interval / FRAME_DT), left, first, step_consts(SEEK_STEP * speed),
                 step_consts(CARRY_STEP * speed), step_consts(PATROL_STEP * speed),
                 round(0.08 * speed * FRAME_DT * A16), round(0.035 * speed * FRAME_DT * A16),
-                int(n >= 2), round((0.12 + 0.03 * (n - 2)) * S * FRAME_DT * 16) if n >= 2 else 0)
+                int(n >= 2), round((0.12 + 0.03 * (n - 2)) * S * FRAME_DT * 16),
+                min(5, n - 1) if n >= 3 else 0, min(3, n - 3) if n >= 4 else 0,
+                *(along_consts(FOE_SPEEDS[k] * speed * FRAME_DT) for k in (BOMBER, POD, SWARMER)))
+
+
+def along_consts(step: float) -> tuple[int, int]:
+    """(cos 1.14, sin 1.14) of a step angle."""
+    return round(math.cos(step) * (1 << 14)), round(math.sin(step) * (1 << 14))
 
 
 def level_plans(nships: int, quick: bool = False) -> list[Plan]:
@@ -367,7 +456,8 @@ def new_game(world: World, seed: int = 0x2545F491) -> Game:
              popups=[[0] * POPUP_WORDS for _ in range(MAX_POPUPS)],
              shrap=[[0, 0] for _ in range(NSHRAP)], beams=[[0] * BEAM_WORDS for _ in range(MAX_BEAMS)],
              spawn=[0] * len(world.ms_dirs), left=[0] * len(world.ms_dirs), present=[0] * len(world.ms_dirs),
-             seen=[0] * MAX_RAIDERS, shots=[[0] * SHOT_WORDS for _ in range(MAX_SHOTS)])
+             seen=[0] * NSEEN, shots=[[0] * SHOT_WORDS for _ in range(MAX_SHOTS)],
+             foes=[[0] * FOE_WORDS for _ in range(MAX_FOES)], mines=[[0] * MINE_WORDS for _ in range(MAX_MINES)])
     start_level(g, world, 1)
     return g
 
@@ -386,7 +476,7 @@ def start_level(g: Game, world: World, n: int) -> None:
         g.cargo = -1
     for m in range(len(world.ms_dirs)):
         g.left[m], g.spawn[m], g.present[m] = plan.left[m], plan.first[m], 0
-    g.phase, g.phase_t = ARRIVE, 0
+    g.phase, g.phase_t, g.level_t = ARRIVE, 0, 0
 
 
 def warp(g: Game, world: World, m: int) -> None:
@@ -397,16 +487,24 @@ def warp(g: Game, world: World, m: int) -> None:
 
 def level_frame(g: Game, world: World) -> None:
     """The level's phase (but the tally's): arriving, its motherships appearing at its end;
-    attacking, each launching its raiders (the prototype's updateMotherships), until all are
-    launched and none is about; departing, the motherships gone at its start; then the tally."""
+    attacking (its start: the bombers and pods launched from the motherships in turn), each
+    launching its raiders (the prototype's updateMotherships), until all are launched and no
+    raider, bomber, pod or swarmer is about; departing, the motherships gone at its start;
+    then the tally. The level's frames counted."""
     plan = plan_of(world, g.level)
+    g.level_t += 1
     if g.phase == ARRIVE:
         g.phase_t += 1
         if g.phase_t >= WARP_FRAMES:
-            g.phase, g.phase_t = ATTACK, 0
+            g.phase, g.phase_t, g.bait_t = ATTACK, 0, 0
             for m in range(plan.ships):
                 g.present[m] = 1
                 warp(g, world, m)
+            for m in range(plan.ships):
+                for _ in range(m, plan.bombers, plan.ships):
+                    launch_foe(g, BOMBER, world.ms_dirs[m])
+                for _ in range(m, plan.pods, plan.ships):
+                    launch_foe(g, POD, world.ms_dirs[m])
     elif g.phase == ATTACK:
         for m in range(len(world.ms_dirs)):
             if g.left[m] <= 0:
@@ -416,7 +514,7 @@ def level_frame(g: Game, world: World) -> None:
                 spawn(g, world, m)
                 g.left[m] -= 1
                 g.spawn[m] = plan.interval
-        if not any(g.left) and alive(g) == 0:
+        if not any(g.left) and alive(g) == 0 and not any(BOMBER <= f[0] <= SWARMER for f in g.foes):
             g.phase, g.phase_t = DEPART, 0
             for m in range(len(world.ms_dirs)):
                 if g.present[m]:
@@ -430,7 +528,7 @@ def level_frame(g: Game, world: World) -> None:
 
 def start_tally(g: Game) -> None:
     """Planetoid's tally (done_level) begins: the humans not lost to count, the bonus each
-    (100 a level, 500 from level 5); the beams, particles, popups and bullets gone."""
+    (100 a level, 500 from level 5); the beams, particles, popups, bullets, foes and mines gone."""
     g.phase, g.phase_t = TALLY, 0
     g.men = sum(1 for st in g.humans if st != LOST)
     g.tallied = 0
@@ -443,6 +541,10 @@ def start_tally(g: Game) -> None:
         p[:] = [0] * POPUP_WORDS
     for b in g.shots:
         b[:] = [0] * SHOT_WORDS
+    for f in g.foes:
+        f[:] = [0] * FOE_WORDS
+    for m in g.mines:
+        m[:] = [0] * MINE_WORDS
 
 
 def tally_frame(g: Game, world: World) -> None:
@@ -519,8 +621,8 @@ def ship_point(ship) -> tuple:
 def game_frame(g: Game, world: World, ship=None, ground: int = 0, keys: int = 0) -> None:
     """One frame of the game: the ship (with ship, flight_ref's, the ground beneath it, world
     units, and the keys as its last tick had them), the level (launching), each raider in
-    turn (each perhaps shooting), the laser's beams, the bullets, the falling humans, the
-    particles; or, in the tally, only that (the world frozen); then any extra life."""
+    turn (each perhaps shooting), the foes, the mines and the baiters' coming, the laser's
+    beams, the bullets, the falling humans, the particles; or, in the tally, only that (the world frozen); then any extra life."""
     g.frame += 1
     g.sounds = 1 << SND_START if g.frame == 1 else 0
     g.frame3 = g.frame3 + 1 if g.frame3 < GROUND_EVERY - 1 else 0
@@ -547,6 +649,7 @@ def game_frame(g: Game, world: World, ship=None, ground: int = 0, keys: int = 0)
                 if dot28(off, off) < SHIP_HIT2:
                     kill_raider(g, r)
                     kill_ship(g, ship)
+    foes_frame(g, world, ship)
     beams_frame(g)
     shots_frame(g, world, ship)
     for i in range(len(g.humans)):
@@ -675,8 +778,8 @@ def beam_point(b: list, s: int) -> list:
 def beams_frame(g: Game) -> None:
     """Each beam in flight: freed once its head has reached its end; else its head runs out
     HEAD_STEP (to its end at most) and its tail TAIL_STEP behind it (Planetoid's: 8 and 2
-    pixels a frame); the nearest raider within reach of the head's new stretch is destroyed,
-    and the beam ends at it (Planetoid's: the head hits)."""
+    pixels a frame); the nearest raider or foe (a raider of equals) within reach of the head's
+    new stretch is destroyed, and the beam ends at it (Planetoid's: the head hits)."""
     for b in g.beams:
         if b[9] == 0:
             continue
@@ -697,7 +800,21 @@ def beams_frame(g: Game) -> None:
             miss = [o - (m16(c, t) >> 14) for o, c in zip(off, b[3:6])]
             if dot28(miss, miss) < LASER_HIT2 and (best is None or t < best_t):
                 best, best_t = r, t
-        if best is not None:
+        for j, f in enumerate(g.foes):
+            if f[0] == FREE_FOE:
+                continue
+            off = [p - a for p, a in zip(foe_position(f), b[0:3])]
+            t = dot28(off, b[3:6]) >> 14
+            if t < prev or t > b[7]:
+                continue
+            miss = [o - (m16(c, t) >> 14) for o, c in zip(off, b[3:6])]
+            if dot28(miss, miss) < LASER_HIT2 and (best is None or t < best_t):
+                best, best_t = j, t
+        if isinstance(best, int):
+            kill_foe(g, best)
+            b[6] = b[7] = best_t
+            b[8] = min(b[8], best_t)
+        elif best is not None:
             kill_raider(g, best)
             b[6] = b[7] = best_t
             b[8] = min(b[8], best_t)
@@ -711,28 +828,44 @@ def ship_velocity(ship) -> list:
 
 
 def maybe_shoot(g: Game, world: World, k: int, r: Raider, ship) -> None:
-    """Raider k fires, perhaps (the prototype's maybeShoot): if its level's raiders shoot, the
-    ship flies, the raider was seen (drawn) last frame, a bullet's slot is free and the ship
-    within SHOT_RANGE, then with odds SHOT_ODDS: a bullet from the raider aimed at the ship,
-    at the larger of the distance over SHOT_ARRIVE and the level's least speed, the ship's
-    velocity added; Planetoid's shooting sound."""
-    plan = plan_of(world, g.level)
-    if not plan.shoot or ship is None or not flying(g) or not g.seen[k]:
+    """Raider k fires, perhaps (the prototype's maybeShoot): if its level's raiders shoot and
+    it was seen (drawn) last frame, as shoot_from."""
+    if plan_of(world, g.level).shoot and g.seen[k]:
+        shoot_from(g, world, position(r), SHOT_ODDS, ship)
+
+
+def ship_gap(g: Game, p, ship):
+    """The ship flying, p (world units) within SHOT_RANGE of it (each coordinate, then the
+    distance, not 0): (the gap from p to the ship, its square); else None."""
+    if ship is None or not flying(g):
+        return None
+    gap = [a - b for a, b in zip(ship_point(ship), p)]
+    if any(abs(c) > SHOT_RANGE for c in gap):
+        return None
+    dd = dot28(gap, gap)
+    if dd == 0 or dd > SHOT_RANGE2:
+        return None
+    return gap, dd
+
+
+def shoot_from(g: Game, world: World, p, odds: int, ship) -> None:
+    """A shooter at p (world units; seen last frame) fires, perhaps: if the ship flies, a
+    bullet's slot is free and the ship within SHOT_RANGE, then with odds (a frame, of 2^32): a
+    bullet aimed at the ship, at the larger of the distance over SHOT_ARRIVE and the level's
+    least speed, the ship's velocity added; Planetoid's shooting sound."""
+    if ship is None or not flying(g):
         return
     slot = next((b for b in g.shots if b[6] == 0), None)
     if slot is None:
         return
-    p = position(r)
-    gap = [a - b for a, b in zip(ship_point(ship), p)]
-    if any(abs(c) > SHOT_RANGE for c in gap):
+    at = ship_gap(g, p, ship)
+    if at is None:
         return
-    dd = dot28(gap, gap)
-    if dd == 0 or dd > SHOT_RANGE2:
-        return
-    if rand(g) >= SHOT_ODDS:
+    gap, dd = at
+    if rand(g) >= odds:
         return
     dist = isqrt(dd)
-    spd = max(dist, plan.shot_speed)                # (the distance over 16 frames, in sixteenths)
+    spd = max(dist, plan_of(world, g.level).shot_speed)   # (the distance over 16 frames, in sixteenths)
     v = [(m16(idiv(c << 14, dist, 15), spd) >> 14) + w for c, w in zip(gap, ship_velocity(ship))]
     slot[:] = [*(c * 16 for c in p), *v, SHOT_LIFE]
     g.sounds |= 1 << SND_FIRE
@@ -776,6 +909,263 @@ def shots_frame(g: Game, world: World, ship) -> None:
             kill_ship(g, ship)
     if now is not None:
         g.ship_at = now
+
+
+def sin16(a: int) -> int:
+    """sin of a 16-bit-turn angle, 1.14, from SINES."""
+    return SINES[(a >> 6) & 1023]
+
+
+def cos16(a: int) -> int:
+    return SINES[((a >> 6) + 256) & 1023]
+
+
+def foe_position(f) -> tuple:
+    """Where a foe is, world units."""
+    a = f[7] >> 4
+    return tuple(m16(c, a) >> 14 for c in f[1:4])
+
+
+def random_tangent(g: Game, d) -> tuple:
+    """A random unit direction across d (the prototype's tangent of a random vector): a random
+    vector, each coordinate in [-1, 1), less its part along d, normalised (drawn again if
+    nothing is left)."""
+    while True:
+        v = [(rand(g) >> 17) - 16384 for _ in range(3)]
+        c = dot28(v, d) >> 14
+        w = [a - (m16(c, b) >> 14) for a, b in zip(v, d)]
+        n = isqrt(dot28(w, w))
+        if n > 0:
+            return tuple(idiv(a << 14, n, 15) for a in w)
+
+
+def launch_foe(g: Game, kind: int, d, alt: int | None = None) -> int:
+    """A foe into the first free slot (none: none, -1), at d (1.14), heading a random way across
+    it (the prototype's launchFoe): a pod at 1.35-1.5 R, else 1.15-1.35 R (or alt, A16); its
+    phases at random; not yet seen. -> its slot."""
+    j = next((j for j, f in enumerate(g.foes) if f[0] == FREE_FOE), -1)
+    if j < 0:
+        return -1
+    h = random_tangent(g, d)
+    if alt is None:
+        alt = rand_range(g, POD_LOW, POD_LOW + POD_SPAN) if kind == POD else rand_range(g, FOE_LOW, FOE_LOW + FOE_SPAN)
+    ph = rand(g) >> 16
+    g.foes[j][:] = [kind, *d, *h, alt, alt, ph, ph, 0, 0, 0, 0]
+    g.seen[MAX_RAIDERS + j] = 0
+    return j
+
+
+def along(f, step) -> None:
+    """A foe a step (cos, sin 1.14) along its heading's great circle (the prototype's along):
+    d cos + h sin, renormalised; h cos - d sin, made across d again and renormalised."""
+    c, sn = step
+    d, h = f[1:4], f[4:7]
+    d1 = renormalise([(m16(a, c) + m16(b, sn)) >> 14 for a, b in zip(d, h)])
+    h1 = [(m16(b, c) - m16(a, sn)) >> 14 for a, b in zip(d, h)]
+    k = dot28(h1, d1) >> 14
+    h1 = renormalise([b - (m16(k, a) >> 14) for a, b in zip(d1, h1)])
+    f[1:4], f[4:7] = list(d1), list(h1)
+
+
+def step_of(a14: int) -> tuple:
+    """towards()'s step constants (cos 1.14, sin 1.14, cos 2.28) of a small angle (1.14 rad,
+    under 0.1): the series' first terms."""
+    q = m16(a14, a14)
+    return (1 << 14) - (q >> 15), a14, (1 << 28) - (q >> 1)
+
+
+def foes_frame(g: Game, world: World, ship) -> None:
+    """The foes (the prototype's updateFoes), slot by slot: each its flight (foe_moves), the
+    ground beneath it every GROUND_EVERY frames, kept FOE_CLEAR above it; flying into the
+    ship (not invulnerable): both destroyed. Planetoid's swarmer sound now and then while
+    swarmers are about. Then the mines (mines_frame); then, attacking from BAIT_FROM frames
+    into the level, a baiter every BAIT_EVERY while fewer than MAX_BAITERS are about."""
+    for j, f in enumerate(g.foes):
+        if f[0] == FREE_FOE:
+            continue
+        foe_moves(g, world, j, f, ship)
+        if (g.frame3 + j) % GROUND_EVERY == 0:
+            f[11] = world.radius(tuple(f[1:4])) * 16
+        f[7] = max(f[7], f[11] + FOE_CLEAR)
+        if ship is not None and flying(g) and g.invuln == 0:
+            off = [a - b for a, b in zip(foe_position(f), ship_point(ship))]
+            if dot28(off, off) < SHIP_HIT2:
+                kill_foe(g, j)
+                kill_ship(g, ship)
+    if any(f[0] == SWARMER for f in g.foes) and rand(g) < SWARM_SND_ODDS:
+        g.sounds |= 1 << SND_SWARMER
+    mines_frame(g, ship)
+    if g.phase == ATTACK and g.level_t > BAIT_FROM and ship is not None:
+        g.bait_t -= 1
+        if g.bait_t <= 0 and sum(f[0] == BAITER for f in g.foes) < MAX_BAITERS:
+            launch_baiter(g, world, ship)
+
+
+def launch_baiter(g: Game, world: World, ship) -> None:
+    """A baiter (the prototype's): from the nearest mothership present, BAIT_ALT high (none:
+    0.8 rad behind the ship, at its height); its station on a flank at random; its first
+    sweep 4-7 s on. (No free slot: none, and the next frame tries again.)"""
+    from . import flight_ref as F
+    u, h = F.hi(ship.u), F.hi(ship.h)
+    ships = [m for m in range(len(world.ms_dirs)) if g.present[m]]
+    if ships:
+        m = max(ships, key=lambda k: (dot28(world.ms_dirs[k], u), -k))
+        d, alt = tuple(world.ms_dirs[m]), BAIT_ALT
+    else:
+        d = renormalise([(m16(a, BAIT_BEHIND[0]) - m16(b, BAIT_BEHIND[1])) >> 14 for a, b in zip(u, h)])
+        alt = ship.alt
+    j = launch_foe(g, BAITER, d, alt)
+    if j < 0:
+        return
+    f = g.foes[j]
+    f[8] = 0                                        # (not near its station)
+    f[12] = BAIT_FLANK if rand(g) >> 31 else -BAIT_FLANK
+    f[14] = rand_range(g, BAIT_HOLD[0], BAIT_HOLD[1])
+    g.bait_t = BAIT_EVERY
+
+
+def foe_moves(g: Game, world: World, j: int, f, ship) -> None:
+    """A foe's flight, by its kind (the prototype's updateFoes)."""
+    from . import flight_ref as F
+    plan = plan_of(world, g.level)
+    kind = f[0]
+    if kind == BOMBER:
+        f[9] = (f[9] + BOMB_PH) & 0xFFFF
+        along(f, plan.bomb_step)
+        f[7] = f[8] + (m16(sin16(f[9]), BOMB_AMP) >> 14)
+        p = foe_position(f)
+        if g.seen[MAX_RAIDERS + j]:
+            lay_mine(g, p, ship)
+    elif kind == POD:
+        along(f, plan.pod_step)
+    elif kind == SWARMER:
+        f[9] = (f[9] + SWARM_PH) & 0xFFFF
+        if ship is not None:
+            u = F.hi(ship.u)
+            c28 = dot28(f[1:4], u)
+            if f[12] and c28 > SWARM_NEAR28:
+                f[12] = 0
+            if not f[12] and c28 < SWARM_TURN28:
+                f[12] = 1
+            if f[12]:
+                c = c28 >> 14
+                w = [a - (m16(c, b) >> 14) for a, b in zip(u, f[1:4])]
+                n = isqrt(dot28(w, w))
+                if n > 0:
+                    f[4:7] = [idiv(a << 14, n, 15) for a in w]
+        along(f, plan.swarm_step)
+        if ship is not None:
+            f[7] = clamp_step(ship.alt + (m16(sin16(f[9]), SWARM_AMP) >> 14), f[7], SWARM_CLIMB)
+            if f[12] and g.seen[MAX_RAIDERS + j]:
+                shoot_from(g, world, foe_position(f), SWARM_ODDS, ship)
+    elif kind == BAITER and ship is not None:
+        baiter_moves(g, world, j, f, ship)
+
+
+def baiter_moves(g: Game, world: World, j: int, f, ship) -> None:
+    """A baiter harrying (the prototype's, not ramming): a station off one of the ship's forward
+    flanks (BAIT_FLANK off the heading, BAIT_RANGE away, give or take BAIT_WOB), kept pace with
+    however fast it flies (at most its speed and BAIT_CATCH a frame), settling towards it (the
+    gap's BAIT_SETTLE a frame, plus the ship's speed); every 4-7 s on station, a sweep across in
+    front of the nose to the other flank (BAIT_SWEEP a frame); never nearer than BAIT_KEEP; at
+    the height of the ship's beam at its distance (beam_tilt), give or take BAIT_DZ; shooting,
+    if seen, on station or sweeping."""
+    from . import flight_ref as F
+    f[9] = (f[9] + BAIT_WOB_PH) & 0xFFFF
+    f[10] = (f[10] + BAIT_DZ_PH) & 0xFFFF
+    f[14] -= 1
+    near = f[8]                                     # (a baiter's base: its near flag)
+    if f[14] <= 0 and f[13] == 0 and near:
+        f[13] = -1 if f[12] > 0 else 1
+        f[14] = rand_range(g, BAIT_HOLD[0], BAIT_HOLD[1])
+    if f[13] != 0:
+        f[12] += f[13] * BAIT_SWEEP
+        if abs(f[12]) >= BAIT_FLANK and (f[12] > 0) == (f[13] > 0):
+            f[12], f[13] = f[13] * BAIT_FLANK, 0
+    h, side, u = ship_axes(ship)
+    cp, sp = cos16(f[12]), sin16(f[12])
+    dirn = [(m16(a, cp) + m16(b, sp)) >> 14 for a, b in zip(h, side)]
+    r = BAIT_RANGE + (m16(sin16(f[9]), BAIT_WOB) >> 14)
+    cr, sr = cos16(r), sin16(r)
+    target = renormalise([(m16(a, cr) + m16(b, sr)) >> 14 for a, b in zip(u, dirn)])
+    gap = min(isqrt((1 << 29) - 2 * dot28(f[1:4], target)), 32767)   # the chord (1.14 rad)
+    near = int(gap < BAIT_NEAR)
+    f[8] = near
+    spd = m16(abs(ship.speed), SPEED_K14) >> 14
+    step = min(spd + BAIT_CATCH, (m16(gap, BAIT_SETTLE) >> 15) + spd)
+    d = list(f[1:4])
+    towards_into(d, target, step_of(step))
+    c28 = dot28(d, u)
+    if c28 > BAIT_KEEP28:                           # too near: backed off to BAIT_KEEP
+        c = c28 >> 14
+        w = [a - (m16(c, b) >> 14) for a, b in zip(d, u)]
+        n = isqrt(dot28(w, w))
+        if n > 0:
+            wu = [idiv(a << 14, n, 15) for a in w]
+            d = list(renormalise([(m16(a, BAIT_KEEP[0]) + m16(b, BAIT_KEEP[1])) >> 14 for a, b in zip(u, wu)]))
+    f[1:4] = d
+    cos14, sin14 = beam_tilt(ship)
+    bdir = [(m16(a, cos14) + m16(b, sin14)) >> 14 for a, b in zip(h, u)]
+    start = ship_point(ship)
+    rel = [a - b for a, b in zip(foe_position(f), start)]
+    reach = min(isqrt(dot28(rel, rel)), BAIT_REACH)
+    bp = [a + (m16(c, reach) >> 14) for a, c in zip(start, bdir)]
+    want = isqrt(dot28(bp, bp)) * 16 + (m16(sin16(f[10]), BAIT_DZ) >> 14)
+    f[7] = clamp_step(want, f[7], BAIT_CLIMB)
+    if (near or f[13] != 0) and g.seen[MAX_RAIDERS + j]:
+        shoot_from(g, world, foe_position(f), SWEEP_ODDS if f[13] != 0 else BAIT_ODDS, ship)
+
+
+def towards_into(d: list, t, step) -> None:
+    d[:] = towards(d, t, step)
+
+
+def lay_mine(g: Game, p, ship) -> None:
+    """A bomber seen at p (world units) lays a mine, perhaps: the ship flying within SHOT_RANGE,
+    a mine's slot free, then with odds MINE_ODDS: a mine there, MINE_LIFE frames."""
+    slot = next((m for m in g.mines if m[3] == 0), None)
+    if slot is None or ship_gap(g, p, ship) is None:
+        return
+    if rand(g) >= MINE_ODDS:
+        return
+    slot[:] = [*p, MINE_LIFE]
+
+
+def mines_frame(g: Game, ship) -> None:
+    """Each mine, hanging still: a frame less; touching the flying ship (not invulnerable;
+    swept, as the bullets': shot_hits over the ship's step): gone, SCORE_SHOT, the ship
+    destroyed."""
+    now = ship_point(ship) if ship is not None else None
+    for m in g.mines:
+        if m[3] == 0:
+            continue
+        m[3] -= 1
+        if now is not None and flying(g) and g.invuln == 0 and shot_hits(m[0:3], m[0:3], g.ship_at, now):
+            m[3] = 0
+            g.score += SCORE_SHOT
+            kill_ship(g, ship)
+
+
+def kill_foe(g: Game, j: int) -> None:
+    """Foe j destroyed (the prototype's killFoe): the raiders' sounds, its burst (a pod's red,
+    magenta and white), Planetoid's score; a pod, however it dies, releases 5-12 swarmers where
+    it was, each heading a random way, rushing once 0.25 rad from the ship (into free slots: the
+    rest are lost)."""
+    f = g.foes[j]
+    kind = f[0]
+    g.sounds |= 1 << SND_HIT | 1 << SND_EXPLODE
+    p = foe_position(f)
+    explode(g, [c * 16 for c in p], *(POD_BURST if kind == POD else FOE_BURST))
+    g.score += FOE_SCORES[kind]
+    d, alt, ground = tuple(f[1:4]), f[7], f[11]
+    f[:] = [0] * FOE_WORDS
+    if kind == POD:
+        n = POD_SWARM_MIN + (rand(g) >> 29 & POD_SWARM_MASK)
+        for _ in range(n):
+            k = launch_foe(g, SWARMER, d, alt)
+            if k < 0:
+                break
+            g.foes[k][11] = ground
 
 
 def kill_ship(g: Game, ship) -> None:
@@ -1008,13 +1398,14 @@ BLOCK["HK"] = BLOCK["HDROP"] + 4 * NHUMANS
 # shot speed
 PLAN_AT = dict(SHIPS=0, INTERVAL=1, LEFT=2, FIRST=2 + NSHIPS, SEEK=2 + 2 * NSHIPS, CARRY=5 + 2 * NSHIPS,
                PATROL=8 + 2 * NSHIPS, CLIMB=11 + 2 * NSHIPS, CARRY_CLIMB=12 + 2 * NSHIPS, SHOOT=13 + 2 * NSHIPS,
-               SHOT_SPEED=14 + 2 * NSHIPS)
-PLAN_WORDS = 15 + 2 * NSHIPS
+               SHOT_SPEED=14 + 2 * NSHIPS, BOMBERS=15 + 2 * NSHIPS, PODS=16 + 2 * NSHIPS, BOMB_STEP=17 + 2 * NSHIPS,
+               POD_STEP=19 + 2 * NSHIPS, SWARM_STEP=21 + 2 * NSHIPS)
+PLAN_WORDS = 23 + 2 * NSHIPS
 
 
 def plan_words(p: Plan) -> list[int]:
     return [p.ships, p.interval, *p.left, *p.first, *p.seek, *p.carry, *p.patrol, p.climb, p.carry_climb,
-            p.shoot, p.shot_speed]
+            p.shoot, p.shot_speed, p.bombers, p.pods, *p.bomb_step, *p.pod_step, *p.swarm_step]
 
 
 def arm_immediate(v: int) -> bool:
@@ -1037,17 +1428,20 @@ BLOCK["SHRAP"] = section(BLOCK["SHRAP_AT"] + 12)
 BLOCK["BEAMS"] = section(BLOCK["SHRAP"] + 8 * NSHRAP)
 BLOCK["SOUNDS"] = section(BLOCK["BEAMS"] + 4 * BEAM_WORDS * MAX_BEAMS)
 BLOCK["LEVEL"] = section(BLOCK["SOUNDS"] + 4)
-for _k, _name in enumerate(("PHASE", "PHASE_T", "NEXT_LIFE", "MEN", "TALLIED", "BONUS")):
+for _k, _name in enumerate(("PHASE", "PHASE_T", "NEXT_LIFE", "MEN", "TALLIED", "BONUS", "LEVEL_T", "BAIT_T")):
     BLOCK[_name] = BLOCK["LEVEL"] + 4 * (_k + 1)
-BLOCK["LEFT"] = section(BLOCK["BONUS"] + 4)
+BLOCK["LEFT"] = section(BLOCK["BAIT_T"] + 4)
 BLOCK["PRESENT"] = section(BLOCK["LEFT"] + 4 * NSHIPS)
 BLOCK["SEEN"] = section(BLOCK["PRESENT"] + 4 * NSHIPS)
-BLOCK["SHOTS"] = section(BLOCK["SEEN"] + 4 * MAX_RAIDERS)
+BLOCK["SHOTS"] = section(BLOCK["SEEN"] + 4 * NSEEN)
 BLOCK["SHIP_AT"] = section(BLOCK["SHOTS"] + 4 * SHOT_WORDS * MAX_SHOTS)
-BLOCK_BYTES = BLOCK["SHIP_AT"] + 12
+BLOCK["FOES"] = section(BLOCK["SHIP_AT"] + 12)
+BLOCK["MINES"] = section(BLOCK["FOES"] + 4 * FOE_WORDS * MAX_FOES)
+BLOCK_BYTES = BLOCK["MINES"] + 4 * MINE_WORDS * MAX_MINES
 # (the level's scalars are only loaded and stored, at offsets: the rest are added too)
-assert all(arm_immediate(v) for k, v in BLOCK.items() if k not in ("PHASE", "PHASE_T", "NEXT_LIFE", "MEN", "TALLIED",
-                                                                   "BONUS"))
+_SCALARS = ("PHASE", "PHASE_T", "NEXT_LIFE", "MEN", "TALLIED", "BONUS", "LEVEL_T", "BAIT_T")
+assert all(arm_immediate(v) for k, v in BLOCK.items() if k not in _SCALARS)
+assert all(BLOCK[k] < 4096 for k in _SCALARS)
 
 
 def block_words(g: Game) -> list[int]:
@@ -1075,7 +1469,7 @@ def block_words(g: Game) -> list[int]:
     out += [0] * (BLOCK["SOUNDS"] // 4 - len(out))
     out.append(g.sounds)
     out += [0] * (BLOCK["LEVEL"] // 4 - len(out))
-    out += [g.level, g.phase, g.phase_t, g.next_life, g.men, g.tallied, g.bonus]
+    out += [g.level, g.phase, g.phase_t, g.next_life, g.men, g.tallied, g.bonus, g.level_t, g.bait_t]
     out += [0] * (BLOCK["LEFT"] // 4 - len(out))
     out += g.left
     out += [0] * (BLOCK["PRESENT"] // 4 - len(out))
@@ -1087,6 +1481,12 @@ def block_words(g: Game) -> list[int]:
         out += b
     out += [0] * (BLOCK["SHIP_AT"] // 4 - len(out))
     out += list(g.ship_at)
+    out += [0] * (BLOCK["FOES"] // 4 - len(out))
+    for f in g.foes:
+        out += f
+    out += [0] * (BLOCK["MINES"] // 4 - len(out))
+    for m in g.mines:
+        out += m
     return out
 
 
@@ -1119,20 +1519,25 @@ def game_from_words(words: list[int]) -> Game:
     k = at("BEAMS")
     g.beams = [list(words[k + BEAM_WORDS * j:k + BEAM_WORDS * (j + 1)]) for j in range(MAX_BEAMS)]
     g.sounds = words[at("SOUNDS")]
-    g.level, g.phase, g.phase_t, g.next_life, g.men, g.tallied, g.bonus = words[at("LEVEL"):at("LEVEL") + 7]
+    (g.level, g.phase, g.phase_t, g.next_life, g.men, g.tallied, g.bonus, g.level_t,
+     g.bait_t) = words[at("LEVEL"):at("LEVEL") + 9]
     g.left = list(words[at("LEFT"):at("LEFT") + NSHIPS])
     g.present = list(words[at("PRESENT"):at("PRESENT") + NSHIPS])
-    g.seen = list(words[at("SEEN"):at("SEEN") + MAX_RAIDERS])
+    g.seen = list(words[at("SEEN"):at("SEEN") + NSEEN])
     k = at("SHOTS")
     g.shots = [list(words[k + SHOT_WORDS * j:k + SHOT_WORDS * (j + 1)]) for j in range(MAX_SHOTS)]
     g.ship_at = tuple(words[at("SHIP_AT"):at("SHIP_AT") + 3])
+    k = at("FOES")
+    g.foes = [list(words[k + FOE_WORDS * j:k + FOE_WORDS * (j + 1)]) for j in range(MAX_FOES)]
+    k = at("MINES")
+    g.mines = [list(words[k + MINE_WORDS * j:k + MINE_WORDS * (j + 1)]) for j in range(MAX_MINES)]
     return g
 
 
 def write_asm_tables(dirpath, world: World) -> None:
     """game-tables.s for arm/game.s: the constants, the motherships (direction 1.14, dock
     world units, dock height A16, centre world units), the levels' plans, the humans' starts, the bob,
-    the bursts."""
+    the bursts, the foes' scores, the sines."""
     from pathlib import Path
     q = lambda v: ", ".join(str(c) for c in v)
     lines = ["@ Generated by phgame.game_ref.write_asm_tables: do not edit."]
@@ -1164,7 +1569,22 @@ def write_asm_tables(dirpath, world: World) -> None:
                   DELIVER=DELIVER, MAX_SHOTS=MAX_SHOTS, SHOT_BYTES=4 * SHOT_WORDS, SHOT_LIFE=SHOT_LIFE,
                   SHOT_ODDS=SHOT_ODDS, SHOT_RANGE=SHOT_RANGE, SHOT_RANGE2=SHOT_RANGE2, SHOT_HIT2=SHOT_HIT2,
                   SHOT_NEAR=SHOT_NEAR, SHOT_FAR=SHOT_FAR, SCORE_SHOT=SCORE_SHOT, SHIP_V_K=SHIP_V_K,
-                  SND_FIRE=SND_FIRE,
+                  SND_FIRE=SND_FIRE, SND_SWARMER=SND_SWARMER, NSEEN=NSEEN, MAX_FOES=MAX_FOES,
+                  FOE_BYTES=4 * FOE_WORDS, **{f"F_{k}": 4 * v for k, v in FOE_AT.items()},
+                  BOMBER=BOMBER, POD=POD, SWARMER=SWARMER, BAITER=BAITER, FOE_CLEAR=FOE_CLEAR,
+                  FOE_LOW=FOE_LOW, FOE_SPAN=FOE_SPAN, POD_LOW=POD_LOW, POD_SPAN=POD_SPAN, BOMB_AMP=BOMB_AMP,
+                  BOMB_PH=BOMB_PH, SWARM_AMP=SWARM_AMP, SWARM_PH=SWARM_PH, SWARM_CLIMB=SWARM_CLIMB,
+                  SWARM_NEAR28=SWARM_NEAR28, SWARM_TURN28=SWARM_TURN28, POD_SWARM_MIN=POD_SWARM_MIN,
+                  POD_SWARM_MASK=POD_SWARM_MASK, MAX_MINES=MAX_MINES, MINE_BYTES=4 * MINE_WORDS,
+                  MINE_LIFE=MINE_LIFE, MINE_ODDS=MINE_ODDS, SWARM_ODDS=SWARM_ODDS, BAIT_ODDS=BAIT_ODDS,
+                  SWEEP_ODDS=SWEEP_ODDS, SWARM_SND_ODDS=SWARM_SND_ODDS, MAX_BAITERS=MAX_BAITERS,
+                  BAIT_FROM=BAIT_FROM, BAIT_EVERY=BAIT_EVERY, BAIT_ALT=BAIT_ALT, BAIT_BEHIND_C=BAIT_BEHIND[0],
+                  BAIT_BEHIND_S=BAIT_BEHIND[1], BAIT_FLANK=BAIT_FLANK, BAIT_RANGE=BAIT_RANGE, BAIT_WOB=BAIT_WOB,
+                  BAIT_WOB_PH=BAIT_WOB_PH, BAIT_DZ=BAIT_DZ, BAIT_DZ_PH=BAIT_DZ_PH, BAIT_CLIMB=BAIT_CLIMB,
+                  BAIT_SWEEP=BAIT_SWEEP, BAIT_HOLD_LO=BAIT_HOLD[0], BAIT_HOLD_HI=BAIT_HOLD[1],
+                  BAIT_NEAR=BAIT_NEAR, BAIT_CATCH=BAIT_CATCH, BAIT_SETTLE=BAIT_SETTLE, SPEED_K14=SPEED_K14,
+                  BAIT_KEEP28=BAIT_KEEP28, BAIT_KEEP_C=BAIT_KEEP[0], BAIT_KEEP_S=BAIT_KEEP[1],
+                  BAIT_REACH=BAIT_REACH,
                   **{f"G_{k}": v for k, v in BLOCK.items()}, G_BYTES=BLOCK_BYTES)
     lines += [f"        .equ    {k}, {v}" for k, v in consts.items()]
     lines.append("g_ships:                                @ direction (1.14), dock (world), dock height (A16),")
@@ -1178,10 +1598,14 @@ def write_asm_tables(dirpath, world: World) -> None:
     lines.append("g_bob:")
     lines.append("        .word   " + q(BOB))
     lines.append("g_bursts:                               @ count, speed, colours (4 bytes, 0 past the last)")
-    for colours, n, base in (SHIP_BURST, RAIDER_BURST, HUMAN_BURST, DELIVERY_BURST, WARP_BURST):
+    for colours, n, base in (SHIP_BURST, RAIDER_BURST, HUMAN_BURST, DELIVERY_BURST, WARP_BURST, POD_BURST, FOE_BURST):
         cs = list(colours) + [0] * (4 - len(colours))
         lines.append(f"        .word   {n}, {base}")
         lines.append(f"        .byte   {q(cs)}")
+    lines.append("g_scores:                               @ each foe kind's score (FOE_SCORES; 0: none)")
+    lines.append("        .word   " + q([0] + [FOE_SCORES[k] for k in (BOMBER, POD, SWARMER, BAITER)]))
+    lines.append("g_sines:                                @ SINES: sin(2 pi k / 1024), 1.14")
+    lines += ["        .word   " + q(SINES[k:k + 16]) for k in range(0, 1024, 16)]
     Path(dirpath).mkdir(parents=True, exist_ok=True)
     (Path(dirpath) / "game-tables.s").write_text("\n".join(lines) + "\n")
 

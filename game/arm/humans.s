@@ -604,7 +604,7 @@ crossing:
 
 
 @ ---- the moving objects: the raiders and their captives, the humans moved, the
-@ bullets (objects_ref)
+@ bullets, the foes and the mines (objects_ref)
 
         .equ    OV_GAME, 0              @ the working variables (ov)
         .equ    OV_ZS, 4
@@ -624,10 +624,10 @@ crossing:
         .equ    OV_TOPY, 76
         .equ    OV_DIR, 80              @ -> the object's direction (1.14)
         .equ    OV_HI, 84               @ the human, in the humans' loop
-        .equ    OV_SEEN, 88             @ the next candidate's raider slot + 1 (0: not a raider)
+        .equ    OV_SEEN, 88             @ the next candidate's G_SEEN index + 1 (0: none)
         .equ    OV_BOXES, 92            @ the boxed pyramids' indices
         .equ    OC_BYTES, 40            @ a candidate: depth, left, top, n, point (3), x16, y16,
-                                        @ its raider slot + 1 (0: none)
+                                        @ its G_SEEN index + 1 (0: none)
         .equ    R_STATE, 0
         .equ    R_D, 4
         .equ    R_ALT, 16
@@ -639,16 +639,17 @@ crossing:
 @ object_sprites: R10 = the context (after render_frame), R11 = the squares,
 @ R9 -> the sprite list (humans' already on it, with their depths), R12 -> the
 @ radial index, R8 -> the game's block, R7 -> the flight block. Appends the
-@ raiders and captives, the humans moved and the bullets in sight, then sorts
-@ the list far to near (stably): as objects_ref.frame_sprites, but for the
-@ ship; and the game's G_SEEN: the raiders drawn. Corrupts R0-R8, R12.
+@ raiders and captives, the humans moved, the bullets, the foes and the mines in
+@ sight (the list at most OBJECT_ROOM), then sorts the list far to near
+@ (stably): as objects_ref.frame_sprites, but for the ship; and the game's
+@ G_SEEN: the raiders and foes drawn. Corrupts R0-R8, R12.
 object_sprites:
         stmfd   r13!, {r9, r10, r11, r14}
         ldr     r0, =brk                @ (no raiders drawn yet: bracket_lines')
         mov     r1, #0
         str     r1, [r0]
         add     r0, r8, #G_SEEN         @ (nor seen)
-        mov     r2, #MAX_RAIDERS
+        mov     r2, #NSEEN
 1:      str     r1, [r0], #4
         subs    r2, r2, #1
         bne     1b
@@ -824,7 +825,7 @@ o_shots:                                @ then the bullets: each its sprite, its
 1:      ldr     r0, =ov
         ldr     r1, [r0, #OV_HI]
         cmp     r1, #MAX_SHOTS
-        bhs     o_test
+        bhs     o_foes
         add     r2, r1, #1
         str     r2, [r0, #OV_HI]
         ldr     r2, [r0, #OV_GAME]
@@ -852,10 +853,103 @@ o_shots:                                @ then the bullets: each its sprite, its
         bl      add_candidate
         b       1b
 
+o_foes:                                 @ then the foes: each its kind's sprite, upright,
+        ldr     r0, =ov                 @ centred, its size step by its depth
+        mov     r1, #0
+        str     r1, [r0, #OV_HI]
+1:      ldr     r0, =ov
+        ldr     r1, [r0, #OV_HI]
+        cmp     r1, #MAX_FOES
+        bhs     o_mines
+        add     r2, r1, #1
+        str     r2, [r0, #OV_HI]
+        ldr     r2, [r0, #OV_GAME]
+        add     r2, r2, #G_FOES
+        mov     r3, #FOE_BYTES
+        qmul    r3, r3, r1, r4, r5
+        add     r12, r2, r3
+        ldr     r3, [r12]               @ its kind (0: none)
+        cmp     r3, #0
+        beq     1b
+        sub     r3, r3, #1              @ its first step's sprite
+        add     r3, r3, r3, lsl #1
+        add     r3, r3, #FOE_FIRST
+        str     r3, [r0, #OV_STEP]
+        ldr     r1, [r12, #F_ALT]       @ its point: along d, alt >> 4
+        mov     r1, r1, asr #4
+        add     r0, r12, #F_D
+        ldr     r2, =ov + OV_P
+        bl      along
+        bl      point_at                @ on the screen? -> R7 = iz
+        bne     1b
+        ldr     r0, =ov                 @ the raider's width there (16ths), as raider_step's
+        ldr     r0, [r0, #OV_ZS]
+        qmul    r0, r0, r7, r1, r2
+        mov     r0, r0, asr #15
+        ldr     r1, =sprite_sizes
+        ldr     r2, [r1, #2 * 16 + 8]   @ the ship's width
+        mov     r2, r2, lsl #4
+        qmul    r0, r0, r2, r3, r4
+        mov     r0, r0, asr #6
+        cmp     r0, #FOE_SMALLEST       @ (objects_ref.foe_step)
+        blt     1b
+        ldr     r1, =ov
+        ldr     r2, [r1, #OV_STEP]
+        cmp     r0, #FOE_HALF
+        addge   r2, r2, #1
+        cmp     r0, #FOE_ONE
+        addge   r2, r2, #1
+        str     r2, [r1, #OV_STEP]
+        bl      object_place            @ wholly, below the scanner?
+        bne     1b
+        ldr     r0, =ov                 @ (its G_SEEN index + 1)
+        ldr     r1, [r0, #OV_HI]
+        add     r1, r1, #MAX_RAIDERS
+        str     r1, [r0, #OV_SEEN]
+        ldr     r0, =ov + OV_P
+        bl      add_candidate
+        b       1b
+
+o_mines:                                @ then the mines, drawn as bullets
+        ldr     r0, =ov
+        mov     r1, #0
+        str     r1, [r0, #OV_HI]
+1:      ldr     r0, =ov
+        ldr     r1, [r0, #OV_HI]
+        cmp     r1, #MAX_MINES
+        bhs     o_test
+        add     r2, r1, #1
+        str     r2, [r0, #OV_HI]
+        ldr     r2, [r0, #OV_GAME]
+        add     r2, r2, #G_MINES
+        add     r2, r2, r1, lsl #4      @ (MINE_BYTES: 16)
+        ldr     r3, [r2, #12]           @ hanging?
+        cmp     r3, #0
+        beq     1b
+        ldmia   r2, {r3, r4, r5}        @ its point, world units
+        add     r2, r0, #OV_P
+        stmia   r2, {r3, r4, r5}
+        bl      point_at                @ on the screen?
+        bne     1b
+        ldr     r0, =ov
+        mov     r1, #BULLET_SPRITE
+        str     r1, [r0, #OV_STEP]
+        bl      object_place            @ wholly, below the scanner?
+        bne     1b
+        ldr     r0, =ov + OV_P
+        bl      add_candidate
+        b       1b
+        .ltorg
+
 o_test: ldr     r0, =ov                 @ the candidates in sight onto the list
         ldr     r12, =ocands
 1:      ldr     r1, [r0, #OV_CEND]
         cmp     r12, r1
+        bhs     o_sort
+        ldr     r1, =hv                 @ (the list full: no more)
+        ldr     r1, [r1, #HV_LIST]
+        ldr     r1, [r1]
+        cmp     r1, #OBJECT_ROOM
         bhs     o_sort
         stmfd   r13!, {r12}
         add     r0, r12, #16            @ its point, x16, y16
@@ -865,7 +959,7 @@ o_test: ldr     r0, =ov                 @ the candidates in sight onto the list
         ldmfd   r13!, {r12}
         cmp     r0, #0
         beq     2f
-        ldr     r0, [r12, #36]          @ a raider: seen
+        ldr     r0, [r12, #36]          @ a raider or foe: seen
         subs    r0, r0, #1
         ldrge   r1, =ov
         ldrge   r1, [r1, #OV_GAME]
@@ -2193,9 +2287,9 @@ hlist:  .space  8 * HUMANS
 human_states:                           @ -> the game's humans' states (0: on the ground), or 0
         .word   0
 sprite_depths:                          @ each sprite's depth (iz), alongside the sprite list
-        .space  4 * 32
+        .space  4 * MAX_SPRITES
 ov:     .space  OV_BOXES + 4 * NPYR
-ocands: .space  OC_BYTES * (MAX_RAIDERS + HUMANS + MAX_SHOTS)   @ (each human at most once)
+ocands: .space  OC_BYTES * (MAX_RAIDERS + HUMANS + MAX_SHOTS + MAX_FOES + MAX_MINES)   @ (each human at most once)
 otip:   .space  12
 opt:    .space  20                      @ a point's x16 y16, then the point
 ptmp:   .space  36                      @ a point's values: the order, then 8

@@ -233,6 +233,347 @@ def test_bullets_fly():
     assert g.shots == [[0] * GR.SHOT_WORDS] * GR.MAX_SHOTS
 
 
+def ahead_dir(s, ahead: float, side: float = 0.0) -> tuple:
+    """The direction (1.14) ``ahead`` rad in front of the ship (and ``side`` rad to its right)."""
+    u = [c / (1 << 28) for c in s.u]
+    h = [c / (1 << 28) for c in s.h]
+    r = [h[1] * u[2] - h[2] * u[1], h[2] * u[0] - h[0] * u[2], h[0] * u[1] - h[1] * u[0]]
+    d = [uc + hc * math.tan(ahead) + rc * math.tan(side) for uc, hc, rc in zip(u, h, r)]
+    n = math.sqrt(sum(c * c for c in d))
+    return tuple(round(c / n * (1 << 14)) for c in d)
+
+
+def foe_setup(level: int, alt: float = 1.3):
+    """A level's game attacking (its motherships present, launching nothing more for now),
+    the ship hovering at ``alt``, vulnerable; no foe yet."""
+    from phgame import flight_ref as F
+    rad, w = world()
+    g = GR.new_game(w)
+    GR.start_level(g, w, level)
+    plan = GR.plan_of(w, level)
+    g.phase, g.present = GR.ATTACK, [1 if m < plan.ships else 0 for m in range(3)]
+    g.left, g.spawn = [1 if m < plan.ships else 0 for m in range(3)], [10 ** 6] * 3
+    g.invuln = 0
+    return rad, w, g, F.Ship.start(alt=alt)
+
+
+def angle(a, b) -> float:
+    """The angle between two directions (any scale)."""
+    na, nb = math.sqrt(sum(c * c for c in a)), math.sqrt(sum(c * c for c in b))
+    return math.acos(max(-1.0, min(1.0, sum(x * y for x, y in zip(a, b)) / na / nb)))
+
+
+def test_foe_plans():
+    """Bombers from level 3 (min(5, n - 1)), pods from level 4 (min(3, n - 3)); their speeds
+    the prototype's (bombers 0.05 rad/s, pods 0.03, swarmers 0.22) scaled as the raiders';
+    the sines."""
+    rad, w = world()
+    assert [GR.plan_of(w, n).bombers for n in range(1, 11)] == [0, 0, 2, 3, 4, 5, 5, 5, 5, 5]
+    assert [GR.plan_of(w, n).pods for n in range(1, 11)] == [0, 0, 0, 1, 2, 3, 3, 3, 3, 3]
+    for n in (3, 6, 9):
+        p, speed = GR.plan_of(w, n), min(1.2, 0.5 + 0.1 * (n - 1))
+        for step, rate in ((p.bomb_step, 0.05), (p.pod_step, 0.03), (p.swarm_step, 0.22)):
+            assert abs(step[1] / (1 << 14) - rate * speed * GR.FRAME_DT) < 1e-4
+    assert GR.SINES[256] == 1 << 14 and GR.sin16(-GR.TURN16 // 4) == -(1 << 14) and GR.cos16(0) == 1 << 14
+    assert abs(GR.cos16(GR.TURN16 // 3) + (1 << 13)) <= 40      # (1024 steps)
+
+
+def test_foes_launched_and_holding_the_level():
+    """At the attack's start the level's bombers and pods leave the motherships in turn (level
+    3: 2 bombers; 4: 3 and a pod; 6: 5 and 3), at 1.15-1.35 R (pods 1.35-1.5), heading across
+    their direction; while one is about (or a swarmer) the level goes on; a baiter doesn't
+    hold it."""
+    rad, w = world()
+    for level, nb, npod in ((3, 2, 0), (4, 3, 1), (6, 5, 3)):
+        g = GR.new_game(w)
+        GR.start_level(g, w, level)
+        for _ in range(GR.WARP_FRAMES):
+            GR.game_frame(g, w)
+        assert g.phase == GR.ATTACK
+        assert sorted(f[0] for f in g.foes if f[0]) == [GR.BOMBER] * nb + [GR.POD] * npod
+        dirs = [tuple(w.ms_dirs[m]) for m in range(GR.plan_of(w, level).ships)]
+        for f in g.foes:
+            if f[0]:
+                assert min(angle(f[1:4], d) for d in dirs) < 0.01 and abs(GR.dot28(f[1:4], f[4:7])) < 1 << 17
+                lo, span = (GR.POD_LOW, GR.POD_SPAN) if f[0] == GR.POD else (GR.FOE_LOW, GR.FOE_SPAN)
+                assert lo <= f[8] <= lo + span
+        near = lambda f: min(range(len(dirs)), key=lambda m: angle(f[1:4], dirs[m]))
+        assert {near(f) for f in g.foes if f[0] == GR.BOMBER} == set(range(len(dirs)))   # from each in turn
+    g.left, g.raiders = [0, 0, 0], [GR.Raider() for _ in range(GR.MAX_RAIDERS)]
+    for kind in (GR.BOMBER, GR.POD, GR.SWARMER):
+        for f in g.foes:
+            f[:] = [0] * GR.FOE_WORDS
+        GR.launch_foe(g, kind, w.ms_dirs[0])
+        GR.level_frame(g, w)
+        assert g.phase == GR.ATTACK, kind
+    g.foes[0][0] = GR.BAITER
+    GR.level_frame(g, w)
+    assert g.phase == GR.DEPART
+    GR.launch_foe(g, GR.POD, w.ms_dirs[0])
+    GR.start_tally(g)
+    assert not any(f[0] for f in g.foes)
+
+
+def test_bombers_fly_and_lay_mines():
+    """A bomber flies a great circle at its level's speed (0.05 rad/s scaled), its height on a
+    sine about its own (0.08 R at 0.8 rad/s); seen, and within 1 R of the flying ship, it lays
+    mines (the prototype's shotOdds(60) / 4 a frame) where it is, at most three, each hanging
+    still for 8 s; unseen, none."""
+    rad, w, g, s = foe_setup(3)
+    j = GR.launch_foe(g, GR.BOMBER, ahead_dir(s, 0.2))
+    f = g.foes[j]
+    start, base, alts = tuple(f[1:4]), f[8], []
+    frames = round(2 * math.pi / 0.8 / GR.FRAME_DT)
+    for _ in range(frames):
+        GR.foes_frame(g, w, s)
+        alts.append(f[7])
+    assert not any(m[3] for m in g.mines)                            # (unseen)
+    assert abs(angle(start, f[1:4]) - 0.05 * 0.7 * frames * GR.FRAME_DT) < 0.003
+    assert abs(max(alts) - base - GR.BOMB_AMP) < 300 and abs(min(alts) - base + GR.BOMB_AMP) < 300
+    g.seen[GR.MAX_RAIDERS + j] = 1
+    laid = []
+    for t in range(1000):
+        before = [m[3] for m in g.mines]
+        GR.foes_frame(g, w, s)
+        for k, m in enumerate(g.mines):
+            if before[k] == 0 and m[3] == GR.MINE_LIFE - 1:            # (a frame on, already)
+                laid.append(t)
+                assert tuple(m[0:3]) == GR.foe_position(f)
+        if all(m[3] for m in g.mines):
+            break
+    assert len(laid) == GR.MAX_MINES and laid[-1] < 3 * 3 / (GR.MINE_ODDS / 2 ** 32)
+    assert abs(GR.MINE_ODDS / 2 ** 32 - 60 / 256 * 50 / 6 * 0.08 / 4) < 1e-9
+    held = [list(m) for m in g.mines]
+    for _ in range(10):
+        GR.foes_frame(g, w, s)
+    assert [m[0:3] for m in g.mines] == [m[0:3] for m in held]       # still, and no more
+    assert [m[3] for m in g.mines] == [m[3] - 10 for m in held]
+    f[:] = [0] * GR.FOE_WORDS
+    for _ in range(GR.MINE_LIFE):
+        GR.foes_frame(g, w, s)
+    assert not any(m[3] for m in g.mines)
+
+
+def test_a_mine_kills_the_ship():
+    """The ship flying through a mine between frames (swept: within 0.025 R of its step): 25,
+    then its death; not while invulnerable; a mine beside its path, nothing."""
+    from phgame import flight_ref as F
+    from phgame.radial_ref import radius
+    rad, w, g, s = foe_setup(3)
+    for _ in range(80):                                 # at full speed
+        F.tick(s, F.KEY_THRUST, lambda d: radius(rad, d))
+    side = GR.ship_axes(s)[1]
+    for invuln in (3, 0):
+        g.invuln, g.score = invuln, 0
+        g.ship_at = GR.ship_point(s)
+        for _ in range(2):
+            F.tick(s, F.KEY_THRUST, lambda d: radius(rad, d))
+        mid = [(a + b) // 2 for a, b in zip(g.ship_at, GR.ship_point(s))]
+        assert math.dist(g.ship_at, GR.ship_point(s)) > 0.025 * GR.S            # (a step longer than the reach)
+        g.mines[0][:] = mid + [50]
+        g.mines[1][:] = [a + (c * round(0.05 * GR.S) >> 14) for a, c in zip(mid, side)] + [50]
+        GR.mines_frame(g, s)
+        assert g.mines[1][3] == 49
+        if invuln:
+            assert g.mines[0][3] == 49 and g.dead == 0
+    assert g.mines[0][3] == 0 and g.score == GR.SCORE_SHOT and g.dead == GR.DEAD_FRAMES
+
+
+def test_pods_burst_into_swarmers():
+    """A pod drifts (0.03 rad/s scaled); however it dies (shot: 1000; rammed) it releases 5-12
+    swarmers where it was, heading every way, into the free slots (the rest lost); its burst
+    red, magenta and white."""
+    rad, w, g, s = foe_setup(4)
+    j = GR.launch_foe(g, GR.POD, ahead_dir(s, 0.4))
+    start = tuple(g.foes[j][1:4])
+    for _ in range(100):
+        GR.foes_frame(g, w, s)
+    assert abs(angle(start, g.foes[j][1:4]) - 0.03 * 0.8 * 100 * GR.FRAME_DT) < 0.002
+    counts = set()
+    for _ in range(40):
+        for f in g.foes:
+            f[:] = [0] * GR.FOE_WORDS
+        j = GR.launch_foe(g, GR.POD, ahead_dir(s, 0.4))
+        d, alt = tuple(g.foes[j][1:4]), g.foes[j][7]
+        g.score = 0
+        GR.kill_foe(g, j)
+        swarmers = [f for f in g.foes if f[0] == GR.SWARMER]
+        counts.add(len(swarmers))
+        assert g.score == 1000 and all(tuple(f[1:4]) == d and f[7] == alt and f[12] == 0 for f in swarmers)
+        assert len({tuple(f[4:7]) for f in swarmers}) == len(swarmers)
+    assert min(counts) == 5 and max(counts) == 12
+    colours = {p[7] for p in g.particles if p[6]}
+    assert colours == {GR.RED, GR.MAGENTA, GR.WHITE}
+    for f in g.foes:                                    # the slots nearly full
+        f[:] = [0] * GR.FOE_WORDS
+    for _ in range(GR.MAX_FOES - 2):
+        GR.launch_foe(g, GR.BOMBER, w.ms_dirs[0])
+    GR.kill_foe(g, GR.launch_foe(g, GR.POD, ahead_dir(s, 0.4)))
+    assert sum(f[0] == GR.SWARMER for f in g.foes) == 2 and all(f[0] for f in g.foes)
+    for f in g.foes:                                    # rammed
+        f[:] = [0] * GR.FOE_WORDS
+    GR.launch_foe(g, GR.POD, ahead_dir(s, 0.0), s.alt)
+    lives, score = g.lives, g.score
+    GR.foes_frame(g, w, s)
+    assert g.lives == lives - 1 and g.dead == GR.DEAD_FRAMES and g.score == score + 1000
+    assert sum(f[0] == GR.SWARMER for f in g.foes) >= 5
+
+
+def test_swarmers_swing_through_and_shoot():
+    """Swarmers rush the ship (0.22 rad/s scaled), past it, on to 0.25 rad and back, about its
+    height; shooting as they come (Planetoid's 30/256 a tick), if seen; Planetoid's swarmer
+    sound now and then (15/256 a tick); flying into the ship destroys both (250)."""
+    rad, w, g, s = foe_setup(6)
+    g.invuln = 10 ** 6
+    j = GR.launch_foe(g, GR.SWARMER, ahead_dir(s, 0.4), round(1.2 * GR.A16))
+    f = g.foes[j]
+    offs, comings, sounds = [], set(), 0
+    for _ in range(400):
+        g.sounds = 0
+        GR.foes_frame(g, w, s)
+        offs.append(angle(f[1:4], s.u))
+        comings.add(f[12])
+        sounds += bool(g.sounds & 1 << GR.SND_SWARMER)
+    assert max(offs[50:]) < 0.27 and min(offs) < 0.04 and comings == {0, 1}
+    assert sum(1 for a, b in zip(offs, offs[1:]) if a < 0.03 <= b) >= 3          # its swings
+    assert abs(f[7] - s.alt) <= GR.SWARM_AMP + GR.SWARM_CLIMB
+    p = GR.SWARM_SND_ODDS / 2 ** 32
+    assert 0.4 * 400 * p < sounds < 2 * 400 * p
+    assert not any(b[6] for b in g.shots)                                       # (unseen)
+    g.seen[GR.MAX_RAIDERS + j] = 1
+    fired = 0
+    for _ in range(3000):
+        coming = f[12]
+        GR.foes_frame(g, w, s)
+        if any(b[6] for b in g.shots):
+            assert coming or f[12]
+            fired += 1
+            for b in g.shots:
+                b[6] = 0
+    p = GR.SWARM_ODDS / 2 ** 32
+    assert 0.2 * 3000 * p < fired < 0.9 * 3000 * p, fired           # (coming, and within 1 R)
+    g.invuln, f[1:4], f[7], f[12] = 0, [c >> 14 for c in s.u], s.alt, 0
+    score, lives = g.score, g.lives
+    GR.foes_frame(g, w, s)
+    assert f[0] == GR.FREE_FOE and g.lives == lives - 1 and g.score == score + 250
+
+
+def test_baiters_harry():
+    """From 3 minutes into a level, attacking, a baiter every 10 s, three at most, from the
+    nearest mothership present: each takes a station off a forward flank (0.95 rad off the
+    heading, 0.2 rad away), keeps pace however fast the ship flies, sweeps across in front of
+    its nose to the other flank every 4-7 s on station, never nearer than 0.12 rad, at the
+    height of the beam at its distance; it shoots, if seen, on station or sweeping."""
+    from phgame import flight_ref as F
+    from phgame.live import demo_keys
+    from phgame.radial_ref import radius
+    rad, w, g, s = foe_setup(2)
+    g.invuln = 10 ** 6
+    g.level_t = GR.BAIT_FROM - 5
+    ground = radius(rad, F.hi(s.u))
+    launched, bearings, sweeps, offs, below, fired = [], [], 0, [], [], 0
+    for t in range(1600):
+        keys = demo_keys(2 * t) if t > 700 else 0
+        for _ in range(2):
+            ground = F.tick(s, keys, lambda d: radius(rad, d))
+        if t == 800:
+            g.seen = [1] * GR.NSEEN
+        before = [list(f) for f in g.foes]
+        GR.game_frame(g, w, s, ground, keys)
+        fired += any(b[6] for b in g.shots)
+        for b in g.shots:
+            b[6] = 0
+        h, side, u = GR.ship_axes(s)
+        for f0, f in zip(before, g.foes):
+            if f[0] != GR.BAITER:
+                continue
+            if f0[0] == GR.FREE_FOE:
+                launched.append(t)
+                nearest = max(range(2), key=lambda m: GR.dot28(w.ms_dirs[m], u))
+                assert tuple(f0[1:4]) == (0, 0, 0) and abs(f[12]) == GR.BAIT_FLANK
+                assert angle(f[1:4], w.ms_dirs[nearest]) < 0.1
+                continue
+            off = angle(f[1:4], s.u)
+            if t > 300:
+                offs.append(off)
+            sweeps += f0[13] == 0 and f[13] != 0
+            if f[8] and f[13] == 0:                     # on station
+                bearings.append(abs(math.atan2(GR.dot28(f[1:4], side), GR.dot28(f[1:4], h))))
+                cos14, sin14 = GR.beam_tilt(s)
+                reach = off * s.alt / GR.A16
+                beam = math.hypot(s.alt / GR.A16 + reach * sin14 / (1 << 14), reach * cos14 / (1 << 14))
+                below.append(f[7] / GR.A16 - beam)
+    assert launched[:3] == [5, 5 + GR.BAIT_EVERY, 5 + 2 * GR.BAIT_EVERY] and len(launched) == 3
+    assert min(offs) >= 0.1195 and 0.16 < sum(offs) / len(offs) < 0.22
+    assert 0.85 < sum(bearings) / len(bearings) < 1.05
+    assert sweeps >= 12
+    assert max(abs(b) for b in below) < 0.03                             # at the beam's height
+    assert fired > 20 and not any(b[6] for b in g.shots)
+
+
+def on_beam(s, t: float) -> tuple:
+    """(direction 1.14, height A16) of the point ``t`` R along the ship's beam."""
+    cos14, sin14 = GR.beam_tilt(s)
+    u, h = [c / (1 << 28) for c in s.u], [c / (1 << 28) for c in s.h]
+    a = s.alt / GR.A16
+    p = [uc * a + t * (hc * cos14 + uc * sin14) / (1 << 14) for uc, hc in zip(u, h)]
+    n = math.sqrt(sum(c * c for c in p))
+    return tuple(round(c / n * (1 << 14)) for c in p), round(n * GR.A16)
+
+
+def test_the_laser_hits_foes():
+    """The laser's beam destroys the nearest raider or foe along it (Planetoid's scores: a
+    bomber 250, a baiter 150), stopping there; a raider of equals."""
+    rad, w, g, s = foe_setup(4)
+    for kind, score in ((GR.BOMBER, 250), (GR.BAITER, 150), (GR.SWARMER, 250), (GR.POD, 1000)):
+        for f in g.foes:
+            f[:] = [0] * GR.FOE_WORDS
+        far = GR.launch_foe(g, kind, *on_beam(s, 0.3))
+        near = GR.launch_foe(g, GR.BOMBER, *on_beam(s, 0.15))
+        g.foes[near][0] = kind
+        g.score = 0
+        assert GR.fire_laser(g, w, s)
+        for _ in range(6):
+            GR.beams_frame(g)
+        assert g.foes[near][0] == (GR.SWARMER if kind == GR.POD else GR.FREE_FOE)    # (a pod's swarmers)
+        assert g.foes[far][0] == kind and g.score == score
+        assert abs(g.beams[0][6] - 0.15 * GR.S) < 0.005 * GR.S
+        g.beams[0][9] = 0
+    r = g.raiders[5]
+    for f in g.foes:
+        f[:] = [0] * GR.FOE_WORDS
+    j = GR.launch_foe(g, GR.BOMBER, *on_beam(s, 0.2))
+    r.state, r.d, r.alt, r.phase = GR.PATROL, tuple(g.foes[j][1:4]), g.foes[j][7], 0
+    GR.fire_laser(g, w, s)
+    for _ in range(6):
+        GR.beams_frame(g)
+    assert r.state == GR.FREE and g.foes[j][0] == GR.BOMBER
+
+
+def test_foe_contacts():
+    """The scanner shows the foes as the prototype: bombers magenta, pods and swarmers red,
+    baiters green."""
+    from phgame import hud_ref as HUD
+    from phgame import motherships_ref as MS
+    rad, w, g, s = foe_setup(6)
+    doc = json.loads(GEOMETRY_FILEPATH.read_text())
+    centres = HUD.ms_centres(MS.build(doc))
+
+    def sticks():
+        items = HUD.hud_items(g, s, 1000, centres)
+        return items, {c: sum(1 for cc, l in items if cc == c and l[0] == l[2] and 40 < l[0] < 120)
+                       for c in (HUD.MAGENTA, HUD.RED, HUD.GREEN)}
+    _, none = sticks()
+    for k, kind in enumerate((GR.BOMBER, GR.POD, GR.SWARMER, GR.BAITER)):
+        GR.launch_foe(g, kind, ahead_dir(s, 0.1 * k + 0.1), s.alt)
+    items, some = sticks()
+    assert {c: some[c] - none[c] for c in some} == {HUD.MAGENTA: 1, HUD.RED: 2, HUD.GREEN: 1}
+    colours = [c for c, _ in items]
+    order = [c for k, c in enumerate(colours) if k == 0 or colours[k - 1] != c]
+    m = order.index(HUD.MAGENTA)                                # (the contacts: by colour, after the altimeter's)
+    assert order[m:m + 3] == [HUD.MAGENTA, HUD.RED, HUD.GREEN]
+
+
 def test_block_round_trip():
     rad, w = world()
     g = GR.new_game(w)
@@ -329,7 +670,7 @@ def scenario_levels(rad, w):
 
 scenario_levels.quick = True
 scenario_levels.frames = 3000
-scenario_levels.seen = lambda f: [1] * GR.MAX_RAIDERS      # (every raider seen: level 1's still never shoot)
+scenario_levels.seen = lambda f: [1] * GR.NSEEN      # (every raider seen: level 1's still never shoot)
 
 
 def scenario_fire(rad, w):
@@ -352,7 +693,7 @@ def scenario_fire(rad, w):
     return g, s, lambda f: 0
 
 
-scenario_fire.seen = lambda f: [(f // 50 + k) % 2 for k in range(GR.MAX_RAIDERS)]
+scenario_fire.seen = lambda f: [(f // 50 + k) % 2 for k in range(GR.NSEEN)]
 
 
 def scenario_flak(rad, w):
@@ -366,7 +707,58 @@ def scenario_flak(rad, w):
     return g, s, lambda f: demo_keys(2 * f)
 
 
-scenario_flak.seen = lambda f: [1] * GR.MAX_RAIDERS
+scenario_flak.seen = lambda f: [1] * GR.NSEEN
+
+
+def scenario_bombers(rad, w):
+    """Level 3, every foe seen: its two bombers launched at the attack's start, and another a
+    little ahead of the ship at its height, laying mines, and a mine in its path; the ship
+    hovers, then flies on (into the mine); again after its return."""
+    from phgame import flight_ref as F
+    g = GR.new_game(w)
+    GR.start_level(g, w, 3)
+    s = F.Ship.start(alt=1.25)
+    g.invuln = 0
+    GR.launch_foe(g, GR.BOMBER, ahead_dir(s, 0.06, 0.03), s.alt)
+    g.mines[0][:] = [a + (c * round(0.1 * GR.S) >> 14) for a, c in zip(GR.ship_point(s), F.hi(s.h))] + [GR.MINE_LIFE]
+    return g, s, lambda f: F.KEY_THRUST if 30 < f % 300 < 200 else 0
+
+
+scenario_bombers.seen = lambda f: [1] * GR.NSEEN
+
+
+def scenario_pods(rad, w):
+    """Level 4, every foe seen: a pod on the ship's beam and the laser held: it bursts into
+    swarmers, which swing through and back, shooting and ramming; the ship hovers."""
+    from phgame import flight_ref as F
+    g = GR.new_game(w)
+    GR.start_level(g, w, 4)
+    s = F.Ship.start(alt=1.3)
+    g.invuln = 0
+    GR.launch_foe(g, GR.POD, *on_beam(s, 0.3))
+    return g, s, lambda f: GR.KEY_FIRE if 30 <= f < 60 or f % 200 < 20 else 0
+
+
+scenario_pods.seen = lambda f: [1] * GR.NSEEN
+
+
+def scenario_baiters(rad, w):
+    """Level 2 lingering (3 minutes in), every foe seen, the ship flying the demo route and
+    firing now and then: baiters launched from the nearest mothership, taking their stations,
+    sweeping, shooting, some shot."""
+    from phgame import flight_ref as F
+    from phgame.live import demo_keys
+    g = GR.new_game(w)
+    GR.start_level(g, w, 2)
+    g.level_t = GR.BAIT_FROM - 20
+    s = F.Ship.start(alt=1.3)
+
+    def keys(f):
+        return (demo_keys(2 * f) if f > 300 else 0) | (GR.KEY_FIRE if f % 60 < 30 else 0)
+    return g, s, keys
+
+
+scenario_baiters.seen = lambda f: [1] * GR.NSEEN
 
 
 def scenario_restore(rad, w):
@@ -388,13 +780,18 @@ def scenario_restore(rad, w):
 
 def shot_events(g: GR.Game, w, before: list, score: int, dead: int) -> set:
     """What the frame did to the bullets (before: their slots before it): ("shot", level, by
-    a raider seen), ("hit",), ("expired",), ("terrain",), ("far",)."""
+    a raider seen), ("foe shot", by a foe seen), ("hit",), ("expired",), ("terrain",),
+    ("far",)."""
     out = set()
     for b0, b1 in zip(before, g.shots):
         if b0[6] == 0 and b1[6] > 0:
             p16 = [a - v for a, v in zip(b1[0:3], b1[3:6])]
             by = [k for k, r in enumerate(g.raiders) if [c * 16 for c in GR.position(r)] == p16]
-            out.add(("shot", g.level, bool(by) and all(g.seen[k] for k in by)))
+            foes = [GR.MAX_RAIDERS + j for j, f in enumerate(g.foes) if f[0] and angle(f[1:4], p16) < 0.02]
+            if by:
+                out.add(("shot", g.level, all(g.seen[k] for k in by)))
+            elif foes:                                 # (its shooter not since destroyed)
+                out.add(("foe shot", any(g.seen[k] for k in foes)))
             assert b1[6] == GR.SHOT_LIFE - 1 and g.sounds & 1 << GR.SND_FIRE
         elif b0[6] > 0 and b1[6] == 0:
             p = [c >> 4 for c in b1[0:3]]
@@ -411,7 +808,8 @@ def shot_events(g: GR.Game, w, before: list, score: int, dead: int) -> set:
 
 
 @pytest.mark.parametrize("scenario", [scenario_play, scenario_collide, scenario_rescue, scenario_shoot,
-                                      scenario_levels, scenario_restore, scenario_fire, scenario_flak])
+                                      scenario_levels, scenario_restore, scenario_fire, scenario_flak,
+                                      scenario_bombers, scenario_pods, scenario_baiters])
 def test_scenarios(scenario):
     """The scenarios do what they are for, in the reference."""
     from phgame import flight_ref as F
@@ -427,6 +825,7 @@ def test_scenarios(scenario):
         if hasattr(scenario, "seen"):
             g.seen = scenario.seen(f + 1)
         before, score, dead = [list(b) for b in g.shots], g.score, g.dead
+        mines = [list(m) for m in g.mines]
         GR.game_frame(g, w, s, ground, keys(f))
         seen |= shot_events(g, w, before, score, dead)
         assert sum(b[6] > 0 for b in g.shots) <= GR.MAX_SHOTS
@@ -436,7 +835,14 @@ def test_scenarios(scenario):
         seen |= {("beam", any(b[9] for b in g.beams))}
         seen |= {("particles", any(p[6] for p in g.particles)), ("level", g.level, g.phase)}
         seen |= {("reward", bool(g.sounds & 1 << GR.SND_REWARD))}
+        seen |= {("foe", f[0]) for f in g.foes} | {("mine", any(m[3] for m in g.mines))}
+        seen |= {("swarmer sound", bool(g.sounds & 1 << GR.SND_SWARMER))}
+        seen |= {("sweep", f[13] != 0) for f in g.foes if f[0] == GR.BAITER}
+        if any(m0[3] > 1 and m1[3] == 0 for m0, m1 in zip(mines, g.mines)):
+            seen.add(("mine hit",))
+        assert all(m[3] <= GR.MINE_LIFE for m in g.mines) and sum(f[0] == GR.BAITER for f in g.foes) <= 3
     fired = {e for e in seen if e[0] == "shot"}
+    assert all(by_seen for _, by_seen in {e for e in seen if e[0] == "foe shot"})
     assert all(by_seen for _, _, by_seen in fired), fired     # only from raiders seen
     assert all(level >= 2 for _, level, _ in fired), fired    # and never at level 1
     if scenario is scenario_levels:
@@ -446,6 +852,13 @@ def test_scenarios(scenario):
         assert ("hit",) in seen and g.lives < GR.LIVES and g.score >= GR.SCORE_SHOT, seen
     elif scenario is scenario_flak:
         assert {("expired",), ("terrain",), ("far",)} <= seen and len(fired) == 1, seen
+    elif scenario is scenario_bombers:
+        assert {("foe", GR.BOMBER), ("mine", True), ("mine hit",)} <= seen and g.lives < GR.LIVES - 1, seen
+    elif scenario is scenario_pods:
+        assert {("foe", GR.SWARMER), ("foe shot", True), ("swarmer sound", True)} <= seen, seen
+        assert g.score >= 1000 and g.lives < GR.LIVES
+    elif scenario is scenario_baiters:
+        assert {("foe", GR.BAITER), ("sweep", True), ("foe shot", True)} <= seen and g.score >= 150, (g.score, seen)
     elif scenario is scenario_restore:
         assert {("level", 4, GR.TALLY), ("level", 5, GR.ATTACK), ("reward", True)} <= seen
         assert g.level == 5 and g.lives == 4 and any(r.state != GR.FREE for r in g.raiders)
@@ -465,7 +878,8 @@ def test_scenarios(scenario):
 @pytest.mark.emulator
 @pytest.mark.skipif(not os.environ.get("BEEBIUM_AES_SERVER"), reason="BEEBIUM_AES_SERVER not set")
 @pytest.mark.parametrize("scenario", [None, scenario_play, scenario_collide, scenario_rescue, scenario_shoot,
-                                      scenario_levels, scenario_restore, scenario_fire, scenario_flak])
+                                      scenario_levels, scenario_restore, scenario_fire, scenario_flak,
+                                      scenario_bombers, scenario_pods, scenario_baiters])
 def test_arm_matches_the_reference(tmp_path, capsys, scenario):
     """The ARM's game frame and the reference's, frame by frame: their blocks, and the ship's
     fields a return sets. (No scenario: the game without a ship.)"""
@@ -505,7 +919,7 @@ def test_arm_matches_the_reference(tmp_path, capsys, scenario):
                 bench.poke(flight_address, struct.pack(f"<{len(fw)}i", *fw))
             if hasattr(scenario, "seen"):              # (as the frame's drawing would have them)
                 g.seen = scenario.seen(f)
-                bench.poke(block_address + GR.BLOCK["SEEN"], struct.pack(f"<{GR.MAX_RAIDERS}i", *g.seen))
+                bench.poke(block_address + GR.BLOCK["SEEN"], struct.pack(f"<{GR.NSEEN}i", *g.seen))
             t = bench.run(b, "game_entry", "game_done", timeout=30, r1=blob_address, r2=flight_address if s else 0,
                           r11=squares, r12=block_address, r13=stack)
             GR.game_frame(g, w, s, ground, keys(f - 1) if s else 0)

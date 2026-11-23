@@ -108,11 +108,65 @@ def game_sprites(data: dict | None = None) -> list[Sprite]:
     their six size steps; the sixth's variants overflow the host's 256 bytes), the score
     popups' 2 (85, 86: 250, 500), the shrapnel's block (87: Planetoid's imgShrapnel, 2 x 4,
     in METAL), the aiming reticle (88), the tally's (89-102: tally_sprites), the raiders'
-    bullet (103: Planetoid's imgKugel)."""
+    bullet (103: Planetoid's imgKugel; the mines' too), Planetoid's bomber, pod, swarmer and
+    baiter in three size steps each (104-115: foe_sprites)."""
     data = data or load()
     return (ship_sprites(data) + [trimmed(data["human"][k][r]) for k in range(3) for r in range(ROTATIONS)]
             + [trimmed(data["raider"][k][r]) for k in range(5) for r in range(ROTATIONS)] + popup_sprites()
-            + [Sprite(2, 4, 1, 2, [[METAL] * 2] * 4)] + [reticle()] + tally_sprites() + [bullet()])
+            + [Sprite(2, 4, 1, 2, [[METAL] * 2] * 4)] + [reticle()] + tally_sprites() + [bullet()]
+            + foe_sprites())
+
+
+# Acornsoft Planetoid's other enemies, at its size (e00.asm imgBomber, imgPod, imgSwarmer, imgBaiter,
+# column-major; the prototype's PSPRITES, its swarmer and baiter as decoded again), in its
+# logical colours: 1-3 its rotating colours, 4 its flashing one, 8 opaque black, 9-f red, green,
+# yellow, blue, magenta, cyan, white
+FOE_IMAGES = {
+    "bomber": [".ddddd", "11111d", "12221d", "12321d", "12321d", "12221d", "11111.", "11111."],
+    "pod": ["..9...", ".494..", ".494..", "99999.", "99999.", ".494..", ".494..", "..9..."],
+    "swarmer": ["..9...", ".999..", "9b9b9.", ".999.."],
+    "baiter": ["..aaaaaa..", ".a888888a.", "abb8bb8bba", ".aaaaaaaa."],
+}
+# Planetoid's to ours (the prototype's pSpriteColour): its rotating 1-3 our 9-11 (which the host
+# cycles red, yellow, blue, as the popups'), its flashing 4 our 12 (FLASH), 8 opaque black, its
+# fixed 9-15 our 1-7
+FOE_COLOURS = {1: 9, 2: 10, 3: 11, 4: 12, 8: 8, **{c: c - 8 for c in range(9, 16)}}
+
+
+FOE_STEPS = 3                   # half, Planetoid's own size, double (the prototype's PSTEPS)
+
+
+def foe_step_image(rows: list[str], step: int) -> list[str]:
+    """An image at a size step (the prototype's pSpriteStep): 1 as it is; 2 each pixel 2 x 2;
+    0 (half) each 2 x 2 block its first pixel in the order (j, i), (j, i+1), (j+1, i),
+    (j+1, i+1), else none (odd sizes: the partial blocks)."""
+    if step == 1:
+        return rows
+    if step == 2:
+        return [r for row in rows for r in ("".join(c + c for c in row),) * 2]
+    out = []
+    for j in range(0, len(rows), 2):
+        row = ""
+        for i in range(0, len(rows[j]), 2):
+            block = [rows[jj][ii] for jj, ii in ((j, i), (j, i + 1), (j + 1, i), (j + 1, i + 1))
+                     if jj < len(rows) and ii < len(rows[jj])]
+            row += next((c for c in block if c != "."), ".")
+        out.append(row)
+    return out
+
+
+def foe_sprites() -> list[Sprite]:
+    """The bomber (6 x 8), pod (6 x 8), swarmer (6 x 4) and baiter (10 x 4), each in its three
+    size steps (kind * 3 + step: half, Planetoid's, double), upright, trimmed, each anchored
+    where the prototype centres it (its untrimmed middle: x0 = round(x - w / 2))."""
+    out = []
+    for name in ("bomber", "pod", "swarmer", "baiter"):
+        for step in range(FOE_STEPS):
+            rows = foe_step_image(FOE_IMAGES[name], step)
+            w, h = len(rows[0]), len(rows)
+            out.append(trimmed({"w": w, "h": h, "ax": w // 2, "ay": h // 2,
+                                "px": [[FOE_COLOURS[int(c, 16)] if c != "." else 0 for c in row] for row in rows]}))
+    return out
 
 
 BULLET_WHITE = 7
@@ -172,7 +226,8 @@ RETICLE_SPRITE = SHRAP_SPRITE + 1
 TALLY_FIRST = RETICLE_SPRITE + 1  # the tally's words (ATTACK WAVE, COMPLETED, BONUS X),
 TALLY_DIGITS = TALLY_FIRST + 3  # its digits 0-9,
 TALLY_MAN = TALLY_DIGITS + 10   # its humanoid
-BULLET_SPRITE = TALLY_MAN + 1   # the raiders' bullet
+BULLET_SPRITE = TALLY_MAN + 1   # the raiders' bullet (and the mines)
+FOE_FIRST = BULLET_SPRITE + 1   # the bomber's, pod's, swarmer's, baiter's (game_ref's kinds 1-4), 3 steps each
 MAX_SPRITES = 64                # a frame's sprites, at most (live.s sprites, host/hframe.asm)
 
 
