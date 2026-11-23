@@ -18,7 +18,7 @@
         .equ    FL_ALT, 24
         .equ    FL_BANK, 32
         .equ    FL_CLIMB, 36
-        .equ    PLAYFIELD_TOP, 64
+        .equ    PLAYFIELD_TOP, 32
 
         .text
         .global ship_sprite

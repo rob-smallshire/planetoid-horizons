@@ -246,7 +246,7 @@ def particle_lines(g, pose: dict, game) -> list:
                 at = on_screen_projected(g, HR.to_camera(pose, [c >> 4 for c in p[:3]]))
                 if at is not None:
                     x, y = (at[0] + 8) >> 4, (at[1] + 8) >> 4
-                    if x < 160 and 64 <= y < 256:
+                    if x < 160 and HR.SP.PLAYFIELD_TOP <= y < 256:
                         lines.append((x, y, x, y))
         groups.append((colour, lines))
     return groups

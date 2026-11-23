@@ -73,10 +73,10 @@ hud_lines:
         ldr     r0, [r7, #FL_GROUND]
         mov     r0, r0, lsl #4
         bl      row_of
-        mov     r1, #135                @ (135, row, 135, 57)
+        mov     r1, #135                @ (135, row, 135, ALT_BOT)
         orr     r1, r1, r0, lsl #8
         orr     r1, r1, #135 << 16
-        orr     r1, r1, #57 << 24
+        orr     r1, r1, #ALT_BOT << 24
         mov     r0, #RED
         bl      item
         ldr     r0, =hu                 @ the ship's marker: white, blinking red when low
@@ -124,7 +124,7 @@ hud_lines:
         mov     r0, r6
         bl      item
         bl      contacts                @ the scanner's contacts
-        ldr     r1, =((80 - 1) | (47 << 8) | ((80 + 1) << 16) | (47 << 24))
+        ldr     r1, =((CX - 1) | (CY << 8) | ((CX + 1) << 16) | (CY << 24))
         mov     r0, #WHITE              @ the ship's foot
         bl      item
         ldr     r0, =hu                 @ the score: six digits
@@ -315,11 +315,11 @@ row_of:
         ldr     r1, =Q95
         sub     r0, r0, r1
         mov     r0, r0, asr #2
-        mov     r1, #106
+        mov     r1, #ALT_K
         qmul    r0, r0, r1, r2, r3
         add     r0, r0, #1 << 14
         mov     r0, r0, asr #15
-        rsb     r0, r0, #57
+        rsb     r0, r0, #ALT_BOT
         mov     pc, r14
 
 @ -> EQ if the ship flies (not dead, lives left). R8 -> the game. Corrupts R1.
@@ -440,10 +440,10 @@ contacts:
         ldr     r7, [r0, #HU_FLIGHT]
         ldr     r2, [r7, #FL_ALT]
         sub     r2, r2, #A16
-        mov     r2, r2, asr #12         @ its height
+        mov     r2, r2, asr #STICK + 4  @ its height
         mov     r0, #3 << 16
-        add     r0, r0, #47 * 16        @ key: rank 3, y16
-        ldr     r1, =80 * 16
+        add     r0, r0, #CY * 16        @ key: rank 3, y16
+        ldr     r1, =CX * 16
         bl      add_contact
 7:      ldr     r4, =hc                 @ sorted (insertion, stable) by key
         ldr     r0, =hu
@@ -482,7 +482,8 @@ contacts:
         mov     r0, r0, asr #4          @ y
         add     r1, r1, #8
         mov     r1, r1, asr #4          @ x
-        sub     r2, r0, r2              @ top
+        subs    r2, r0, r2              @ top, cut at row 0
+        movmi   r2, #0
         orr     r1, r1, r0, lsl #8
         and     r0, r1, #0xFF
         orr     r1, r1, r0, lsl #16
@@ -528,21 +529,21 @@ contact:
         bl      isqrt
         mov     r6, r0
         add     r7, r6, r7              @ den = r + pu
-        add     r8, r8, #24             @ x16 = 1280 + idiv(-(p . left >> 14) AX16, den)
+        add     r8, r8, #24             @ x16 = CX 16 + idiv(-(p . left >> 14) AX16, den)
         dot28   r0, r9, r8, r1, r2, r3, r4
         mov     r0, r0, asr #14
         rsb     r0, r0, #0
         mov     r1, #AX16
         bl      sdiv_scaled
-        add     r5, r0, #1280
-        ldr     r8, =hf + 12            @ y16 = 752 - idiv((p . h >> 14) BY16, den)
+        add     r5, r0, #CX * 16
+        ldr     r8, =hf + 12            @ y16 = CY 16 - idiv((p . h >> 14) BY16, den)
         dot28   r0, r9, r8, r1, r2, r3, r4
         mov     r0, r0, asr #14
         mov     r1, #BY16
         bl      sdiv_scaled
-        rsb     r0, r0, #752
-        sub     r2, r6, #S              @ hgt = (r - S) >> 8
-        mov     r2, r2, asr #8
+        rsb     r0, r0, #CY * 16
+        sub     r2, r6, #S              @ hgt = (r - S) >> STICK
+        mov     r2, r2, asr #STICK
         add     r0, r0, r12, lsl #16    @ key: rank, y16
         mov     r1, r5
         bl      add_contact

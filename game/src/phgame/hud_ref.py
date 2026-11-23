@@ -1,22 +1,22 @@
-"""The scanner and HUD (rows 0-63), as lines, in integers, exactly as the ARM makes them
+"""The scanner and HUD (rows 0-31), as lines, in integers, exactly as the ARM makes them
 (arm/hud.s).
 
 As the prototype (docs/gameplay.md, game.js drawHud), but drawn as lines in the frame's line
 list (the host draws them with the terrain's, colour by colour after markers):
 
-* a blue rule across row 63; the scanner's ellipse (16 segments) about (80, 47), half-axes
+* a blue rule across row 31; the scanner's ellipse (16 segments) about (80, 15), half-axes
   26.25 and 13: a stereographic disc of the ship's hemisphere, forward up;
-* contacts as height sticks (32 pixels a radius above 1 R; the prototype adds a pixel at
-  the top), by colour and each colour far to near (the prototype: all far to near): the
+* contacts as height sticks (16 pixels a radius above 1 R, cut at row 0; the prototype:
+  32 pixels, and a pixel at the top, under a HUD twice as tall), by colour and each colour far to near (the prototype: all far to near): the
   motherships (magenta), raiders (green; blinking yellow while carrying), humans not taken
   (yellow), and the ship (white, at the centre), with its foot;
   a contact at p is at (-p . left, p . h) / (|p| + p . u) (tan(theta / 2) along its bearing);
-* the altimeter at column 134 (0.95-1.45 R over rows 57-4), its ticks, the terrain beneath
+* the altimeter at column 134 (0.95-1.45 R over rows 28-4), its ticks, the terrain beneath
   the ship (red), the ship's marker (white; blinking red under 0.02 R of clearance);
 * the score (six yellow digits), lives (white marks), humans left (H and two digits, green),
   the speed bar (cyan; magenta in reverse); GAME OVER, PLANET LOST.
 
-While the HUD shows, the terrain and the motherships are clipped at row 64 (render_ref's
+While the HUD shows, the terrain and the motherships are clipped at row 32 (render_ref's
 Geometry.top); H shows and hides it (game_ref.KEY_HUD).
 """
 
@@ -29,10 +29,14 @@ from .render_ref import idiv, m16
 
 S = 8192
 A16 = GR.A16
-TOP_Y16 = 64 * 16               # the playfield's top, while the HUD shows
+TOP_Y16 = 32 * 16               # the playfield's top, while the HUD shows
 BLUE, RED, GREEN, YELLOW, MAGENTA, CYAN, WHITE = 4, 1, 2, 3, 5, 6, 7
 
-CX, CY = 80, 47
+CX, CY = 80, 15
+RULE = 31                       # the HUD's bottom row
+ALT_BOT = 28                    # the altimeter's row at 0.95 R (and 4 at 1.45 R)
+ALT_K = 2 * (ALT_BOT - 4)       # rows = m16((x16 - Q95) >> 2, ALT_K) >> 15, rounded
+STICK = 9                       # a stick's height: (r - S) >> STICK: 16 pixels a radius
 AX16 = round(56 / ((4 / 3) * (256 / 160)) * 16)    # 26.25 pixels, in 16ths
 BY16 = 13 * 16
 ELLIPSE = []
@@ -95,9 +99,9 @@ def text(s: str, x: int, y: int) -> list:
 
 
 def row_of(x16: int) -> int:
-    """The altimeter's row for a height (A16): 57 at 0.95 R, 4 at 1.45 R."""
+    """The altimeter's row for a height (A16): ALT_BOT at 0.95 R, 4 at 1.45 R."""
     x16 = min(max(x16, Q95), ALT_MAX)
-    return 57 - ((m16((x16 - Q95) >> 2, 106) + (1 << 14)) >> 15)
+    return ALT_BOT - ((m16((x16 - Q95) >> 2, ALT_K) + (1 << 14)) >> 15)
 
 
 def digits(n: int, k: int) -> str:
@@ -118,20 +122,20 @@ def contact(ship, p, colour: int):
     den = r + pu
     x16 = CX * 16 + idiv(m16(-(GR.dot28(p, left) >> 14), AX16), den, 15)
     y16 = CY * 16 - idiv(m16(GR.dot28(p, h) >> 14, BY16), den, 15)
-    return y16, x16, (r - S) >> 8, colour
+    return y16, x16, (r - S) >> STICK, colour
 
 
 def stick(y16: int, x16: int, hgt: int) -> tuple:
-    """A contact's stick, from where it is up its height."""
+    """A contact's stick, from where it is up its height, cut at row 0."""
     x, y = (x16 + 8) >> 4, (y16 + 8) >> 4
-    return x, y, x, y - hgt
+    return x, y, x, max(y - hgt, 0)
 
 
 def hud_items(game, ship, ground: int, ms_centres: list) -> list:
     """The HUD's lines in order, (colour, line)."""
     from . import flight_ref as F
     items = [(BLUE, l) for l in static_lines()]
-    items.append((RED, (ALT_X + 1, row_of(ground * 16), ALT_X + 1, 57)))
+    items.append((RED, (ALT_X + 1, row_of(ground * 16), ALT_X + 1, ALT_BOT)))
     yc = row_of(ship.alt)
     warn = ship.alt - ground * 16 < WARN and GR.flying(game) and (game.frame >> 1) & 1
     c = RED if warn else WHITE
@@ -148,7 +152,7 @@ def hud_items(game, ship, ground: int, ms_centres: list) -> list:
         if st in (GR.GROUND, GR.MOVED, GR.FALLING, GR.TRACTOR):
             contacts.append(contact(ship, GR.human_point(game, i), YELLOW))
     if GR.flying(game):
-        contacts.append((CY * 16, CX * 16, (ship.alt - A16) >> 12, WHITE))
+        contacts.append((CY * 16, CX * 16, (ship.alt - A16) >> (STICK + 4), WHITE))
     contacts = [c for c in contacts if c is not None]
     for colour in (MAGENTA, GREEN, YELLOW, WHITE):  # by colour, each far to near (stably)
         for y16, x16, hgt, _ in sorted((c for c in contacts if c[3] == colour), key=lambda c: c[0]):
@@ -193,7 +197,7 @@ def marked_items(items: list) -> list:
 def static_lines() -> list:
     """The HUD's blue lines that never change: the rule, the ellipse, the altimeter's scale
     and ticks (the first of hud_items, in order)."""
-    out = [(0, 63, 159, 63)] + ELLIPSE + [(ALT_X, 4, ALT_X, 57)]
+    out = [(0, RULE, 159, RULE)] + ELLIPSE + [(ALT_X, 4, ALT_X, ALT_BOT)]
     for k in range(5):
         y = row_of(round((1.0 + 0.1 * k) * A16))
         out.append((ALT_X - 2 if k == 0 else ALT_X - 1, y, ALT_X - 1, y))
@@ -217,6 +221,12 @@ def write_asm_tables(dirpath, ms_centres: list) -> None:
              f"        .equ    WARN, {WARN}",
              f"        .equ    SPEED_K, {SPEED_K}",
              f"        .equ    NSTATIC, {len(static_lines())}",
+             f"        .equ    CX, {CX}",
+             f"        .equ    CY, {CY}",
+             f"        .equ    ALT_BOT, {ALT_BOT}",
+             f"        .equ    ALT_K, {ALT_K}",
+             f"        .equ    STICK, {STICK}",
+             f"        .equ    TOP_Y16, {TOP_Y16}",
              f"        .equ    GLYPH_H, {CHARS.index('H')}",
              "h_static:"]
     lines += [f"        .word   {pack(l)}" for l in static_lines()]

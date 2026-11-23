@@ -107,7 +107,7 @@ def test_arm_matches_the_reference(tmp_path, capsys):
             keep = bench.peek(lay.ctx + CTX["PEYE"], 16)
             ctx = bytearray(context(g, pose, stamp, places))
             ctx[CTX["PEYE"]:CTX["PEYE"] + 16] = keep
-            ctx[CTX["TOP"]:CTX["TOP"] + 4] = struct.pack("<i", 1024 if game.hud else 0)
+            ctx[CTX["TOP"]:CTX["TOP"] + 4] = struct.pack("<i", HUD.TOP_Y16 if game.hud else 0)
             bench.poke(lay.ctx, bytes(ctx))
             OR.set_top(g, game)
             words = GR.block_words(game)

@@ -31,7 +31,7 @@ SPRITES_FILEPATH = Path(__file__).resolve().parents[2] / "data" / "sprites.json"
 LOAD_ADDRESS = 0x8000           # host: a sideways RAM bank (host/sprite.asm pages it in)
 SHIP_KINDS = ("ship", "ship-up", "ship-down")  # level, climbing, diving
 ROTATIONS = 5
-PLAYFIELD_TOP, W, H = 64, 160, 256
+PLAYFIELD_TOP, W, H = 32, 160, 256
 
 
 @dataclass

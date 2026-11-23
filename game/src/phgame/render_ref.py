@@ -210,12 +210,12 @@ def frustum_sides(g: "Geometry", c) -> tuple[int, ...]:
     """A camera-space point's distances inside the five clip planes (>= 0: inside).
 
     Near: z >= znear. The screen: X16 = 1280 + fx x / z in [0, 2559] and
-    Y16 = 2048 - fy y / z in [g.top, 4095], times z > 0 (g.top: 0, or 1024 while the HUD
+    Y16 = 2048 - fy y / z in [g.top, 4095], times z > 0 (g.top: 0, or 512 while the HUD
     shows: hud_ref).
     """
     x, y, z = c
     fxx, fyy = m16(g.fx, x), m16(g.fy, y)
-    top = getattr(g, "top", 0)                  # the screen's top, Y16 (0, or 1024 below the HUD)
+    top = getattr(g, "top", 0)                  # the screen's top, Y16 (0, or 512 below the HUD)
     return (z - g.znear, m16(1280, z) + fxx, m16(1279, z) - fxx, m16(2048 - top, z) - fyy, m16(2047, z) + fyy)
 
 

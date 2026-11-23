@@ -19,8 +19,9 @@ integrated with the target's step.
 ## Screen
 
 * MODE 2: 160×256, 8 colours, pixels about 2.13 times as wide as tall.
-* Rows 0–63: the scanner and HUD, above a blue line on row 63.
-* Rows 64–255: the playfield. Terrain, sprites and effects are clipped to it.
+* Rows 0–31: the scanner and HUD, above a blue line on row 31 (the
+  prototype: rows 0–63; decisions.md, "a HUD half as tall").
+* Rows 32–255: the playfield. Terrain, sprites and effects are clipped to it.
 * Colours: terrain red; raiders green (yellow detail); humans green, yellow
   and magenta; the ship white and magenta; motherships magenta, blue and
   cyan, with lights that blink; score yellow.
@@ -188,18 +189,18 @@ Raiders pursue their mission and ignore the player.
 * **Effects**: explosions as particles (single pixels, 0.6–1.1 s, coloured by
   what exploded); bombs as two pixels (white over yellow).
 
-## Scanner and HUD (rows 0–63)
+## Scanner and HUD (rows 0–31)
 
 * **Scanner**: a stereographic disc of the ship's hemisphere, viewed
   obliquely (an ellipse with half-axes of 26 and 13 pixels, centred at
-  column 80, row 47), with height sticks. The ship is at the centre, its
+  column 80, row 15; the prototype row 47), with height sticks. The ship is at the centre, its
   forward direction upwards. A contact's position is tan(θ/2) along its
   bearing (θ its angle from the ship's radial); its stick's height is its
-  altitude above 1 R, 32 pixels per R. Contacts are drawn far to near.
+  altitude above 1 R, 16 pixels per R (the prototype 32), cut at row 0. Contacts are drawn far to near.
   Motherships magenta, raiders green (blinking yellow while carrying),
   humans yellow; the ship a white stick of its own altitude. Coverage does
   not depend on altitude.
-* **Altimeter**: a vertical blue scale at column 134, rows 4–57, covering
+* **Altimeter**: a vertical blue scale at column 134, rows 4–28 (the prototype 4–57), covering
   0.95–1.45 R, ticks every 0.1 R (wider at 1.0). A red bar shows the terrain
   height beneath the ship; a white marker the ship's altitude, blinking red
   when clearance is under 0.02 R.

@@ -2,6 +2,17 @@
 
 A log of decisions taken, newest first, with the evidence behind them.
 
+## 2026-11-23: a HUD half as tall
+
+The user's request after flying the game: the scanner and HUD take rows 0-31,
+not the prototype's 0-63, so that motherships high in the sky show at shorter
+range. The scanner's ellipse keeps its size, centred on row 15; the
+altimeter keeps its range (0.95-1.45 R) over rows 28-4; the score, lives,
+humans and speed bar keep their places. Height sticks are 16 pixels per R
+(the prototype 32, which would make a mothership's stick nearly the HUD's
+height), cut at row 0. Terrain and motherships are clipped at row 32 while
+the HUD shows; sprites and particles are drawn only below row 32.
+
 ## 2026-11-23: the game, from the prototype, with these differences
 
 Built overnight from the prototype's rules (gameplay.md), with these

@@ -40,7 +40,7 @@
         .equ    CTX_WR, 2576
         .equ    CTX_WB, 2592
         .equ    CTX_PEYE, 2608
-        .equ    CTX_TOP, 2628       @ the screen's top, Y16: 0, or 1024 below the HUD
+        .equ    CTX_TOP, 2628       @ the screen's top, Y16: 0, or 512 below the HUD
         .equ    CTX_CLOCK, 2620        @ +1 a frame, +2^20 after a step longer than VMAX
         .equ    CTX_VMAX2, 2624
         .equ    FACE_SH, 24             @ a face's n.eye moves under 2^24 a frame (|eye step| <= 1023)
@@ -486,7 +486,7 @@ to_cam:
         mov     r1, r7, lsl #11         @ 2048 z
         ldr     r2, [r10, #CTX_TOP]     @ top: (2048 - top) z - fy y
         cmp     r2, #0
-        subne   r1, r1, r7, lsl #10
+        subne   r1, r1, r7, lsl #9   @ (top 512: z << 9)
         cmp     r1, r9
         orrlt   r0, r0, #8
         mov     r1, r7, lsl #11
@@ -594,9 +594,9 @@ side:
         mov     r1, r7, lsl #11         @ 2048 z
         cmp     r8, #3
         bne     3f
-        ldr     r2, [r10, #CTX_TOP]     @ (2048 - top) z - fy y: top 0, or 1024 under the HUD
+        ldr     r2, [r10, #CTX_TOP]     @ (2048 - top) z - fy y: top 0, or 512 under the HUD
         cmp     r2, #0
-        subne   r1, r1, r7, lsl #10
+        subne   r1, r1, r7, lsl #9   @ (top 512: z << 9)
         sub     r0, r1, r0
         mov     pc, r14
 3:

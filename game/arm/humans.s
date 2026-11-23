@@ -29,7 +29,7 @@
         .equ    CTX_A, 100
         .equ    CTX_B, 112
         .equ    CYAN, 6
-        .equ    PLAYFIELD_TOP, 64
+        .equ    PLAYFIELD_TOP, 32
         .equ    ONE, 1 << 27            @ a gauge plane: m . x = ONE (1.14 x world units)
 
         .equ    H_TIP, 12               @ a human (humans_ref.table_words): feet, tip,
@@ -1411,7 +1411,7 @@ p_loop: ldr     r0, =ev
         mov     r5, r5, asr #4
         cmp     r4, #160
         bge     p_skip
-        cmp     r5, #64
+        cmp     r5, #PLAYFIELD_TOP
         blt     p_skip
         cmp     r5, #256
         bge     p_skip

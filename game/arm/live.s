@@ -115,7 +115,7 @@ frame:
         ldr     r0, =game_block         @ the screen's top: below the HUD while it shows
         ldr     r0, [r0, #G_HUD]
         cmp     r0, #0
-        movne   r0, #1024
+        movne   r0, #HUD_TOP
         str     r0, [r10, #CTX_TOP]
         .endif
         stmfd   r13!, {r7, r8}

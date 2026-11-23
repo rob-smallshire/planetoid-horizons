@@ -496,7 +496,7 @@ demo's last frame is pixel-exact.
   then the HUD.
 * **The HUD** is about 90 lines (glyphs as few segments as a greedy cover
   finds; contacts grouped by colour); while it shows the terrain is clipped
-  at row 64 (`CTX_TOP`).
+  at row 32 (`CTX_TOP`).
 * **Cost** at 1.2 R with the HUD: the ARM about 92 ms a frame (rendering 60,
   the rest 32: motherships, humans, objects, effects, HUD, dirty cells), the
   host about 140k cycles: about 11 fps. The fly demo at 1.36 R: 9.29 fps with

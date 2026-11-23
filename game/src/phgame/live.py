@@ -74,7 +74,7 @@ def build_live(out_dirpath: Path, loops: int = 1, name: str = "live", extra_defi
                     arm_dirpath() / "hud.s"]
         extra_defines = {**(extra_defines or {}), "FLY": 1, "FL_KEYS": F.BLOCK["KEYS"], "FL_RADIAL": F.BLOCK["RADIAL"],
                          "G_HUMANS": GR.BLOCK["HUMANS"], "G_DEAD": GR.BLOCK["DEAD"], "G_LIVES": GR.BLOCK["LIVES"],
-                         "G_SHOWN": GR.BLOCK["SHOWN"], "G_HUD": GR.BLOCK["HUD"], "CTX_TOP": CTX["TOP"],
+                         "G_SHOWN": GR.BLOCK["SHOWN"], "G_HUD": GR.BLOCK["HUD"], "CTX_TOP": CTX["TOP"], "HUD_TOP": HUD.TOP_Y16,
                          "KEY_THRUST": F.KEY_THRUST, "KEY_LEFT": F.KEY_LEFT, "KEY_RIGHT": F.KEY_RIGHT}
         if demo:
             extra_defines["DEMO"] = 1
