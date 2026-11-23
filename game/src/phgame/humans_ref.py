@@ -385,6 +385,17 @@ def write_asm_tables(dirpath, humans: list[Human], rad) -> None:
              f"        .equ    RAIDER_BYTES, {4 * GR.RAIDER_WORDS}",
              f"        .equ    G_RAIDERS, {GR.BLOCK['RAIDERS']}",
              f"        .equ    HOVER, {GR.HOVER}",
+             f"        .equ    G_HUMANS, {GR.BLOCK['HUMANS']}",
+             f"        .equ    G_HD, {GR.BLOCK['HD']}",
+             f"        .equ    G_HR, {GR.BLOCK['HR']}",
+             f"        .equ    G_DEAD, {GR.BLOCK['DEAD']}",
+             f"        .equ    G_LIVES, {GR.BLOCK['LIVES']}",
+             f"        .equ    G_PARTICLES, {GR.BLOCK['PARTICLES']}",
+             f"        .equ    MAX_PARTICLES, {GR.MAX_PARTICLES}",
+             f"        .equ    PARTICLE_BYTES, {4 * GR.PARTICLE_WORDS}",
+             f"        .equ    FALLING, {GR.FALLING}",
+             f"        .equ    MOVED, {GR.MOVED}",
+             f"        .equ    CROSS_UP, {round(0.003 * S)}",
              "human_table:"]
     for k in range(0, len(words), HUMAN_WORDS):
         lines.append("        .word   " + ", ".join(str(w) for w in words[k:k + HUMAN_WORDS]))

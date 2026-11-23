@@ -72,23 +72,33 @@ frame:
         .ifdef  FLY
         stmfd   r13!, {r7, r8}          @ the ship flies two ticks, and the camera follows it
         ldr     r12, =flight_block
+        .ifndef DEMO
+        mov     r0, #TUBE               @ the host's keys, if it has sent new ones
+        ldrb    r1, [r0, #R2STATUS]
+        tst     r1, #0x80
+        ldrneb  r1, [r0, #R2DATA]
+        strne   r1, [r12, #FL_KEYS]
+        .endif
+        ldr     r0, =game_block         @ only while the ship flies (not dead, lives left)
+        ldr     r1, [r0, #G_DEAD]
+        ldr     r2, [r0, #G_LIVES]
+        cmp     r1, #0
+        bne     1f
+        cmp     r2, #0
+        beq     1f
         .ifdef  DEMO
         bl      demo_keys
         bl      flight_tick
         bl      demo_keys
         bl      flight_tick
         .else
-        mov     r0, #TUBE               @ the host's keys, if it has sent new ones
-        ldrb    r1, [r0, #R2STATUS]
-        tst     r1, #0x80
-        ldrneb  r1, [r0, #R2DATA]
-        strne   r1, [r12, #FL_KEYS]
         bl      flight_tick
         bl      flight_tick
         .endif
-        bl      camera_pose
-        ldr     r12, =game_block        @ the game's frame: the raiders
+1:      bl      camera_pose
+        ldr     r12, =game_block        @ the game's frame: the ship, the raiders, the humans
         ldr     r1, =radial_blob
+        ldr     r2, =flight_block
         bl      game_frame
         ldmfd   r13!, {r7, r8}
         .else
@@ -116,9 +126,17 @@ rendered:
         ldr     r8, =game_block
         ldr     r7, =flight_block
         bl      object_sprites
+        ldr     r8, =game_block         @ the ground cross and the explosions' particles
+        ldr     r7, =flight_block
+        bl      effect_lines
+        ldr     r0, =game_block         @ the ship, if shown (it blinks while invulnerable)
+        ldr     r0, [r0, #G_SHOWN]
+        cmp     r0, #0
+        beq     2f
         ldr     r9, =sprites
         ldr     r12, =flight_block
         bl      ship_sprite
+2:
         .endif
 sprited:
         ldmfd   r13!, {r7, r8}

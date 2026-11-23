@@ -63,22 +63,25 @@ def test_flying(tmp_path):
     world = GR.world_from(json.loads(GEOMETRY_FILEPATH.read_text()), g, rad)
     game = GR.new_game(world)
     s = F.Ship.start(alt=FLY_START_ALT)
+    ground, tick = radius(rad, F.hi(s.u)), 0
     for frame in range(250):
-        for tick in (2 * frame, 2 * frame + 1):
-            F.tick(s, demo_keys(tick), lambda d: radius(rad, d))
-        GR.game_frame(game, world)
+        if GR.flying(game):                 # (the demo's keys run only while the ship flies)
+            for _ in range(2):
+                ground = F.tick(s, demo_keys(tick), lambda d: radius(rad, d))
+                tick += 1
+        GR.game_frame(game, world, s, ground)
     pose = F.camera_pose(s)
     from phgame import motherships_ref as MS
-    skyline = []
-    terrain = render_frame(g, pose, skyline=skyline)
-    yellow, green = MS.frame_lines(g, pose, MS.build(json.loads(GEOMETRY_FILEPATH.read_text())), skyline)
-    want_lines = (terrain + MS.marked([(MS.YELLOW, yellow), (MS.GREEN, green)]))[:254]
+    boxes = OR.Boxes(g, pose)
+    want_lines = OR.frame_lines(g, rad, pose, MS.build(json.loads(GEOMETRY_FILEPATH.read_text())), game, s, ground,
+                                boxes)
+    yellow = green = [l for l in want_lines if l[0] == 255]
     from phgame import humans_ref as HR
     from phgame.sprites import draw, game_sprites, ship_sprite
     sprites = game_sprites()
-    ship = ship_sprite(g, s, pose, sprites)
-    assert ship is not None
-    on_screen = OR.frame_sprites(g, rad, pose, world.humans, game, sprites, ship, OR.ship_depth(pose, s))
+    ship = ship_sprite(g, s, pose, sprites) if game.shown else None
+    on_screen = OR.frame_sprites(g, rad, pose, world.humans, game, sprites, ship, OR.ship_depth(pose, s),
+                                 boxes=boxes)
     disc_filepath = fly_aes(tmp_path)
     h = hostbuild.build(GAME_DIRPATH / "host" / "hframe.asm", tmp_path / "h2", "hframe.bin")
     with Machine(disc_filepath) as m:
@@ -91,7 +94,7 @@ def test_flying(tmp_path):
         f, t = m.host_peek(0x71, 2), m.host_peek(h.symbols["t1"], 2)
     drawn, cs = f[0] | f[1] << 8, t[0] | t[1] << 8
     print(f"\nflying: {drawn} frames in {cs} cs: {drawn / cs * 100:.2f} fps; last frame {len(want_lines)} lines, "
-          f"{len(on_screen) - 1} sprites but the ship, {len(yellow) + len(green)} mothership lines")
+          f"{len(on_screen) - 1} sprites but the ship, {len(yellow)} colour groups, lives {game.lives}")
     assert drawn == 250
     mem = [0] * 0x10000
     mem[0x3000:0x8000] = list(screen)

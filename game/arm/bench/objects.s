@@ -22,3 +22,11 @@ game_entry:
         bl      game_frame
 game_done:
         mov     r0, r0
+ms_entry:
+        bl      mothership_lines
+ms_done:
+        mov     r0, r0
+effects_entry:
+        bl      effect_lines
+effects_done:
+        mov     r0, r0

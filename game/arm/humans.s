@@ -24,6 +24,9 @@
         .equ    CTX_BASIS, 16
         .equ    CTX_ZNEAR, 60
         .equ    CTX_ORDER, 244
+        .equ    CTX_LINES, 184
+        .equ    CTX_LPTR, 188
+        .equ    CYAN, 6
         .equ    PLAYFIELD_TOP, 64
         .equ    ONE, 1 << 27            @ a gauge plane: m . x = ONE (1.14 x world units)
 
@@ -63,7 +66,7 @@
         .equ    HV_DRAWN, 80            @ MAX_DRAWN candidate pointers
 
         .text
-        .global human_sprites, object_sprites, human_states, sprite_depths
+        .global human_sprites, object_sprites, effect_lines, human_states, sprite_depths
 
         .macro  qmul rd, ra, rb, t1, t2
         add     \t1, \ra, \rb
@@ -614,7 +617,9 @@ crossing:
         .equ    OV_TOPP, 60             @ 3 words: a captive's test point
         .equ    OV_LEFT, 72             @ a candidate's sprite's left and top
         .equ    OV_TOPY, 76
-        .equ    OV_BOXES, 80            @ the boxed pyramids' indices
+        .equ    OV_DIR, 80              @ -> the object's direction (1.14)
+        .equ    OV_HI, 84               @ the human, in the humans' loop
+        .equ    OV_BOXES, 88            @ the boxed pyramids' indices
         .equ    OC_BYTES, 36            @ a candidate: depth, left, top, n, point (3), x16, y16
         .equ    R_STATE, 0
         .equ    R_D, 4
@@ -659,7 +664,7 @@ object_sprites:
 o_loop: ldr     r0, =ov                 @ each raider
         ldr     r1, [r0, #OV_K]
         cmp     r1, #MAX_RAIDERS
-        bhs     o_test
+        bhs     o_humans
         ldr     r2, [r0, #OV_GAME]
         add     r2, r2, #G_RAIDERS
         mov     r3, #RAIDER_BYTES
@@ -671,6 +676,8 @@ o_loop: ldr     r0, =ov                 @ each raider
         ldr     r1, [r12, #R_STATE]
         cmp     r1, #0
         beq     o_loop
+        add     r1, r12, #R_D
+        str     r1, [r0, #OV_DIR]
         ldr     r1, [r12, #R_PHASE]     @ the raider: a = (alt + bob) >> 4
         ldr     r2, =g_bob
         ldr     r1, [r2, r1, lsl #2]
@@ -725,13 +732,46 @@ o_captive:
         ldr     r2, =HOVER
         sub     r1, r1, r2
         mov     r1, r1, asr #4
+        bl      human_object
+        b       o_loop
+
+o_humans:                               @ then the humans falling, or standing where they
+        ldr     r0, =ov                 @ did not start
+        mov     r1, #0
+        str     r1, [r0, #OV_HI]
+1:      ldr     r0, =ov
+        ldr     r1, [r0, #OV_HI]
+        cmp     r1, #HUMANS
+        bhs     o_test
+        add     r2, r1, #1
+        str     r2, [r0, #OV_HI]
+        ldr     r2, [r0, #OV_GAME]
+        add     r3, r2, #G_HUMANS
+        ldr     r3, [r3, r1, lsl #2]
+        cmp     r3, #FALLING
+        cmpne   r3, #MOVED
+        bne     1b
+        add     r3, r2, #G_HD
+        add     r3, r3, r1, lsl #3
+        add     r3, r3, r1, lsl #2
+        str     r3, [r0, #OV_DIR]
+        add     r3, r2, #G_HR
+        ldr     r1, [r3, r1, lsl #2]
+        mov     r1, r1, asr #4
+        bl      human_object
+        b       1b
+
+@ OV_DIR -> a direction, R1 = a height (world): a human there (its feet), a
+@ candidate if drawn (objects_ref.human_candidate). Corrupts R0-R9, R12.
+human_object:
+        stmfd   r13!, {r14}
         bl      object_at
-        bne     o_loop
+        ldmnefd r13!, {pc}
         ldr     r0, =SIZE_K             @ sized as a human
         qmul    r0, r0, r7, r1, r2
         mov     r0, r0, asr #18
         cmp     r0, #SMALLEST
-        blt     o_loop
+        ldmltfd r13!, {pc}
         mov     r3, #HUMAN_FIRST
         cmp     r0, #STEP_LIMIT_A
         addgt   r3, r3, #5
@@ -740,25 +780,24 @@ o_captive:
         ldr     r0, =ov
         str     r3, [r0, #OV_STEP]
         bl      object_sprite
-        bne     o_loop
+        ldmnefd r13!, {pc}
         ldr     r0, =ov                 @ its test point, TEST_UP above its feet
-        ldr     r12, [r0, #OV_REC]
         ldr     r1, [r0, #OV_A]
         add     r1, r1, #TEST_UP
-        add     r0, r12, #R_D
+        ldr     r0, [r0, #OV_DIR]
         ldr     r2, =ov + OV_TOPP
         bl      along
         ldr     r0, =ov + OV_TOPP
         bl      cam_point
         bl      in_view
-        bne     o_loop
+        ldmnefd r13!, {pc}
         bl      project
         ldr     r0, =ov
         str     r5, [r0, #OV_X16]
         str     r6, [r0, #OV_Y16]
         add     r0, r0, #OV_TOPP
         bl      add_candidate
-        b       o_loop
+        ldmfd   r13!, {pc}
 
 o_test: ldr     r0, =ov                 @ the candidates in sight onto the list
         ldr     r12, =ocands
@@ -799,8 +838,7 @@ object_at:
         stmfd   r13!, {r14}
         ldr     r0, =ov
         str     r1, [r0, #OV_A]
-        ldr     r12, [r0, #OV_REC]
-        add     r0, r12, #R_D
+        ldr     r0, [r0, #OV_DIR]
         ldr     r2, =ov + OV_P
         bl      along
         ldr     r0, =ov + OV_P
@@ -844,10 +882,9 @@ object_at:
 object_sprite:
         stmfd   r13!, {r14}
         ldr     r0, =ov
-        ldr     r12, [r0, #OV_REC]
         ldr     r1, [r0, #OV_A]
         add     r1, r1, #TIP_UP
-        add     r0, r12, #R_D
+        ldr     r0, [r0, #OV_DIR]
         ldr     r2, =otip
         bl      along
         ldr     r0, =otip
@@ -1171,6 +1208,204 @@ b_end:  cmp     r10, #0
 b_done:
         ldmfd   r13!, {r10, r11, r12, pc}
 
+
+@ effect_lines: R10 = the context, R11 = the squares, R8 -> the game's block,
+@ R7 -> the flight block, after object_sprites (its boxes): the ground cross
+@ (cyan, while the ship flies) and the particles (by colour), each colour
+@ group after a colour marker, onto the frame's lines; then their count. As
+@ objects_ref.cross_lines and particle_lines. Corrupts R0-R9, R12.
+        .equ    FL_GROUND, 56
+        .equ    P_LIFE, 24
+        .equ    P_COLOUR, 28
+effect_lines:
+        stmfd   r13!, {r14}
+        ldr     r0, =ev
+        str     r8, [r0, #0]
+        str     r7, [r0, #4]
+        ldr     r1, [r8, #G_DEAD]       @ the cross: the ship flying?
+        cmp     r1, #0
+        bne     x_none
+        ldr     r1, [r8, #G_LIVES]
+        cmp     r1, #0
+        beq     x_none
+        ldr     r2, =ov                 @ beneath it: u, the ground
+        add     r2, r2, #OV_P
+        .irp    c, 0, 4, 8
+        ldr     r1, [r7, #FL_U + \c]
+        mov     r1, r1, asr #14
+        str     r1, [r2, #\c]
+        .endr
+        ldr     r1, =ov + OV_P          @ (the direction, then where it points)
+        ldr     r0, =ov
+        str     r1, [r0, #OV_DIR]
+        ldr     r0, =exu
+        ldmia   r1, {r2, r3, r4}
+        stmia   r0, {r2, r3, r4}
+        ldr     r1, =exu
+        ldr     r0, =ov
+        str     r1, [r0, #OV_DIR]
+        ldr     r1, [r7, #FL_GROUND]
+        bl      object_at               @ its foot on the screen
+        bne     x_none
+        ldr     r0, =ev
+        str     r5, [r0, #8]            @ x16 y16
+        str     r6, [r0, #12]
+        ldr     r0, =ev
+        ldr     r7, [r0, #4]
+        ldr     r1, [r7, #FL_GROUND]    @ a point just above it in sight?
+        add     r1, r1, #CROSS_UP
+        ldr     r0, =exu
+        ldr     r2, =ov + OV_TOPP
+        bl      along
+        ldr     r0, =ov + OV_TOPP
+        bl      cam_point
+        bl      in_view
+        bne     x_none
+        bl      project
+        mov     r1, r5
+        mov     r2, r6
+        ldr     r0, =ov + OV_TOPP
+        bl      visible_point
+        cmp     r0, #0
+        beq     x_none
+        ldr     r0, =ev
+        ldr     r4, [r0, #8]            @ the pixel: x 1-158, y 66-253
+        add     r4, r4, #8
+        mov     r4, r4, asr #4
+        ldr     r5, [r0, #12]
+        add     r5, r5, #8
+        mov     r5, r5, asr #4
+        cmp     r4, #1
+        blt     x_none
+        cmp     r4, #158
+        bgt     x_none
+        cmp     r5, #66
+        blt     x_none
+        cmp     r5, #253
+        bgt     x_none
+        mov     r0, #CYAN
+        bl      emit_marker
+        sub     r0, r4, #1              @ (x - 1, y, x + 1, y)
+        orr     r0, r0, r5, lsl #8
+        add     r1, r4, #1
+        orr     r0, r0, r1, lsl #16
+        orr     r0, r0, r5, lsl #24
+        bl      emit_line
+        sub     r1, r5, #2              @ (x, y - 2, x, y + 2)
+        orr     r0, r4, r1, lsl #8
+        orr     r0, r0, r4, lsl #16
+        add     r1, r5, #2
+        orr     r0, r0, r1, lsl #24
+        bl      emit_line
+x_none: mov     r9, #1                  @ the particles, colour by colour
+p_colour:
+        ldr     r0, =ev
+        str     r9, [r0, #16]
+        mov     r1, #0
+        str     r1, [r0, #20]           @ the group's marker not yet out
+        ldr     r8, [r0, #0]
+        add     r12, r8, #G_PARTICLES
+        mov     r1, #MAX_PARTICLES
+        str     r1, [r0, #24]
+p_loop: ldr     r0, =ev
+        ldr     r1, [r0, #24]
+        subs    r1, r1, #1
+        blt     p_next
+        str     r1, [r0, #24]
+        ldr     r1, [r12, #P_LIFE]
+        cmp     r1, #0
+        beq     p_skip
+        ldr     r1, [r12, #P_COLOUR]
+        ldr     r2, [r0, #16]
+        cmp     r1, r2
+        bne     p_skip
+        ldmia   r12, {r1, r2, r3}       @ the point, world units
+        mov     r1, r1, asr #4
+        mov     r2, r2, asr #4
+        mov     r3, r3, asr #4
+        ldr     r0, =exu
+        stmia   r0, {r1, r2, r3}
+        stmfd   r13!, {r12}
+        bl      cam_point
+        bl      screen_test
+        ldmfd   r13!, {r12}
+        bne     p_skip
+        add     r4, r5, #8
+        mov     r4, r4, asr #4
+        add     r5, r6, #8
+        mov     r5, r5, asr #4
+        cmp     r4, #160
+        bge     p_skip
+        cmp     r5, #64
+        blt     p_skip
+        cmp     r5, #256
+        bge     p_skip
+        ldr     r0, =ev                 @ the group's marker, first
+        ldr     r1, [r0, #20]
+        cmp     r1, #0
+        bne     1f
+        mov     r1, #1
+        str     r1, [r0, #20]
+        ldr     r0, [r0, #16]
+        bl      emit_marker
+1:      orr     r0, r4, r5, lsl #8      @ (x, y, x, y)
+        orr     r0, r0, r0, lsl #16
+        bl      emit_line
+p_skip: add     r12, r12, #PARTICLE_BYTES
+        b       p_loop
+p_next: ldr     r0, =ev
+        ldr     r9, [r0, #16]
+        add     r9, r9, #1
+        cmp     r9, #8
+        blo     p_colour
+        bl      line_count
+        ldmfd   r13!, {pc}
+
+@ R5 R6 R7 = a camera point: on the screen (humans_ref.on_screen) and projected
+@ unclamped: EQ and R5 R6 R7 = X16 Y16 iz, else NE. Corrupts R0-R3, R8.
+screen_test:
+        stmfd   r13!, {r14}
+        ldr     r0, [r10, #CTX_ZNEAR]
+        cmp     r7, r0
+        ble     9f
+        movs    r0, r5
+        rsbmi   r0, r0, #0
+        add     r1, r7, r7, lsl #2
+        cmp     r1, r0, lsl #3
+        ble     9f
+        movs    r0, r6
+        rsbmi   r0, r0, #0
+        cmp     r7, r0, lsl #1
+        ble     9f
+        bl      project
+        cmp     r5, #0
+        ble     9f
+        ldr     r0, =2559
+        cmp     r5, r0
+        bge     9f
+        cmp     r6, #0
+        ble     9f
+        ldr     r0, =4095
+        cmp     r6, r0
+        bge     9f
+        cmp     r0, r0
+        ldmfd   r13!, {pc}
+9:      movs    r0, #1
+        ldmfd   r13!, {pc}
+
+@ R0 = a line (x0 | y0 << 8 | x1 << 16 | y1 << 24) onto the frame's lines, if
+@ there is room (as emit_run). Corrupts R1, R2.
+emit_line:
+        ldr     r2, [r10, #CTX_LPTR]
+        ldr     r1, [r10, #CTX_LINES]
+        add     r1, r1, #4 * 1024
+        add     r1, r1, #4
+        cmp     r2, r1
+        movhs   pc, r14
+        str     r0, [r2], #4
+        str     r2, [r10, #CTX_LPTR]
+        mov     pc, r14
+        .ltorg
         .ltorg
         .align  2
 hv:     .space  HV_DRAWN + 4 * MAX_DRAWN
@@ -1187,4 +1422,6 @@ otip:   .space  12
 opt:    .space  20                      @ a point's x16 y16, then the point
 ptmp:   .space  36                      @ a point's values: the order, then 8
 stmp:   .space  20
+ev:     .space  28                      @ effect_lines' variables
+exu:    .space  12
 boxes:  .fill   4 * NPYR, 4, -1         @ stamp (never a frame's, at first), x least, most, y least

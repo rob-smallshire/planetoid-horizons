@@ -102,9 +102,10 @@ def ship_depth(pose: dict, s) -> int:
 
 
 def object_candidates(g, pose: dict, game, sprites, zs: int) -> list:
-    """The raiders and their captives that would be drawn if the terrain hid none, in slot
-    order (each raider, then its captive): (depth, sprite (left, top, n), the point to test,
-    its x16, y16)."""
+    """The raiders and their captives, then the humans falling or standing where they did not
+    start, that would be drawn if the terrain hid none, in order (each raider then its
+    captive, by slot; the humans by number): (depth, sprite (left, top, n), the point to
+    test, its x16, y16)."""
     widths, ship_w = raider_widths(sprites), ship_width(sprites)
     out = []
     for r in game.raiders:
@@ -146,19 +147,121 @@ def object_candidates(g, pose: dict, game, sprites, zs: int) -> list:
                 continue
             px16, py16, _ = project_point(g, tc)
             out.append((iz, (place[0], place[1], n), top, px16, py16))
+    for i, state in enumerate(game.humans):
+        if state in (GR.FALLING, GR.MOVED):
+            c = human_candidate(g, pose, game.hd[i], game.hr[i] >> 4, sprites)
+            if c is not None:
+                out.append(c)
     return out
 
 
-def frame_sprites(g, rad, pose: dict, humans: list, game, sprites, ship=None, zs: int = 0, hz=None) -> list:
+def human_candidate(g, pose: dict, d, a: int, sprites):
+    """A human standing (or falling) at height a (world) along d, drawn as the humans are:
+    (depth, sprite, its test point, x16, y16), or None."""
+    feet = HR.along(d, a)
+    at = on_screen_projected(g, HR.to_camera(pose, feet))
+    if at is None:
+        return None
+    x16, y16, iz = at
+    q = m16(HR.SIZE_K, iz) >> 18
+    if q < HR.SMALLEST:
+        return None
+    step = 0 if q <= HR.STEP_LIMITS[0] else 1 if q <= HR.STEP_LIMITS[1] else 2
+    rot = tip_rotation(g, pose, d, a, x16, y16)
+    if rot is None:
+        return None
+    n = HR.HUMAN_FIRST + step * 5 + rot
+    place = HR.SP.place(sprites[n], (x16 + 8) >> 4, (y16 + 8) >> 4)
+    if place is None:
+        return None
+    top = HR.along(d, a + HR.TEST_UP)
+    tc = HR.to_camera(pose, top)
+    if not HR.in_view(g, tc):
+        return None
+    px16, py16, _ = project_point(g, tc)
+    return iz, (place[0], place[1], n), top, px16, py16
+
+
+class Boxes:
+    """The pyramids' screen boxes, made when first needed (as the ARM's make_boxes)."""
+
+    def __init__(self, g, pose):
+        self.g, self.pose, self.boxes = g, pose, None
+
+    def get(self) -> dict:
+        if self.boxes is None:
+            front, screen = project_edges(self.g, self.pose)
+            self.boxes = HR.pyramid_boxes(self.g, screen, front)
+        return self.boxes
+
+
+def frame_sprites(g, rad, pose: dict, humans: list, game, sprites, ship=None, zs: int = 0, hz=None,
+                  boxes: Boxes | None = None) -> list:
     """All the frame's sprites, (left, top, n) in drawing order: the humans on the ground in
     sight and the moving objects in sight, far to near (a stable sort by depth, the humans
     first), then the ship (ship: its sprite, or None)."""
+    boxes = boxes or Boxes(g, pose)
     pairs = HR.frame_humans(g, rad, pose, humans, sprites, hz, states=game.humans, with_depth=True)
-    cands = object_candidates(g, pose, game, sprites, zs)
-    if cands:
-        front, screen = project_edges(g, pose)
-        boxes = HR.pyramid_boxes(g, screen, front)
-        pairs += [(depth, sprite) for depth, sprite, p, x16, y16 in cands
-                  if visible_point(rad, pose, p, x16, y16, boxes)]
+    pairs += [(depth, sprite) for depth, sprite, p, x16, y16 in object_candidates(g, pose, game, sprites, zs)
+              if visible_point(rad, pose, p, x16, y16, boxes.get())]
     pairs.sort(key=lambda pr: pr[0])
     return [sp for _, sp in pairs] + ([ship] if ship is not None else [])
+
+
+# ---- the lines after the terrain and the motherships': the ground cross and the particles
+
+CROSS_UP = round(0.003 * HR.S)  # the cross's test point, above the ground
+
+
+def cross_lines(g, rad, pose: dict, ship, ground: int, boxes: Boxes) -> list:
+    """The ground cross: a small cross on the terrain directly beneath the ship (ground, world
+    units), if the terrain leaves a point just above it in sight; two lines, or none."""
+    from . import flight_ref as F
+    u = F.hi(ship.u)
+    at = on_screen_projected(g, HR.to_camera(pose, HR.along(u, ground)))
+    if at is None:
+        return []
+    top = HR.along(u, ground + CROSS_UP)
+    tc = HR.to_camera(pose, top)
+    if not HR.in_view(g, tc):
+        return []
+    px16, py16, _ = project_point(g, tc)
+    if not visible_point(rad, pose, top, px16, py16, boxes.get()):
+        return []
+    x, y = (at[0] + 8) >> 4, (at[1] + 8) >> 4
+    if not (1 <= x <= 158 and 66 <= y <= 253):
+        return []
+    return [(x - 1, y, x + 1, y), (x, y - 2, x, y + 2)]
+
+
+def particle_lines(g, pose: dict, game) -> list:
+    """The particles, a pixel each (on the screen, below the scanner), grouped by colour: a list
+    of (colour, lines)."""
+    groups = []
+    for colour in range(1, 8):
+        lines = []
+        for p in game.particles:
+            if p[6] > 0 and p[7] == colour:
+                at = on_screen_projected(g, HR.to_camera(pose, [c >> 4 for c in p[:3]]))
+                if at is not None:
+                    x, y = (at[0] + 8) >> 4, (at[1] + 8) >> 4
+                    if x < 160 and 64 <= y < 256:
+                        lines.append((x, y, x, y))
+        groups.append((colour, lines))
+    return groups
+
+
+def frame_lines(g, rad, pose: dict, ships: list, game, ship, ground: int, boxes: Boxes | None = None,
+                cap: int | None = 254) -> list:
+    """All the frame's lines as sent (at most cap): the terrain's, the motherships' (yellow,
+    green), the ground cross (cyan, while the ship flies), the particles; each colour group
+    after a colour marker."""
+    from . import motherships_ref as MS
+    from .render_ref import render_frame
+    boxes = boxes or Boxes(g, pose)
+    skyline = []
+    terrain = render_frame(g, pose, skyline=skyline)
+    yellow, green = MS.frame_lines(g, pose, ships, skyline)
+    cross = cross_lines(g, rad, pose, ship, ground, boxes) if GR.flying(game) else []
+    groups = [(MS.YELLOW, yellow), (MS.GREEN, green), (GR.CYAN, cross)] + particle_lines(g, pose, game)
+    return (terrain + MS.marked(groups))[:cap]

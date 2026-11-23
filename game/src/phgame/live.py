@@ -70,7 +70,8 @@ def build_live(out_dirpath: Path, loops: int = 1, name: str = "live", extra_defi
         sources += [arm_dirpath() / "flight.s", arm_dirpath() / "radial.s", arm_dirpath() / "sprite.s",
                     arm_dirpath() / "humans.s", arm_dirpath() / "motherships.s", arm_dirpath() / "game.s"]
         extra_defines = {**(extra_defines or {}), "FLY": 1, "FL_KEYS": F.BLOCK["KEYS"], "FL_RADIAL": F.BLOCK["RADIAL"],
-                         "G_HUMANS": GR.BLOCK["HUMANS"],
+                         "G_HUMANS": GR.BLOCK["HUMANS"], "G_DEAD": GR.BLOCK["DEAD"], "G_LIVES": GR.BLOCK["LIVES"],
+                         "G_SHOWN": GR.BLOCK["SHOWN"],
                          "KEY_THRUST": F.KEY_THRUST, "KEY_LEFT": F.KEY_LEFT, "KEY_RIGHT": F.KEY_RIGHT}
         if demo:
             extra_defines["DEMO"] = 1
