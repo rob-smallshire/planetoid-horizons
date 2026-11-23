@@ -70,7 +70,8 @@ SOFT_SPEED = round(0.05 * 65536)                   # rad/s, 2^-16: slower, touch
 # PROPORTIONAL mode): each axis a stick, 1.14, ramped while a key is held (a count t, to 255;
 # each tick t STICK_ACCEL, at most STICK_STEP), held while both are, and after release held
 # STICK_HOLD ticks, then recentred STICK_CENTRE a tick. Bank and climb follow the sticks.
-STICK_ACCEL, STICK_STEP, STICK_HOLD, STICK_CENTRE = 256, 2048, 6, 1024
+STICK_ACCEL, STICK_STEP, STICK_HOLD, STICK_CENTRE = 1024, 4096, 3, 2048   # (the user: quicker)
+assert STICK_ACCEL & (STICK_ACCEL - 1) == 0        # (flight.s shifts by it)
 
 
 def ease_factor(lag: float) -> int:
@@ -366,7 +367,7 @@ def write_asm_tables(dirpath) -> None:
                   EASE_CAM_CLEAR=EASE_CAM_CLEAR, EASE_CAM_CLIMB=EASE_CAM_CLIMB, CLIMB_TO_PITCH=CLIMB_TO_PITCH,
                   CLEAR_MAX=CLEAR_STEP * (len(PITCH_TABLE) - 2), CAM_BACK=round(CAM_BACK * S),
                   CAM_BACK_PER_CLEAR=round(0.4 * ONE), CAM_UP=round(CAM_UP * S),
-                  SOFT_SPEED=SOFT_SPEED, STICK_ACCEL=STICK_ACCEL, STICK_STEP=STICK_STEP,
+                  SOFT_SPEED=SOFT_SPEED, STICK_ACCEL_SHIFT=STICK_ACCEL.bit_length() - 1, STICK_STEP=STICK_STEP,
                   STICK_HOLD=STICK_HOLD, STICK_CENTRE=STICK_CENTRE, LOW_FROM=round(LOW_FROM * S), LOW_MAX=LOW_MAX, LOW_PITCH=LOW_PITCH,
                   LOW_BACK=round(LOW_BACK * S), LOW_TOP=round(LOW_TOP * S),
                   VIEW_TAN0=VIEW_TANS[0], VIEW_TAN1=VIEW_TANS[1],

@@ -521,9 +521,9 @@ function beamTilt(s) {
 // PROPORTIONAL mode; the user's article): a stick, -1 to 1, a flight tick at a time. While one
 // key of its pair is held, a count t grows a tick (to 255) and the stick moves t STICK.accel
 // that way, at most STICK.step a tick: a tap moves it a little, a hold all the way in about
-// 0.45 s. Both held: it holds. Neither: it holds for STICK.hold ticks, then recentres at
+// 0.26 s. Both held: it holds. Neither: it holds for STICK.hold ticks, then recentres at
 // STICK.centre a tick (the Compact's holds; ours returns the ship to straight and level).
-const STICK = { accel: 1 / 64, step: 1 / 8, hold: 6, centre: 1 / 16 };
+const STICK = { accel: 1 / 16, step: 1 / 4, hold: 3, centre: 1 / 8 };
 function stickAxis(a, plus, minus) {
   a = a || { v: 0, run: 0, idle: 0 };
   const d = (plus ? 1 : 0) - (minus ? 1 : 0);

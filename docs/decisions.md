@@ -12,8 +12,9 @@ blog.smallshire.no/blog/compact-joystick/acorn-bbc-master-compact-joystick: its
 PROPORTIONAL mode ramps a 16-bit value by a count growing while a direction is held,
 quadratic then capped), but recentring a short time after release. Each axis is now a
 stick (flight_ref.stick_axis, flight.s): held, a count t grows a tick and the stick moves
-t/64 of its travel, at most 1/8 (a tap: a little; a hold: all of it in about 0.45 s);
-both keys: it holds; released: held 0.24 s, then recentred in about 0.6 s. Bank and climb
+t/16 of its travel, at most 1/4 (a tap: a little; a hold: all of it in about 0.26 s);
+both keys: it holds; released: held 0.12 s, then recentred in about 0.32 s. (First t/64,
+1/8, 0.24 s and 0.6 s: the user found it slow.) Bank and climb
 follow the sticks through their easing, and the beam (and reticle) tilt with the rate of
 climb in proportion (12 degrees at the most; cos from 1 - sin^2 / 2). The ship's sprite
 keeps its three pitches. The camera's yaw stays locked to the heading, so the reticle

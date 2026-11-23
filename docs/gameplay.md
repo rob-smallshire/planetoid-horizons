@@ -70,10 +70,10 @@ circles. There are no global directions.
 * **Proportional keys** (not `?cam=classic`): Z/X and K/M each drive a
   stick, -1 to 1, after the Acorn Master Compact's simulated analogue
   joystick (its PROPORTIONAL mode): while a key is held, a count t grows a
-  tick (to 255) and the stick moves t/64 that way, at most 1/8 a tick (a tap
-  moves it a little; a hold all the way in about 0.45 s); both keys of a pair
-  held, it holds; released, it holds for 6 ticks (0.24 s), then recentres at
-  1/16 a tick (about 0.6 s from full), returning the ship to straight and
+  tick (to 255) and the stick moves t/16 that way, at most 1/4 a tick (a tap
+  moves it a little; a hold all the way in about 0.26 s); both keys of a pair
+  held, it holds; released, it holds for 3 ticks (0.12 s), then recentres at
+  1/8 a tick (about 0.32 s from full), returning the ship to straight and
   level flight. Bank and climb then follow the sticks.
 * **Bank** (Z left, X right): bank eases towards its stick (`?cam=classic`:
   ±1) (lag 0.4 s). The heading turns about u at bank × 40°/s.
