@@ -128,19 +128,16 @@ ship_sprite:
 @ screen below the scanner (sprites.reticle_sprite). Corrupts R0-R8.
 reticle_sprite:
         stmfd   r13!, {r9, r10, r12, r14}
-        ldr     r8, =LASER_SIN          @ the beam's tilt: with the nose
-        ldr     r0, [r12, #SHIP_FL_LANDED]
-        cmp     r0, #0
-        movne   r8, #0                  @ landed: level
-        bne     1f
-        ldr     r0, [r12, #FL_CLIMB]
-        ldr     r1, =SHIP_CLIMBING
-        cmp     r0, r1
-        bgt     1f                      @ climbing: up
-        cmn     r0, #SHIP_DIVING
-        rsblt   r8, r8, #0              @ diving: down
-        movge   r8, #0                  @ else level
-1:      ldr     r4, [r12, #FL_ALT]      @ its end, less the eye: R5 R6 R7
+        ldr     r8, [r12, #SHIP_FL_AIM] @ the beam's tilt: sin LASER_SIN aim - LASER_BIAS, cos 1 - sin^2 / 2
+        ldr     r1, =LASER_SIN
+        qmul    r8, r8, r1, r2, r3
+        mov     r8, r8, asr #14
+        ldr     r1, =LASER_BIAS
+        sub     r8, r8, r1
+        qmul    r7, r8, r8, r2, r3
+        mov     r7, r7, asr #15
+        rsb     r7, r7, #1 << 14
+        ldr     r4, [r12, #FL_ALT]      @ its end, less the eye: R5 R6 R7
         mov     r4, r4, asr #4
         .irp    c, 0, 4, 8
         ldr     r0, [r12, #FL_U + \c]
@@ -150,8 +147,7 @@ reticle_sprite:
         qmul    r0, r0, r8, r2, r3      @ the direction: h cos + u sin
         ldr     r5, [r12, #FL_H + \c]
         mov     r5, r5, asr #14
-        ldr     r6, =LASER_COS
-        qmul    r5, r5, r6, r2, r3
+        qmul    r5, r5, r7, r2, r3
         add     r0, r0, r5
         mov     r0, r0, asr #14
         ldr     r6, =LASER_LEN          @ the end: the start + the direction LASER_LEN

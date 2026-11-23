@@ -52,6 +52,8 @@ const MOTHERSHIP_ALT = CLASSIC ? 1.65 : 1.9, ABDUCT_ALT = CLASSIC ? 1.55 : 1.78;
 const LOW = { from: 1.2, top: Number(Q.get('camtop') ?? 0.06), back: Number(Q.get('camback') ?? 0.35),
   row: Number(Q.get('shiprow') ?? 150) };
 const LASER_PITCH = CLASSIC ? 0 : Number(Q.get('beampitch') ?? 12) * Math.PI / 180;  // up climbing, down diving
+const LASER_BIAS = CLASSIC ? 0 : 12 * Math.PI / 180;   // the weapon's built-in downward bias
+const AIM_LAG = 0.4;                                   // s: the aim's inertia
 // Released humans drift down slowly (not under the bombs' gravity), giving
 // time to catch them. Dropped from more than safeDrop above the ground, a
 // human dies on landing unless caught first.
@@ -414,7 +416,7 @@ function update() {
 
   if (s.dead > 0) {
     s.dead -= DT;
-    if (s.dead <= 0) { s.alt = Math.max(1.25, terrainR(s.u) + 0.1); s.camAlt = s.alt; s.invuln = 2; s.speed = 0; s.climb = 0; s.rate = 0; }
+    if (s.dead <= 0) { s.alt = Math.max(1.25, terrainR(s.u) + 0.1); s.camAlt = s.alt; s.invuln = 2; s.speed = 0; s.climb = 0; s.rate = 0; s.aim = 0; }
   } else {
     s.invuln = Math.max(0, s.invuln - DT);
     // controls
@@ -470,6 +472,9 @@ function update() {
       G.score += 500; G.saved += 1; explode(mul(h.d, h.r), [YELLOW, GREEN], 8, 0.05);
     }
   }
+  // the aim: eased towards the rate of climb's share of its maximum (0 landed)
+  const share = s.landed ? 0 : s.climb >= 0 ? Math.min(1, s.climb / FLIGHT.maxClimb) : Math.max(-1, s.climb / FLIGHT.maxDescent);
+  s.aim = (s.aim || 0) + ease(AIM_LAG) * (share - (s.aim || 0));
   s.camAlt += ease(FLIGHT.cameraAltLag) * (s.alt - s.camAlt);
   s.camClear += ease(0.4) * ((s.camAlt - terrainR(s.u)) - s.camClear);
   s.camClimb += ease(0.3) * ((s.rate ?? 0) - s.camClimb);
@@ -493,9 +498,11 @@ function laserChord(s) {
   const start = mul(s.u, s.alt);
   const phi = LASER_RANGE / s.alt;
   if (!CLASSIC) {
-    // along the nose: level (the heading) when the ship is, tilted up while the climbing
-    // sprite shows and down while the diving one does; LASER_RANGE long
-    const e = LASER_PITCH * shipPitch(s);
+    // along the nose: tilted with the ship's aim (eased towards its rate of climb's share of
+    // its maximum: steady while the flight stays agile), less the weapon's built-in downward
+    // bias (calibrated for a small, curved planetoid: about the chord to a point at the ship's
+    // own height LASER_RANGE ahead, low down); LASER_RANGE long
+    const e = LASER_PITCH * (s.aim || 0) - LASER_BIAS;
     const dir = add(mul(s.h, Math.cos(e)), mul(s.u, Math.sin(e)));
     return { start, target: add(start, mul(dir, LASER_RANGE)), chord: LASER_RANGE, dir };
   }

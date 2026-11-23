@@ -27,7 +27,10 @@ ms_entry:
 ms_done:
         mov     r0, r0
 effects_entry:
+        stmfd   r13!, {r7, r8}          @ the effects, then the range brackets, as live.s
         bl      effect_lines
+        ldmfd   r13!, {r7, r8}
+        bl      bracket_lines
 effects_done:
         mov     r0, r0
 hud_entry:

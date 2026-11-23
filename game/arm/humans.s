@@ -69,7 +69,7 @@
 
         .text
         .global human_sprites, object_sprites, effect_lines, popup_sprites, human_states, sprite_depths
-        .global shrapnel_sprites, palette_lines
+        .global shrapnel_sprites, palette_lines, bracket_lines
         .global emit_line
 
         .macro  qmul rd, ra, rb, t1, t2
@@ -640,6 +640,9 @@ crossing:
 @ as objects_ref.frame_sprites, but for the ship. Corrupts R0-R8, R12.
 object_sprites:
         stmfd   r13!, {r9, r10, r11, r14}
+        ldr     r0, =brk                @ (no raiders drawn yet: bracket_lines')
+        mov     r1, #0
+        str     r1, [r0]
         ldr     r0, =hv
         str     r12, [r0, #HV_BLOB]
         str     r9, [r0, #HV_LIST]
@@ -822,9 +825,26 @@ o_test: ldr     r0, =ov                 @ the candidates in sight onto the list
         ldr     r8, [r1, #12]
         ldr     r9, =hv
         ldr     r9, [r9, #HV_LIST]
-        stmfd   r13!, {r12}
+        stmfd   r13!, {r7, r8, r12}
         bl      append_sprite
-        ldmfd   r13!, {r12}
+        ldmfd   r13!, {r7, r8, r12}
+        ldr     r6, [r12, #12]          @ a raider? onto bracket_lines' list: left, top,
+        sub     r0, r6, #RAIDER_FIRST   @ width, height, its point
+        cmp     r0, #RAIDER_STEPS * 5
+        bhs     2f
+        ldr     r0, =brk
+        ldr     r1, [r0]
+        add     r2, r1, #1
+        str     r2, [r0]
+        add     r0, r0, #4              @ (7 words each: 32 k - 4 k)
+        add     r0, r0, r1, lsl #5
+        sub     r0, r0, r1, lsl #2
+        ldr     r1, [r12, #4]
+        ldr     r2, [r12, #8]
+        stmia   r0!, {r1, r2, r7, r8}
+        add     r1, r12, #16
+        ldmia   r1, {r2, r3, r4}
+        stmia   r0, {r2, r3, r4}
 2:      add     r12, r12, #OC_BYTES
         ldr     r0, =ov
         b       1b
@@ -1055,6 +1075,7 @@ sort_sprites:
         stmia   r10, {r4-r8}
         add     r3, r3, #1
         b       1b
+        .ltorg
 
 @ R0 -> a point (world), R1 R2 = its x16 y16: R0 = 1 if the terrain leaves
 @ it in sight, as objects_ref.visible_point. Corrupts R1-R9, R12.
@@ -1103,6 +1124,7 @@ visible_point:
         ldmfd   r13!, {pc}
 9:      mov     r0, #1
         ldmfd   r13!, {pc}
+        .ltorg
 
 @ R0 = a pyramid, opt + 8 -> a point: does the segment from the eye to it pass
 @ through the pyramid? (its 8 planes' values at the point, then clip_k).
@@ -1600,6 +1622,202 @@ u_next: add     r12, r12, #POPUP_BYTES
         blo     u_loop
         ldmfd   r13!, {pc}
 
+@ bracket_lines: R10 = the context, R11 = the squares, R8 -> the game's block,
+@ R7 -> the flight block, after object_sprites (brk: the raiders it drew): the
+@ range brackets (a trial), red, then green, then yellow, each group after its
+@ colour marker, onto the frame's lines; then their count (objects_ref.
+@ bracket_lines). Corrupts R0-R9, R12.
+        .equ    FL_H, 12
+        .equ    BV_S, 0                 @ bv: the ship's point, the beam's direction,
+        .equ    BV_D, 12                @ the colour this pass, its marker out, the next
+        .equ    BV_COLOUR, 24           @ raider, its corners (x0 x1 y0 y1)
+        .equ    BV_MARKED, 28
+        .equ    BV_K, 32
+        .equ    BV_BOX, 36
+bracket_lines:
+        stmfd   r13!, {r14}
+        ldr     r0, [r8, #G_DEAD]       @ while the ship flies
+        cmp     r0, #0
+        bne     kb_done
+        ldr     r0, [r8, #G_LIVES]
+        cmp     r0, #0
+        beq     kb_done
+        ldr     r9, =bv
+        ldr     r4, [r7, #FL_ALT]
+        mov     r4, r4, asr #4
+        ldr     r5, [r7, #FL_AIM]       @ the beam's tilt: sin, cos (game_ref.beam_tilt)
+        ldr     r1, =LASER_SIN
+        qmul    r5, r5, r1, r2, r3
+        mov     r5, r5, asr #14
+        ldr     r1, =LASER_BIAS         @ less the weapon's downward bias
+        sub     r5, r5, r1
+        qmul    r6, r5, r5, r2, r3
+        mov     r6, r6, asr #15
+        rsb     r6, r6, #1 << 14
+        .irp    c, 0, 4, 8
+        ldr     r0, [r7, #FL_U + \c]
+        mov     r0, r0, asr #14
+        qmul    r1, r0, r4, r2, r3      @ the ship's point: u alt
+        mov     r1, r1, asr #14
+        str     r1, [r9, #BV_S + \c]
+        qmul    r0, r0, r5, r2, r3      @ the beam's direction: h cos + u sin
+        ldr     r1, [r7, #FL_H + \c]
+        mov     r1, r1, asr #14
+        qmul    r1, r1, r6, r2, r3
+        add     r0, r0, r1
+        mov     r0, r0, asr #14
+        str     r0, [r9, #BV_D + \c]
+        .endr
+        mov     r0, #1                  @ red, then green, then yellow
+kb_pass:
+        ldr     r9, =bv
+        str     r0, [r9, #BV_COLOUR]
+        mov     r0, #0
+        str     r0, [r9, #BV_MARKED]
+        str     r0, [r9, #BV_K]
+kb_loop:
+        ldr     r9, =bv
+        ldr     r0, [r9, #BV_K]
+        ldr     r1, =brk
+        ldr     r2, [r1]
+        cmp     r0, r2
+        bhs     kb_next
+        add     r2, r0, #1
+        str     r2, [r9, #BV_K]
+        add     r12, r1, #4             @ the raider: left, top, width, height, its point
+        add     r12, r12, r0, lsl #5
+        sub     r12, r12, r0, lsl #2
+        ldmia   r12, {r4, r5, r6, r7}
+        add     r0, r4, r6, lsr #1      @ centred in the middle third?
+        cmp     r0, #53
+        blt     kb_loop
+        cmp     r0, #106
+        bgt     kb_loop
+        add     r0, r12, #16            @ t: (it - the ship) . the beam's direction >> 14
+        ldmia   r0, {r1, r2, r3}
+        ldr     r0, [r9, #BV_S]
+        sub     r1, r1, r0
+        ldr     r0, [r9, #BV_S + 4]
+        sub     r2, r2, r0
+        ldr     r0, [r9, #BV_S + 8]
+        sub     r3, r3, r0
+        ldr     r0, [r9, #BV_D]
+        qmul    r8, r1, r0, r12, r14
+        ldr     r0, [r9, #BV_D + 4]
+        qmul    r1, r2, r0, r12, r14
+        add     r8, r8, r1
+        ldr     r0, [r9, #BV_D + 8]
+        qmul    r1, r3, r0, r12, r14
+        add     r8, r8, r1
+        mov     r8, r8, asr #14
+        mov     r0, #3                  @ its colour: behind, yellow; within reach,
+        cmp     r8, #0                  @ green; beyond, red
+        blt     1f
+        mov     r0, #2
+        cmp     r8, #LASER_LEN
+        movgt   r0, #1
+1:      ldr     r1, [r9, #BV_COLOUR]
+        cmp     r0, r1
+        bne     kb_loop
+        sub     r0, r4, #2              @ its box: just outside its sprite, on the screen
+        add     r1, r4, r6
+        add     r1, r1, #1
+        sub     r2, r5, #3
+        add     r3, r5, r7
+        add     r3, r3, #2
+        cmp     r0, #0
+        blt     kb_loop
+        cmp     r1, #159
+        bgt     kb_loop
+        cmp     r2, #PLAYFIELD_TOP
+        blt     kb_loop
+        cmp     r3, #255
+        bgt     kb_loop
+        add     r12, r9, #BV_BOX
+        stmia   r12, {r0, r1, r2, r3}
+        ldr     r0, [r9, #BV_MARKED]    @ the colour's marker, first
+        cmp     r0, #0
+        bne     2f
+        mov     r0, #1
+        str     r0, [r9, #BV_MARKED]
+        ldr     r0, [r9, #BV_COLOUR]
+        bl      emit_marker
+2:      ldr     r9, =bv
+        ldr     r8, [r9, #BV_COLOUR]
+        cmp     r8, #3                  @ dotted, yellow
+        movne   r8, #0
+        add     r12, r9, #BV_BOX
+        ldmia   r12, {r0, r1, r2, r3}   @ x0 x1 y0 y1
+        mov     r4, r0                  @ top left
+        mov     r5, r2
+        mov     r6, #1
+        mov     r7, #1
+        bl      bk_corner
+        ldmia   r12, {r0, r1, r2, r3}   @ top right
+        mov     r4, r1
+        mov     r5, r2
+        mvn     r6, #0
+        mov     r7, #1
+        bl      bk_corner
+        ldmia   r12, {r0, r1, r2, r3}   @ bottom left
+        mov     r4, r0
+        mov     r5, r3
+        mov     r6, #1
+        mvn     r7, #0
+        bl      bk_corner
+        ldmia   r12, {r0, r1, r2, r3}   @ bottom right
+        mov     r4, r1
+        mov     r5, r3
+        mvn     r6, #0
+        mvn     r7, #0
+        bl      bk_corner
+        b       kb_loop
+kb_next:
+        ldr     r9, =bv
+        ldr     r0, [r9, #BV_COLOUR]
+        add     r0, r0, #1
+        cmp     r0, #4
+        blo     kb_pass
+kb_done:
+        bl      line_count
+        ldmfd   r13!, {pc}
+
+@ R4 R5 = a corner, R6 R7 = its arms' ways (+-1), R8 nonzero: dotted. Its arms, 2
+@ pixels across and 3 rows up or down: lines; dotted, the corner and their ends.
+@ Corrupts R0-R3.
+bk_corner:
+        stmfd   r13!, {r14}
+        add     r2, r4, r6, lsl #1      @ cx + 2 sx
+        add     r3, r7, r7, lsl #1
+        add     r3, r5, r3              @ cy + 3 sy
+        cmp     r8, #0
+        bne     1f
+        orr     r0, r4, r5, lsl #8      @ (cx, cy) - (cx + 2 sx, cy)
+        orr     r0, r0, r2, lsl #16
+        orr     r0, r0, r5, lsl #24
+        stmfd   r13!, {r2, r3}
+        bl      emit_line
+        ldmfd   r13!, {r2, r3}
+        orr     r0, r4, r5, lsl #8      @ (cx, cy) - (cx, cy + 3 sy)
+        orr     r0, r0, r4, lsl #16
+        orr     r0, r0, r3, lsl #24
+        bl      emit_line
+        ldmfd   r13!, {pc}
+1:      orr     r0, r4, r5, lsl #8      @ dotted: (cx, cy), (cx + 2 sx, cy), (cx, cy + 3 sy)
+        orr     r0, r0, r0, lsl #16
+        stmfd   r13!, {r2, r3}
+        bl      emit_line
+        ldmfd   r13!, {r2, r3}
+        orr     r0, r2, r5, lsl #8
+        orr     r0, r0, r0, lsl #16
+        stmfd   r13!, {r2, r3}
+        bl      emit_line
+        ldmfd   r13!, {r2, r3}
+        orr     r0, r4, r3, lsl #8
+        orr     r0, r0, r0, lsl #16
+        bl      emit_line
+        ldmfd   r13!, {pc}
+
 @ shrapnel_sprites: R10 = the context, R11 = the squares, R9 -> the sprite list,
 @ R8 -> the game's block: the ship's shrapnel while it flies, each block from
 @ where the ship died, projected, at its age times its velocity on the screen;
@@ -1888,6 +2106,8 @@ ptmp:   .space  36                      @ a point's values: the order, then 8
 stmp:   .space  20
 ev:     .space  36                      @ effect_lines' variables
 sv:     .space  44                      @ stipple's
+bv:     .space  52                      @ bracket_lines'
+brk:    .space  4 + 28 * MAX_RAIDERS    @ the raiders object_sprites drew: left top w h point
 stipple_runs:                           @ objects_ref.STIPPLE: Planetoid's lit runs (a, b)
         .byte   4, 5, 8, 8, 10, 11, 13, 15, 18, 22, 24, 27, 30, 31, 32, 255
         .align  2

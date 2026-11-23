@@ -98,10 +98,15 @@ circles. There are no global directions.
 ## Weapons
 
 * **Laser** (L; at most one shot every 0.2 s): a straight beam 0.5 R long
-  along the nose: the heading (tangent to the planetoid) when level, tilted
-  12° up while the nose-up sprite shows and 12° down with the nose-down one
-  (a laser is straight: level, it rises away from the surface curving away
-  beneath it, ending at most about 0.07 R above your altitude). The beam
+  from the nose, 12° below the heading (the weapon's built-in bias, calibrated
+  for a small, curved planetoid: about the chord to a point at your own
+  height 0.5 R ahead, low down), tilted up to 12° further up or down by the
+  aim, which eases (0.4 s) towards the rate of climb's share of its maximum,
+  so the aim stays steady while the flight stays agile. The game marks where
+  it would end with a small reticle, and brackets the raiders in the middle
+  third of the view: red beyond its reach, green within it, yellow dotted
+  behind the ship (the brackets frame the raider's sprite, so they grow as
+  it nears). The beam
   stops at terrain (marched in steps of 0.008 R through the radial index) or
   at the first raider within 0.03 R of it. It is drawn for 0.12 s,
   alternating white and yellow. (`?cam=classic`: 0.8 R along the chord to the
@@ -273,8 +278,8 @@ blue each frame), fixed where it appeared, for 3.2 s (at most three at once).
 * Raiders don't hunt the player, and docking takes them out of play.
 * Released humans drift down slowly instead of falling ballistically, and
   are caught by an irrevocable tractor beam.
-* The laser fires along the nose: level, along the tangent; tilted with the
-  nose-up and nose-down sprites.
+* The laser fires 12° below the heading, its aim eased with the climb; a
+  reticle and range brackets help aiming.
 * The camera's yaw is locked to the heading; its pitch follows altitude
   clearance and climb rate; high up it drops to the ship's level.
 * A ground cross (and optional drop line) and the altimeter give height cues.

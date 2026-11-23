@@ -269,6 +269,7 @@ ship_frame:
         mov     r0, #0
         str     r0, [r9, #FL_SPEED]
         str     r0, [r9, #FL_CLIMB]
+        str     r0, [r9, #FL_AIM]
         mov     r0, #INVULN_FRAMES
         str     r0, [r12, #G_INVULN]
         ldmfd   r13!, {pc}
@@ -387,21 +388,15 @@ fl_free:
         mov     r0, r0, asr #14
         str     r0, [r10, #12 + \c]
         .endr
-        ldr     r7, =LASER_COS          @ its tilt (sine): with the nose
-        ldr     r8, =LASER_SIN
-        ldr     r0, [r9, #FL_LANDED]
-        cmp     r0, #0
-        movne   r8, #0                  @ landed: level
-        bne     l_tilted
-        ldr     r0, [r9, #FL_CLIMB]
-        ldr     r1, =LASER_CLIMBING
-        cmp     r0, r1
-        bgt     l_tilted                @ climbing: up
-        ldr     r1, =LASER_DIVING
-        cmn     r0, r1
-        rsblt   r8, r8, #0              @ diving: down
-        movge   r8, #0                  @ else level
-l_tilted:
+        ldr     r8, [r9, #FL_AIM]       @ its tilt: sin LASER_SIN aim - LASER_BIAS, cos 1 - sin^2 / 2
+        ldr     r1, =LASER_SIN
+        qmul    r8, r8, r1, r2, r3
+        mov     r8, r8, asr #14
+        ldr     r1, =LASER_BIAS
+        sub     r8, r8, r1
+        qmul    r7, r8, r8, r2, r3
+        mov     r7, r7, asr #15
+        rsb     r7, r7, #1 << 14
         ldr     r0, [r9, #FL_ALT]
         mov     r6, r0, asr #4          @ a, world units
         mov     r5, #0

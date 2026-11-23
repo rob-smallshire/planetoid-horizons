@@ -136,6 +136,9 @@ rendered:
         ldr     r8, =game_block         @ the ground cross and the explosions' particles
         ldr     r7, =flight_block
         bl      effect_lines
+        ldr     r8, =game_block         @ the range brackets about the raiders in the middle
+        ldr     r7, =flight_block
+        bl      bracket_lines
         ldr     r8, =game_block         @ the scanner and HUD, while they show
         ldr     r0, [r8, #G_HUD]
         cmp     r0, #0

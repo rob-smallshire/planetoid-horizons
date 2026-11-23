@@ -217,6 +217,29 @@ flight_tick:
         ldr     r1, [r12, #FL_RATE]     @ the rate: the altitude's change
         sub     r0, r0, r1
         str     r0, [r12, #FL_RATE]
+@ the aim: eased towards the climb's share of its maximum (0 landed)
+        mov     r0, #0
+        ldr     r1, [r12, #FL_LANDED]
+        cmp     r1, #0
+        bne     8f
+        ldr     r1, [r12, #FL_CLIMB]
+        cmp     r1, #0
+        blt     7f
+        ldr     r2, =AIM_KU
+        qmul    r0, r1, r2, r3, r4
+        mov     r0, r0, asr #11
+        cmp     r0, #1 << 14
+        movgt   r0, #1 << 14
+        b       8f
+7:      ldr     r2, =AIM_KD
+        qmul    r0, r1, r2, r3, r4
+        mov     r0, r0, asr #10
+        cmn     r0, #1 << 14
+        ldrlt   r0, =-(1 << 14)
+8:      ldr     r4, [r12, #FL_AIM]
+        ldr     r5, =EASE_AIM
+        ease    r4, r0, r5, 1, r1, r2, r3
+        str     r4, [r12, #FL_AIM]
 @ the camera's smoothed altitude, clearance and rate of climb
         ldr     r4, [r12, #FL_CAM_ALT]
         ldr     r0, [r12, #FL_ALT]

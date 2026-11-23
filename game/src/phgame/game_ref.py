@@ -89,6 +89,7 @@ KEY_FIRE, KEY_HUD = 64, 128     # the host's keys byte: L, H (after flight_ref's
 LASER_RANGE = 0.5                # R: the beam's length, straight along the nose
 LASER_TILT = math.radians(12)    # the nose's pitch: the beam's, up climbing, down diving (flight_ref.ship_pitch)
 LASER_LEN = round(LASER_RANGE * S)
+LASER_BIAS = round(math.sin(math.radians(12)) * (1 << 14))   # the beam's downward bias (sine, 1.14)
 LASER_COS, LASER_SIN = round(math.cos(LASER_TILT) * (1 << 14)), round(math.sin(LASER_TILT) * (1 << 14))
 LASER_COOL = 3                   # frames between shots (0.24 s; the prototype's 0.2 s)
 MAX_BEAMS = 4                    # Planetoid's: four beams in flight at once
@@ -351,6 +352,7 @@ def ship_frame(g: Game, world: "World", ship, ground: int, keys: int) -> None:
             ship.cam_alt = ship.alt
             ship.speed = 0
             ship.climb = 0
+            ship.aim = 0
             g.invuln = INVULN_FRAMES
     elif g.lives > 0:
         if g.invuln > 0:
@@ -399,9 +401,9 @@ def fire_laser(g: Game, world: "World", ship) -> bool:
     h = tuple(c >> 14 for c in ship.h)
     a = ship.alt >> 4
     from . import flight_ref as F
-    sin14 = LASER_SIN * F.ship_pitch(ship)
+    cos14, sin14 = beam_tilt(ship)
     start = tuple(m16(c, a) >> 14 for c in u)
-    unit = [(m16(hc, LASER_COS) + m16(uc, sin14)) >> 14 for uc, hc in zip(u, h)]   # 1.14
+    unit = [(m16(hc, cos14) + m16(uc, sin14)) >> 14 for uc, hc in zip(u, h)]   # 1.14
     d = [m16(c, LASER_LEN) >> 14 for c in unit]
     length = LASER_LEN                                  # (LASER_LEN is 1 << 12: t, 0.12, is length)
     prev = 0
@@ -420,6 +422,15 @@ def fire_laser(g: Game, world: "World", ship) -> bool:
         prev = t
     slot[:] = [*start, *unit, length, 0, 0, 1]
     return True
+
+
+def beam_tilt(ship) -> tuple[int, int]:
+    """The beam's (cos, sin), 1.14: LASER_TILT times the ship's aim (flight_ref: eased towards
+    its rate of climb), less the weapon's built-in downward bias (LASER_BIAS: calibrated for
+    a small, curved planetoid, about the chord to a point at the ship's own height LASER_RANGE
+    ahead, low down); cos 1 - sin^2 / 2."""
+    sin14 = (m16(LASER_SIN, ship.aim) >> 14) - LASER_BIAS
+    return (1 << 14) - (m16(sin14, sin14) >> 15), sin14
 
 
 def beam_point(b: list, s: int) -> list:
@@ -771,9 +782,8 @@ def write_asm_tables(dirpath, world: World) -> None:
                   KEY_FIRE=KEY_FIRE, KEY_HUD=KEY_HUD, LASER_COOL=LASER_COOL, MAX_BEAMS=MAX_BEAMS,
                   BEAM_BYTES=4 * BEAM_WORDS, HEAD_STEP=HEAD_STEP, TAIL_STEP=TAIL_STEP,
                   LASER_SAMPLES=LASER_SAMPLES, LASER_REFINE=LASER_REFINE, LASER_HIT2=LASER_HIT2,
-                  LASER_COS=LASER_COS, LASER_SIN=LASER_SIN, LASER_LEN=LASER_LEN,
-                  LASER_CLIMBING=_F().MAX_CLIMB // 4, LASER_DIVING=_F().MAX_DESCENT // 4,
-                  FL_LANDED=_F().BLOCK["LANDED"],
+                  LASER_COS=LASER_COS, LASER_SIN=LASER_SIN, LASER_LEN=LASER_LEN, LASER_BIAS=LASER_BIAS,
+                  FL_LANDED=_F().BLOCK["LANDED"], FL_AIM=_F().BLOCK["AIM"],
                   GROUND=GROUND, CARRIED=CARRIED, LOST=LOST, FALLING=FALLING, MOVED=MOVED, TRACTOR=TRACTOR,
                   CARGO=CARGO, SCORE_CAUGHT=SCORE_CAUGHT, SCORE_DELIVERED=SCORE_DELIVERED,
                   SCORE_LANDED=SCORE_LANDED, NSHRAP=NSHRAP, SHRAP_START=SHRAP_START, MAX_POPUPS=MAX_POPUPS, POPUP_BYTES=4 * POPUP_WORDS,

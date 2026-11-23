@@ -2,6 +2,23 @@
 
 A log of decisions taken, newest first, with the evidence behind them.
 
+## 2026-11-23: steady aim, a downward bias, range brackets (proportional keys withdrawn)
+
+The proportional keys (below) made the flight agile but the reticle bobbed with every touch of
+the climb, so targeting was hard; the user withdrew them (the three commits reverted: the
+flight is as it was) and asked for the inertia to go into the aim instead. The aim
+(flight_ref, FL_AIM) eases, time constant 0.4 s, towards the rate of climb's share of its
+maximum (0 landed); the beam, the reticle and the brackets tilt by 12 degrees times it.
+The weapon also has a built-in 12-degree downward bias (game_ref.LASER_BIAS): the user kept
+diving into the ground to bring the aim low enough. Low down, 12 degrees is the chord to a
+point at the ship's own height 0.5 R ahead (11.9 degrees at 1.2 R), and puts the reticle
+about halfway between where it was and the ship; higher up it is more than halfway (the
+reticle near the ship at the ceiling). Range brackets (objects_ref.bracket_lines,
+humans.s): four L-shaped corners about each raider drawn whose sprite centres in the middle
+third of the view, just outside its sprite (so they grow as it nears): red beyond the
+beam's reach (the raider's distance along the beam from the ship), green within it, yellow
+and dotted behind the ship. The user: "really good now, and pretty playable".
+
 ## 2026-11-23: an aiming reticle (on trial)
 
 The user: aiming is hard. A small reticle (sprite 88: four dots about an empty middle, 3 x 5,

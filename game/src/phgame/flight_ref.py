@@ -66,6 +66,12 @@ MAX_DESCENT = round(0.18 * S * SUB / TICK_HZ)
 CEILING = 1.65
 ALT_MIN, ALT_MAX = S * SUB, round(CEILING * S * SUB)  # 1.0 R, the ceiling
 SOFT_SPEED = round(0.05 * 65536)                   # rad/s, 2^-16: slower, touching down is landing
+# The aim (the beam's and reticle's tilt, -1 to 1 of its most, 1.14): eased towards the rate of
+# climb's share of its maximum (descent: of its maximum descent; 0 landed), slowly (AIM_LAG),
+# so the aim is steady while the flight stays agile (the user)
+AIM_LAG = 0.4
+AIM_KU = round(ONE * 2048 / MAX_CLIMB)                # share = climb AIM_KU >> 11 (AIM_KD >> 10)
+AIM_KD = round(ONE * 1024 / MAX_DESCENT)
 
 
 def ease_factor(lag: float) -> int:
@@ -74,6 +80,7 @@ def ease_factor(lag: float) -> int:
 
 
 EASE_BANK, EASE_CLIMB = ease_factor(0.4), ease_factor(0.25)
+EASE_AIM = ease_factor(AIM_LAG)
 EASE_CAM_ALT, EASE_CAM_CLEAR, EASE_CAM_CLIMB = ease_factor(0.5), ease_factor(0.4), ease_factor(0.3)
 
 CAM_BACK, CAM_UP, CAM_AHEAD, CAM_DROP = 0.35, 0.20, 0.30, 0.12
@@ -195,6 +202,7 @@ class Ship:
     cam_climb: int = 0
     rate: int = 0         # the altitude's change in the last tick (the camera pitches with it)
     landed: int = 0       # 1 while set down on the terrain (soft landing)
+    aim: int = 0          # the beam's tilt, 1.14 of its most (eased: AIM_LAG)
 
     @classmethod
     def start(cls, u=(0.3, 0.8, 0.5), alt: float = 1.2) -> "Ship":
@@ -243,6 +251,14 @@ def tick(s: Ship, keys: int, ground) -> int:
         s.alt = ground * SUB
         s.climb = max(0, s.climb)
     s.rate = s.alt - alt0
+    # the aim, eased towards the climb's share
+    if s.landed:
+        share = 0
+    elif s.climb >= 0:
+        share = min(ONE, m16(s.climb, AIM_KU) >> 11)
+    else:
+        share = max(-ONE, m16(s.climb, AIM_KD) >> 10)
+    s.aim = ease(s.aim, share, EASE_AIM, 1)
     # the camera's smoothed altitude, clearance and rate of climb
     s.cam_alt = ease(s.cam_alt, s.alt, EASE_CAM_ALT, 2)
     s.cam_clear = ease(s.cam_clear, s.cam_alt - ground * SUB, EASE_CAM_CLEAR, 2)
@@ -302,8 +318,8 @@ def ship_pitch(s: Ship) -> int:
 # the flight block, as arm/flight.s keeps the ship (word offsets x 4)
 BLOCK = dict(U=0, H=12, ALT=24, SPEED=28, BANK=32, CLIMB=36, CAM_ALT=40, CAM_CLEAR=44, CAM_CLIMB=48,
              KEYS=52, GROUND=56, W=64, HR=76, UN=88, H2=100, RADIAL=112, RATE=116, LANDED=120,
-             LOWK=124, VIEW=128)                  # (LOWK: camera_pose's scratch; VIEW: its view_step)
-BLOCK_BYTES = 132
+             LOWK=124, VIEW=128, AIM=132)         # (LOWK: camera_pose's scratch; VIEW: its view_step)
+BLOCK_BYTES = 136
 
 
 def block_words(s: Ship, keys: int = 0, ground: int = S, radial: int = 0) -> list[int]:
@@ -314,7 +330,8 @@ def block_words(s: Ship, keys: int = 0, ground: int = S, radial: int = 0) -> lis
     w[0:3], w[3:6] = s.u, s.h
     for name, v in (("ALT", s.alt), ("SPEED", s.speed), ("BANK", s.bank), ("CLIMB", s.climb),
                     ("CAM_ALT", s.cam_alt), ("CAM_CLEAR", s.cam_clear), ("CAM_CLIMB", s.cam_climb),
-                    ("KEYS", keys), ("GROUND", ground), ("RATE", s.rate), ("LANDED", s.landed)):
+                    ("KEYS", keys), ("GROUND", ground), ("RATE", s.rate), ("LANDED", s.landed),
+                    ("AIM", s.aim)):
         w[BLOCK[name] // 4] = v
     return w
 
@@ -323,7 +340,7 @@ def ship_from_words(w: list[int]) -> Ship:
     g = lambda name: w[BLOCK[name] // 4]
     return Ship(u=tuple(w[0:3]), h=tuple(w[3:6]), alt=g("ALT"), speed=g("SPEED"), bank=g("BANK"), climb=g("CLIMB"),
                 cam_alt=g("CAM_ALT"), cam_clear=g("CAM_CLEAR"), cam_climb=g("CAM_CLIMB"), rate=g("RATE"),
-                landed=g("LANDED"))
+                landed=g("LANDED"), aim=g("AIM"))
 
 
 def write_asm_tables(dirpath) -> None:
@@ -335,7 +352,7 @@ def write_asm_tables(dirpath) -> None:
                   EASE_CAM_CLEAR=EASE_CAM_CLEAR, EASE_CAM_CLIMB=EASE_CAM_CLIMB, CLIMB_TO_PITCH=CLIMB_TO_PITCH,
                   CLEAR_MAX=CLEAR_STEP * (len(PITCH_TABLE) - 2), CAM_BACK=round(CAM_BACK * S),
                   CAM_BACK_PER_CLEAR=round(0.4 * ONE), CAM_UP=round(CAM_UP * S),
-                  SOFT_SPEED=SOFT_SPEED, LOW_FROM=round(LOW_FROM * S), LOW_MAX=LOW_MAX, LOW_PITCH=LOW_PITCH,
+                  SOFT_SPEED=SOFT_SPEED, AIM_KU=AIM_KU, AIM_KD=AIM_KD, EASE_AIM=EASE_AIM, LOW_FROM=round(LOW_FROM * S), LOW_MAX=LOW_MAX, LOW_PITCH=LOW_PITCH,
                   LOW_BACK=round(LOW_BACK * S), LOW_TOP=round(LOW_TOP * S),
                   VIEW_TAN0=VIEW_TANS[0], VIEW_TAN1=VIEW_TANS[1],
                   KEY_LEFT=KEY_LEFT, KEY_RIGHT=KEY_RIGHT, KEY_UP=KEY_UP, KEY_DOWN=KEY_DOWN,

@@ -340,8 +340,52 @@ def laser_lines(g, pose: dict, game) -> tuple[int, list]:
     return FLASH, lines
 
 
+BRACKET_X = (53, 106)           # the middle third: raiders whose sprites centre here are bracketed
+BRACKET_RED, BRACKET_GREEN, BRACKET_YELLOW = GR.RED, GR.GREEN_C, GR.YELLOW
+
+
+def visible_raiders(g, rad, pose: dict, game, sprites, zs: int, boxes) -> list:
+    """The raiders drawn this frame, in candidate order: (left, top, n, their point)."""
+    out = []
+    for depth, sp, p, x16, y16 in object_candidates(g, pose, game, sprites, zs):
+        if RAIDER_FIRST <= sp[2] < RAIDER_FIRST + 5 * RAIDER_STEPS and visible_point(rad, pose, p, x16, y16,
+                                                                                       boxes.get()):
+            out.append((*sp, p))
+    return out
+
+
+def bracket_lines(g, rad, pose: dict, game, ship, sprites, boxes) -> list:
+    """The range brackets (a trial; the user): about each raider drawn whose sprite centres in
+    the middle third, four L-shaped corners just outside its sprite (so they grow as it
+    nears): red beyond the beam's reach (its distance along the beam from the ship), green
+    within it, yellow and dotted behind the ship; three (colour, lines) groups."""
+    groups = {BRACKET_RED: [], BRACKET_GREEN: [], BRACKET_YELLOW: []}
+    if GR.flying(game):
+        from . import flight_ref as F
+        u, h = F.hi(ship.u), F.hi(ship.h)
+        cos14, sin14 = GR.beam_tilt(ship)
+        d = [(m16(hc, cos14) + m16(uc, sin14)) >> 14 for uc, hc in zip(u, h)]
+        s = GR.ship_point(ship)
+        for left, top, n, p in visible_raiders(g, rad, pose, game, sprites, ship_depth(pose, ship), boxes):
+            sp = sprites[n]
+            if not BRACKET_X[0] <= left + (sp.w >> 1) <= BRACKET_X[1]:
+                continue
+            t = GR.dot28([a - b for a, b in zip(p, s)], d) >> 14
+            colour = BRACKET_YELLOW if t < 0 else BRACKET_GREEN if t <= GR.LASER_LEN else BRACKET_RED
+            x0, x1, y0, y1 = left - 2, left + sp.w + 1, top - 3, top + sp.h + 2
+            if x0 < 0 or x1 > 159 or y0 < HR.SP.PLAYFIELD_TOP or y1 > 255:
+                continue
+            for cx, cy, sx, sy in ((x0, y0, 1, 1), (x1, y0, -1, 1), (x0, y1, 1, -1), (x1, y1, -1, -1)):
+                if colour == BRACKET_YELLOW:
+                    groups[colour] += [(cx, cy, cx, cy), (cx + 2 * sx, cy, cx + 2 * sx, cy),
+                                       (cx, cy + 3 * sy, cx, cy + 3 * sy)]
+                else:
+                    groups[colour] += [(cx, cy, cx + 2 * sx, cy), (cx, cy, cx, cy + 3 * sy)]
+    return list(groups.items())
+
+
 def frame_lines(g, rad, pose: dict, ships: list, game, ship, ground: int, boxes: Boxes | None = None,
-                cap: int | None = 254) -> list:
+                cap: int | None = 254, sprites=None) -> list:
     """All the frame's lines as sent (at most cap): the terrain's, the motherships' (yellow,
     green), the ground cross (cyan, while the ship flies), the laser's beam, the tractor
     beam (cyan), the particles, each colour group after a colour marker; then the HUD's
@@ -357,7 +401,8 @@ def frame_lines(g, rad, pose: dict, ships: list, game, ship, ground: int, boxes:
     yellow, green = MS.frame_lines(g, pose, ships, skyline)
     cross = cross_lines(g, rad, pose, ship, ground, boxes) if GR.flying(game) else []
     groups = ([(MS.YELLOW, yellow), (MS.GREEN, green), (GR.CYAN, cross), laser_lines(g, pose, game),
-               (GR.CYAN, tractor_lines(g, pose, game, ship))] + particle_lines(g, pose, game))
+               (GR.CYAN, tractor_lines(g, pose, game, ship))] + particle_lines(g, pose, game)
+              + bracket_lines(g, rad, pose, game, ship, sprites or HR.SP.game_sprites(), boxes))
     hud = HUD.marked_items(HUD.hud_items(game, ship, ground, HUD.ms_centres(ships))) if game.hud else []
     return (terrain + MS.marked(groups) + hud + palette_lines(game))[:cap]
 

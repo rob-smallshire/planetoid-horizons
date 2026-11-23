@@ -354,6 +354,11 @@ def table_words(humans: list[Human], rad) -> list[int]:
     return out
 
 
+def _flight():
+    from . import flight_ref
+    return flight_ref
+
+
 def write_asm_tables(dirpath, humans: list[Human], rad) -> None:
     """humans-tables.s for arm/humans.s: the constants, and the humans (table_words)."""
     from pathlib import Path
@@ -409,6 +414,10 @@ def write_asm_tables(dirpath, humans: list[Human], rad) -> None:
              f"        .equ    SHIP_COLOUR, {GR.SHIP_COLOUR}",
              f"        .equ    METAL, {GR.METAL}",
              f"        .equ    PALETTE, 254",
+             f"        .equ    FL_AIM, {_flight().BLOCK['AIM']}",
+             f"        .equ    LASER_SIN, {GR.LASER_SIN}",
+             f"        .equ    LASER_LEN, {GR.LASER_LEN}",
+             f"        .equ    LASER_BIAS, {GR.LASER_BIAS}",
              f"        .equ    MAX_POPUPS, {GR.MAX_POPUPS}",
              f"        .equ    POPUP_BYTES, {4 * GR.POPUP_WORDS}",
              f"        .equ    POPUP_FIRST, {SP.POPUP_FIRST}",

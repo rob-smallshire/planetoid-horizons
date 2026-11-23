@@ -92,7 +92,7 @@ def test_arm_matches_the_reference(tmp_path, capsys):
     places = lay.place(g)
     blob_address, list_address, game_address, flight_address = 0x300000, 0x2F0000, 0x2E0000, 0x2D0000
     blob = blob_words(rad)
-    drawn = worst = effects = terrain_differs = popups = shrapnel = reticles = 0
+    drawn = worst = effects = terrain_differs = popups = shrapnel = reticles = brackets = 0
     from phgame.render_ref import render_frame
     with Machine() as m:
         m.boot()
@@ -157,10 +157,11 @@ def test_arm_matches_the_reference(tmp_path, capsys):
             terrain_differs += got_lines[:n_terrain] != terrain
             drawn += sum(1 for x in got if OR.RAIDER_FIRST <= x[2] < SP.POPUP_FIRST)
             effects += sum(1 for x in want_lines if x[0] == 255 and x[1] != 3 and x[1] != 2)
+            brackets += sum(len(lines) for _, lines in OR.bracket_lines(g, rad, pose, game, s, sprites, boxes)) // 8
             worst = max(worst, t2.ticks + t3.ticks)
         bench.close()
     with capsys.disabled():
         print(f"\nobjects on the ARM: {len(frames)} frames, {drawn} raiders drawn, {effects} effect groups; "
               f"at most {worst * 50e-6:.2f} ms a frame; terrain differs on {terrain_differs} frames; "
-              f"{popups} score popups, {shrapnel} blocks of shrapnel, {reticles} reticles drawn")
-    assert popups > 0 and shrapnel > 0 and reticles > 0
+              f"{popups} score popups, {shrapnel} blocks of shrapnel, {reticles} reticles, about {brackets} brackets drawn")
+    assert popups > 0 and shrapnel > 0 and reticles > 0 and brackets > 0
