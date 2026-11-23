@@ -67,15 +67,23 @@ circles. There are no global directions.
 
 * State: radial unit vector u, tangent heading h, altitude, forward speed
   (angular, rad/s), bank in [-1, 1], climb rate.
-* **Bank** (Z left, X right): bank eases towards ±1 (lag 0.4 s). The heading
-  turns about u at bank × 40°/s.
+* **Proportional keys** (not `?cam=classic`): Z/X and K/M each drive a
+  stick, -1 to 1, after the Acorn Master Compact's simulated analogue
+  joystick (its PROPORTIONAL mode): while a key is held, a count t grows a
+  tick (to 255) and the stick moves t/64 that way, at most 1/8 a tick (a tap
+  moves it a little; a hold all the way in about 0.45 s); both keys of a pair
+  held, it holds; released, it holds for 6 ticks (0.24 s), then recentres at
+  1/16 a tick (about 0.6 s from full), returning the ship to straight and
+  level flight. Bank and climb then follow the sticks.
+* **Bank** (Z left, X right): bank eases towards its stick (`?cam=classic`:
+  ±1) (lag 0.4 s). The heading turns about u at bank × 40°/s.
 * **Thrust** (Space forward, C reverse): speed changes at 0.5 rad/s² up to
   ±0.35 rad/s. Both or neither held: speed decays as e^(-1.2 t), to a hover.
   Reverse is the same behaviour backwards: the ship keeps facing forwards,
   with the camera behind it, so raiders that slip between the camera and the
   ship can be brought back into the line of fire.
-* **Climb** (K up, M down): the climb rate eases (lag 0.25 s) towards
-  +0.25 R/s or -0.18 R/s, else 0. Altitude is clamped to [1.0, 1.65] R
+* **Climb** (K up, M down): the climb rate eases (lag 0.25 s) towards its
+  stick's share of +0.25 R/s or -0.18 R/s (`?cam=classic`: all of it, or 0). Altitude is clamped to [1.0, 1.65] R
   (1.65 is the ceiling; `?cam=classic`: 1.45).
 * Each tick: turn h about u, then advance along the great circle by
   speed × dt, re-orthonormalising u and h.
@@ -99,7 +107,8 @@ circles. There are no global directions.
 
 * **Laser** (L; at most one shot every 0.2 s): a straight beam 0.5 R long
   along the nose: the heading (tangent to the planetoid) when level, tilted
-  12° up while the nose-up sprite shows and 12° down with the nose-down one
+  up or down in proportion to the rate of climb (12° at the most), so that
+  it, and the game's aiming reticle, move smoothly
   (a laser is straight: level, it rises away from the surface curving away
   beneath it, ending at most about 0.07 R above your altitude). The beam
   stops at terrain (marched in steps of 0.008 R through the radial index) or

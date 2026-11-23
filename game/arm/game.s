@@ -269,6 +269,11 @@ ship_frame:
         mov     r0, #0
         str     r0, [r9, #FL_SPEED]
         str     r0, [r9, #FL_CLIMB]
+        add     r1, r9, #FL_STICKS      @ the sticks centred (6 words)
+        mov     r2, #0
+        mov     r3, #0
+        stmia   r1!, {r0, r2, r3}
+        stmia   r1, {r0, r2, r3}
         mov     r0, #INVULN_FRAMES
         str     r0, [r12, #G_INVULN]
         ldmfd   r13!, {pc}
@@ -387,21 +392,31 @@ fl_free:
         mov     r0, r0, asr #14
         str     r0, [r10, #12 + \c]
         .endr
-        ldr     r7, =LASER_COS          @ its tilt (sine): with the nose
-        ldr     r8, =LASER_SIN
+        mov     r8, #0                  @ the beam's tilt (game_ref.beam_tilt): f, the climb's share
         ldr     r0, [r9, #FL_LANDED]
         cmp     r0, #0
-        movne   r8, #0                  @ landed: level
-        bne     l_tilted
+        bne     fb_f
         ldr     r0, [r9, #FL_CLIMB]
-        ldr     r1, =LASER_CLIMBING
-        cmp     r0, r1
-        bgt     l_tilted                @ climbing: up
-        ldr     r1, =LASER_DIVING
-        cmn     r0, r1
-        rsblt   r8, r8, #0              @ diving: down
-        movge   r8, #0                  @ else level
-l_tilted:
+        cmp     r0, #0
+        blt     fb_down
+        ldr     r1, =BEAM_KU
+        qmul    r8, r0, r1, r2, r3
+        mov     r8, r8, asr #11
+        cmp     r8, #1 << 14
+        movgt   r8, #1 << 14
+        b       fb_f
+fb_down:
+        ldr     r1, =BEAM_KD
+        qmul    r8, r0, r1, r2, r3
+        mov     r8, r8, asr #10
+        cmn     r8, #1 << 14
+        ldrlt   r8, =-(1 << 14)
+fb_f:   ldr     r1, =LASER_SIN          @ sin: LASER_SIN f; cos: 1 - sin^2 / 2
+        qmul    r8, r8, r1, r2, r3
+        mov     r8, r8, asr #14
+        qmul    r7, r8, r8, r2, r3
+        mov     r7, r7, asr #15
+        rsb     r7, r7, #1 << 14
         ldr     r0, [r9, #FL_ALT]
         mov     r6, r0, asr #4          @ a, world units
         mov     r5, #0

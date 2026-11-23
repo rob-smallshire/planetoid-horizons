@@ -57,12 +57,17 @@
 flight_tick:
         stmfd   r13!, {r10, r12, r14}
         ldr     r9, [r12, #FL_KEYS]
-@ bank eases towards +-1
-        mov     r0, #0
-        tst     r9, #KEY_LEFT
-        addne   r0, r0, #1 << 14
-        tst     r9, #KEY_RIGHT
-        subne   r0, r0, #1 << 14
+@ the sticks: proportional keys (stick_axis)
+        add     r0, r12, #FL_STICK_X
+        and     r1, r9, #KEY_LEFT
+        and     r2, r9, #KEY_RIGHT
+        bl      stick_axis
+        add     r0, r12, #FL_STICK_Y
+        and     r1, r9, #KEY_UP
+        and     r2, r9, #KEY_DOWN
+        bl      stick_axis
+@ bank eases towards its stick
+        ldr     r0, [r12, #FL_STICK_X]
         ldr     r4, [r12, #FL_BANK]
         ldr     r5, =EASE_BANK
         ease    r4, r0, r5, 1, r1, r2, r3
@@ -90,14 +95,14 @@ flight_tick:
         qmul    r4, r4, r1, r2, r3
         mov     r4, r4, asr #14
 3:      str     r4, [r12, #FL_SPEED]
-@ climb eases towards its command; altitude within the floor and ceiling
-        mov     r0, #0
-        tst     r9, #KEY_UP
-        ldrne   r1, =MAX_CLIMB
-        addne   r0, r0, r1
-        tst     r9, #KEY_DOWN
-        ldrne   r1, =MAX_DESCENT
-        subne   r0, r0, r1
+@ climb eases towards its command (its stick's share of the maximum); altitude
+@ within the floor and ceiling
+        ldr     r0, [r12, #FL_STICK_Y]
+        cmp     r0, #0
+        ldrgt   r1, =MAX_CLIMB
+        ldrle   r1, =MAX_DESCENT
+        qmul    r0, r0, r1, r2, r3
+        mov     r0, r0, asr #14
         ldr     r4, [r12, #FL_CLIMB]
         ldr     r5, =EASE_CLIMB
         ease    r4, r0, r5, 0, r1, r2, r3
@@ -235,6 +240,68 @@ flight_tick:
         ease    r4, r0, r5, 0, r1, r2, r3
         str     r4, [r12, #FL_CAM_CLIMB]
         ldmfd   r13!, {r10, r12, pc}
+
+@ R0 -> an axis's stick (its run 8 bytes on, its idle 16 on), R1 R2 = its keys,
+@ nonzero if held: the stick a tick, as flight_ref.stick_axis (after the Master
+@ Compact's PROPORTIONAL joystick: ramped while held, held while both are,
+@ recentred after STICK_HOLD ticks idle). Corrupts R1-R6.
+stick_axis:
+        mov     r3, #0                  @ d: the way held
+        cmp     r1, #0
+        addne   r3, r3, #1
+        cmp     r2, #0
+        subne   r3, r3, #1
+        ldr     r4, [r0]                @ v
+        cmp     r3, #0
+        beq     5f
+        ldr     r5, [r0, #8]            @ t: the run that way + 1 (to 255), or 1
+        cmp     r3, #0
+        rsblt   r5, r5, #0
+        cmp     r5, #0
+        addgt   r5, r5, #1
+        movle   r5, #1
+        cmp     r5, #255
+        movgt   r5, #255
+        mov     r6, r5, lsl #8          @ the step: t STICK_ACCEL, at most STICK_STEP
+        cmp     r6, #STICK_STEP
+        movgt   r6, #STICK_STEP
+        cmp     r3, #0
+        addgt   r4, r4, r6
+        sublt   r4, r4, r6
+        cmp     r4, #1 << 14
+        movgt   r4, #1 << 14
+        cmn     r4, #1 << 14
+        ldrlt   r4, =-(1 << 14)
+        str     r4, [r0]
+        cmp     r3, #0
+        rsblt   r5, r5, #0
+        str     r5, [r0, #8]            @ the run, signed by its way
+        mov     r5, #0
+        str     r5, [r0, #16]
+        mov     pc, r14
+5:      mov     r5, #0                  @ neither held, or both
+        str     r5, [r0, #8]
+        cmp     r1, #0
+        cmpne   r2, #0
+        strne   r5, [r0, #16]           @ both: it holds
+        movne   pc, r14
+        ldr     r5, [r0, #16]           @ neither: idle; held, then recentred
+        add     r5, r5, #1
+        cmp     r5, #255
+        movgt   r5, #255
+        str     r5, [r0, #16]
+        cmp     r5, #STICK_HOLD
+        movle   pc, r14
+        cmp     r4, #0
+        moveq   pc, r14
+        bgt     6f
+        adds    r4, r4, #STICK_CENTRE
+        movgt   r4, #0
+        b       7f
+6:      subs    r4, r4, #STICK_CENTRE
+        movlt   r4, #0
+7:      str     r4, [r0]
+        mov     pc, r14
 
 @ (R0 R1 R2) x (R3 R4 R5), 1.14 -> R6 R7 R8. Corrupts R9, R14 (and the caller's link).
 cross14:

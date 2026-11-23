@@ -124,23 +124,37 @@ ship_sprite:
 
 @ reticle_sprite: as ship_sprite, the aiming reticle (a trial): where the laser
 @ would end, unstopped, LASER_LEN along the nose from the ship (game.s
-@ fire_laser's start and direction), projected; appended if wholly on the
-@ screen below the scanner (sprites.reticle_sprite). Corrupts R0-R8.
+@ fire_laser's start and direction, tilted with the climb), projected; appended
+@ if wholly on the screen below the scanner (sprites.reticle_sprite).
+@ Corrupts R0-R8.
 reticle_sprite:
         stmfd   r13!, {r9, r10, r12, r14}
-        ldr     r8, =LASER_SIN          @ the beam's tilt: with the nose
+        mov     r8, #0                  @ the beam's tilt (game_ref.beam_tilt): f, the climb's share
         ldr     r0, [r12, #SHIP_FL_LANDED]
         cmp     r0, #0
-        movne   r8, #0                  @ landed: level
-        bne     1f
+        bne     rb_f
         ldr     r0, [r12, #FL_CLIMB]
-        ldr     r1, =SHIP_CLIMBING
-        cmp     r0, r1
-        bgt     1f                      @ climbing: up
-        cmn     r0, #SHIP_DIVING
-        rsblt   r8, r8, #0              @ diving: down
-        movge   r8, #0                  @ else level
-1:      ldr     r4, [r12, #FL_ALT]      @ its end, less the eye: R5 R6 R7
+        cmp     r0, #0
+        blt     rb_down
+        ldr     r1, =BEAM_KU
+        qmul    r8, r0, r1, r2, r3
+        mov     r8, r8, asr #11
+        cmp     r8, #1 << 14
+        movgt   r8, #1 << 14
+        b       rb_f
+rb_down:
+        ldr     r1, =BEAM_KD
+        qmul    r8, r0, r1, r2, r3
+        mov     r8, r8, asr #10
+        cmn     r8, #1 << 14
+        ldrlt   r8, =-(1 << 14)
+rb_f:   ldr     r1, =LASER_SIN          @ sin: LASER_SIN f; cos: 1 - sin^2 / 2
+        qmul    r8, r8, r1, r2, r3
+        mov     r8, r8, asr #14
+        qmul    r7, r8, r8, r2, r3
+        mov     r7, r7, asr #15
+        rsb     r7, r7, #1 << 14
+        ldr     r4, [r12, #FL_ALT]      @ its end, less the eye: R5 R6 R7
         mov     r4, r4, asr #4
         .irp    c, 0, 4, 8
         ldr     r0, [r12, #FL_U + \c]
@@ -150,8 +164,7 @@ reticle_sprite:
         qmul    r0, r0, r8, r2, r3      @ the direction: h cos + u sin
         ldr     r5, [r12, #FL_H + \c]
         mov     r5, r5, asr #14
-        ldr     r6, =LASER_COS
-        qmul    r5, r5, r6, r2, r3
+        qmul    r5, r5, r7, r2, r3
         add     r0, r0, r5
         mov     r0, r0, asr #14
         ldr     r6, =LASER_LEN          @ the end: the start + the direction LASER_LEN

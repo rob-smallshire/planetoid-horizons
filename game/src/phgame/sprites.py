@@ -214,8 +214,8 @@ def reticle_sprite(g, s, pose: dict, sprites: list[Sprite]) -> tuple[int, int, i
     from . import flight_ref as F
     from . import game_ref as GR
     u, h, alt = F.hi(s.u), F.hi(s.h), s.alt >> 4
-    sin14 = GR.LASER_SIN * F.ship_pitch(s)
-    p = [(m16(uc, alt) >> 14) + (m16((m16(hc, GR.LASER_COS) + m16(uc, sin14)) >> 14, GR.LASER_LEN) >> 14)
+    cos14, sin14 = GR.beam_tilt(s)
+    p = [(m16(uc, alt) >> 14) + (m16((m16(hc, cos14) + m16(uc, sin14)) >> 14, GR.LASER_LEN) >> 14)
          for uc, hc in zip(u, h)]
     d = [a - b for a, b in zip(p, pose["eye"])]
     cam = [(m16(d[0], row[0]) + m16(d[1], row[1]) + m16(d[2], row[2])) >> 14 for row in pose["basis"]]
@@ -255,6 +255,8 @@ def write_asm_tables(dirpath, sprites: list[Sprite] | None = None) -> None:
              f"        .equ    LASER_COS, {_GR().LASER_COS}",
              f"        .equ    LASER_SIN, {_GR().LASER_SIN}",
              f"        .equ    LASER_LEN, {_GR().LASER_LEN}",
+             f"        .equ    BEAM_KU, {_GR().BEAM_KU}",
+             f"        .equ    BEAM_KD, {_GR().BEAM_KD}",
              "        .global sprite_sizes",
              "sprite_sizes:                           @ ax, ay, w, h a sprite (game_sprites)",
              "ship_sprite_sizes:"]
