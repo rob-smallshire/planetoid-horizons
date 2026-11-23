@@ -1,0 +1,169 @@
+# Level progression: a plan
+
+How Planetoid Horizons goes from level to level, keeping Acornsoft Planetoid's character
+([planetoid-rules.md](planetoid-rules.md)) at a pace a 3D game can be played at, and what
+we need to make for it. The user's direction, 2026-11-23: all the character of the original;
+our numbers may differ; about 3-minute levels; more enemy types as the levels go on; no end
+(it just gets too hard to survive); one planetoid geometry, its colour changing every four
+levels.
+
+## Principles
+
+* **The motherships explain Planetoid's landers.** In the original the landers appear from
+  nowhere above; ours are launched from motherships, which arrive at the start of a level
+  and depart at its end.
+* **Planetoid's character, gentler.** The same cast (raiders, mutants, bombers, pods,
+  swarmers, baiters), the same scoring, the same end-of-wave tally and colour cycling, the
+  same "too long here and it gets nasty"; but fewer at once, and fair in 3D: nothing shoots
+  you that you cannot see.
+* **No end.** Levels go on, each a little harder, until the player can no longer survive.
+* **About 3 minutes a level**, set by the motherships' complement and their launch rate.
+
+## A level
+
+1. **Arrival.** The level's motherships warp in at their stations above the planetoid
+   (level 1: one).
+2. **Attack.** Each mothership carries a complement of raiders and launches them steadily
+   from its lowest point, so that a level's raiders are out over about 2.5 minutes. Raiders
+   seek humans and carry them up, as now. A raider that docks with its captive takes it
+   into the mothership (the human is lost); that mothership later releases a **mutant**
+   (below). Other enemy types join from later levels (the table below).
+3. **Lingering.** After about 3 minutes, **baiters** start to arrive (Planetoid: from 46-51 s
+   in, then every 10 s), one at a time and then more often, until the level ends: the
+   pressure that keeps the player from hanging back.
+4. **The end.** When a mothership has launched its whole complement and every enemy it
+   released is gone, it **departs** (warps out). When the last has gone, the level is won.
+5. **The tally** (Planetoid's, almost exactly: below), then the next level.
+
+### Planetoid's tally screen
+
+`done_level` (planet2.asm 3818-3867) clears the screen and prints, in the flashing colour
+(`PAL_FLASH`, in custom characters 224-238, letters 4 pixels wide, two to a character):
+
+```
+ATTACK WAVE 3 COMPLETED
+     BONUS X 300
+ [man] [man] [man] ...
+```
+
+The wave's number goes between "WAVE" and "COMPLETED"; the bonus is the level times 100 (500
+from level 5), two zeros printed after its digits. Then the surviving humans are drawn one
+at a time in a row, each adding the bonus to the score as it appears (4 frames apart, 0.08
+s), and a pause of 70 frames (1.4 s). We draw it the same: the same words in the same font
+(as line glyphs, like the HUD's, or sprites), in our flashing colour (logical 12), the
+humans as their sprite, the score counting up with each.
+
+## The progression
+
+| Level | Motherships | New | The planetoid's colour |
+|---|---|---|---|
+| 1 | 1 | Raiders that seek and abduct; they **do not shoot**. A level to learn the game. | red |
+| 2 | 2 | Raiders **shoot** (when they can be seen: below). Mutants, from completed abductions. | red |
+| 3 | 2 | **Bombers**, laying mines. | red |
+| 4 | 2 | **Pods**, bursting into **swarmers** when hit. | red |
+| 5 | 3 | Humans **restored**; raiders faster. | green |
+| 6-8 | 3 | More of each; bullets faster. | green |
+| 9 | 3-4 | Humans restored; faster again. | yellow |
+| ... | ... | ... every 4th level: a new colour, the humans restored. | cyan, magenta, ... |
+
+Planetoid restores its humans every 5th level and turns the surface green; here the
+restoration comes with the change of colour, every 4th. What grows with the level, as in
+Planetoid: the raiders' speed (capped), the bullets' speed (uncapped), the numbers of
+bombers and pods (capped), the motherships' complements; and how soon baiters come.
+
+## The enemies
+
+* **Raiders** (Planetoid's landers). Seek a walking human, descend, carry it up; dock at the
+  mothership. **Shoot only when visible** to the player: on the screen and not hidden by the
+  terrain (the test the sprites already make), so that nothing out of sight can hit you.
+  Planetoid's odds: 10/256 an AI tick, within a screen's width of the ship.
+* **Their bullets**, as Planetoid's (`shoot`, `target_ship`, `ai_object`): aimed at where
+  the ship is when fired (its velocity included), flying straight at a constant speed, at
+  least `_shootspeed` (rising with the level); at most two at once; **they decay**: each
+  lives 160 frames (3.2 s at 50 Hz) or until it leaves the screen. Drawn as Planetoid's 2 x 2
+  `imgKugel`. Being hit: death (Planetoid scores the bullet, +25, first).
+* **Mutants.** Planetoid's turn a lander into a mutant the moment its captive is taken, and
+  every lander when the planet is lost: too frantic in 3D. Ours: a mothership that has taken
+  a captive releases a mutant some time later, one at a time; it chases the ship (as
+  Planetoid's: straight at it across, dodging the laser's line), faster than a raider, and
+  shoots more often (25/256). The cost of failing to defend the humans.
+* **Bombers** (from level 3). Planetoid's sprite, colours and all: its body in the rotating
+  colours (Planetoid's 1-3, red, yellow, blue: our 9-11, which the host already cycles for
+  the score popups), its outline magenta. They fly on a slow vertical sine about a height,
+  and lay mines (60/256 a tick, while in view): mines hang where laid, in the air, until
+  they leave the view. They don't shoot.
+* **Pods and swarmers** (from level 4). A pod drifts and never shoots; however it dies (shot
+  or rammed), it releases 5-12 swarmers, which swing through and past the ship and back,
+  shooting as they come (30/256).
+* **Baiters** (lingering). Fast, re-aiming at the ship every 10-17 ticks and shooting often
+  (40/256); they don't count towards the level's end.
+
+## Planet lost: the battle in space
+
+When the last human is lost:
+
+1. **The planetoid is destroyed.** The motherships close in and fire their great beams
+   (Death Star style) from their lowest points; the planetoid flashes and breaks up, its
+   lines drifting apart as debris.
+2. **A battle in free space.** No terrain; the flight band opens out (say 1.0-3.0 R about the
+   planetoid's old centre). The motherships hold the ship in with a **tractor field**: the
+   band's edges, past which it is dragged back (the scanner or screen flashing), so it
+   cannot escape to infinity. The flight model is unchanged (height above a centre); only
+   the band and the absence of terrain differ.
+3. **The motherships become targets**: their lowest points, the beams' emitters, their weak
+   spots, needing many hits. Raiders and mutants fight as escorts, chasing the ship.
+4. **Winning** (every mothership destroyed) earns a new planetoid for the next level: the
+   same geometry, a new colour, its humans restored. **Losing** costs lives as ever; the
+   game ends when they run out.
+
+Without terrain to draw, the frame has time for more enemies on screen.
+
+## Scoring and lives
+
+As Planetoid: raiders, mutants, baiters 150; bombers, swarmers 250; pods 1000; humans 500
+caught, 500 set down, 250 landing safely; the tally's bonus (100 a human at level 1, + 100 a
+level to 500). Three lives; an extra life every 10,000 points. (Planetoid's smart bomb, an
+extra with each life, and its hyperspace: candidates for later.)
+
+## What we need to make
+
+Roughly in the order to build them; each first in the prototype where the pacing is to be
+felt, then in the game, bit for bit on the ARM.
+
+1. **Levels.** A level state (number, phase: arriving, attacking, departing, tally) and the
+   level's parameters from a table (motherships, complements, launch interval, which types,
+   speeds); the end-of-level test; the game going on without end.
+2. **Motherships arriving and departing**: a warp-in and warp-out (Planetoid's warp
+   animation, or the octahedra growing from and shrinking to a point), and from one to three
+   or four of them, at stations chosen per level.
+3. **Complements and launching**: each mothership's raiders, launched at an interval, the
+   level paced to about 3 minutes.
+4. **The tally screen**: Planetoid's words in its 4-pixel font (decoded from its custom
+   characters: the loader's DATA lines), the bonus counted up human by human, in the
+   flashing colour.
+5. **The planetoid's colour**: the terrain in its own logical colour, set by the palette for
+   the level (no drawing cost); the humans restored every 4th level.
+6. **Raider fire**: the visibility test (as the sprites'), Planetoid's bullets (two at most,
+   aimed, straight, decaying), their sprite, the ship's death by them; `_shootspeed` by level.
+7. **Mutants**: a mothership's captives turned into mutants, released one at a time; their
+   chase and fire.
+8. **Bombers and mines**: the sprite (decoded from `imgBomber`, in our rotating colours), the
+   sine flight, mines in the air (their sprite, collision).
+9. **Pods and swarmers**: pods' drift, their burst into swarmers, the swarmers' swing.
+10. **Baiters**: the lingering timer, their re-aiming chase.
+11. **Planet lost**: the motherships' beams, the planetoid's destruction (its lines as
+    debris), the battle in space (the open band, the tractor field, motherships as targets
+    with weak points and hit counts, escorts), and the new planetoid after.
+12. **Lives and extras**: an extra life every 10,000 points; later, perhaps, the smart bomb
+    and hyperspace.
+
+Along the way: more sprites (the bullet, mine, mutant, bomber, pod, swarmer, baiter, in
+their size steps; sideways RAM banks 6 and 7 are free), the ARM's object slots and lists
+grown for the new types, and the frame's cost watched (each new type's AI and drawing).
+
+## Open questions
+
+* The complements and launch interval that make 3 minutes feel right, level by level.
+* How the space battle's motherships take damage and show it.
+* Whether a level's departing motherships can be chased and shot for a bonus.
+* Sound (there is none yet).
