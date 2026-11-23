@@ -1255,13 +1255,18 @@ function drawHud() {
   plot(cx - 1, cy, WHITE, 0); plot(cx + 1, cy, WHITE, 0); plot(cx, cy, WHITE, 0); // foot of our stick
 
   // altimeter
-  const AB = CLASSIC ? 57 : 28, AR = FLIGHT.ceiling + 0.05;   // the scale's bottom row; its top, R
-  const x0 = Math.round(0.84 * W), row = (r) => Math.round(AB - (r - 0.95) / (AR - 0.95) * (AB - 4));
+  // (in space, 0.0-3.0 R: ticks every 0.5, the old surface's long, the motherships' magenta)
+  const inSpace = G.planetGone;
+  const AB = CLASSIC ? 57 : 28, AR = inSpace ? SPACE.ceiling : FLIGHT.ceiling + 0.05;   // the scale's bottom row; its top, R
+  const A0 = inSpace ? 0 : 0.95;
+  const x0 = Math.round(0.84 * W), row = (r) => Math.round(AB - (r - A0) / (AR - A0) * (AB - 4));
   for (let y = 4; y <= AB; y++) plot(x0, y, BLUE, 0);
-  for (let r = 1.0; r <= FLIGHT.ceiling + 0.001; r += 0.1) { const y = row(r); plot(x0 - 1, y, BLUE, 0); if (Math.abs(r - 1) < 1e-6) { plot(x0 - 2, y, BLUE, 0); plot(x0 + 1, y, BLUE, 0); plot(x0 + 2, y, BLUE, 0); } }
-  const tr = terrainR(s.u);
-  for (let y = row(Math.min(tr, AR)); y <= AB; y++) plot(x0 + 1, y, RED, 0);
-  const warn = s.alt - tr < 0.02 && s.dead <= 0;
+  const step = inSpace ? 0.5 : 0.1, top = inSpace ? SPACE.ceiling : FLIGHT.ceiling;
+  for (let r = inSpace ? 0 : 1.0; r <= top + 0.001; r += step) { const y = row(r); plot(x0 - 1, y, BLUE, 0); if (Math.abs(r - 1) < 1e-6) { plot(x0 - 2, y, BLUE, 0); plot(x0 + 1, y, BLUE, 0); plot(x0 + 2, y, BLUE, 0); } }
+  if (inSpace) { const y = row(MOTHERSHIP_ALT); plot(x0 - 2, y, MAGENTA, 0); plot(x0 - 1, y, MAGENTA, 0); }
+  const tr = inSpace ? 0 : terrainR(s.u);
+  if (!inSpace) for (let y = row(Math.min(tr, AR)); y <= AB; y++) plot(x0 + 1, y, RED, 0);
+  const warn = !inSpace && s.alt - tr < 0.02 && s.dead <= 0;
   const yc = row(Math.min(s.alt, AR)), cc = warn && (Math.floor(G.t * 6) & 1) ? RED : WHITE;
   for (const [dy, dx] of [[0, 2], [-1, 3], [1, 3], [0, 3], [-2, 4], [2, 4]]) plot(x0 + dx, yc + dy, cc, 0);
 
