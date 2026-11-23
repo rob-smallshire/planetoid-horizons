@@ -227,6 +227,8 @@ lines:
         blt     extract
         stmfd   r13!, {r4, r5}
         ldrb    r6, [r4], #1            @ x0
+        cmp     r6, #160                @ a colour marker (x0 255): no cells
+        bhs     line_done
         ldrb    r7, [r4], #1            @ y0
         ldrb    r8, [r4], #1            @ x1
         ldrb    r9, [r4], #1            @ y1

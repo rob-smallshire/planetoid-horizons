@@ -2,9 +2,8 @@
 @
 @ mothership_lines: R10 = the renderer's context after render_frame (its eye,
 @ basis, finished skyline and line list), R11 = the quarter-squares table.
-@ Appends the motherships' lines to the frame's, yellow then green, and sets
-@ the list's count; -> ms_yellow, ms_green: how many of each. Corrupts R0-R9,
-@ R12.
+@ Appends the motherships' lines to the frame's, yellow then green, each after
+@ a colour marker, and sets the list's count. Corrupts R0-R9, R12.
 @
 @ For each mothership, its faces' sides of the eye (front if n . eye >
 @ offset) and its vertices in camera space; then, yellow edges then green,
@@ -34,7 +33,8 @@
         .equ    MV_PASS, 12
 
         .text
-        .global mothership_lines, ms_yellow, ms_green
+        .global mothership_lines, emit_marker, line_count
+        .equ    MAX_LINES, 1024
 
         .macro  qmul rd, ra, rb, t1, t2
         add     \t1, \ra, \rb
@@ -121,34 +121,58 @@ ms_out: ldmfd   r13!, {r8, r9, r12}     @ (out of view: no face a front face)
         stmia   r4, {r0, r1, r2, r3}
         b       4b
 ms_edges_now:
-
-        ldr     r0, [r10, #CTX_LPTR]    @ the yellow edges, then the green
-        str     r0, [r13, #-4]!
-        mov     r0, #0
+        mov     r0, #3                  @ the yellow edges, then the green, each behind
+        mov     r1, #0                  @ a colour marker
+        mov     r2, #YELLOW_EDGES
+        bl      ms_group
+        mov     r0, #2
         mov     r1, #YELLOW_EDGES
-        bl      ms_pass
-        ldr     r0, [r10, #CTX_LPTR]
-        ldr     r1, [r13]
-        sub     r1, r0, r1
-        mov     r1, r1, lsr #2
-        ldr     r2, =ms_yellow
-        str     r1, [r2]
-        str     r0, [r13]
-        mov     r0, #YELLOW_EDGES
-        mov     r1, #NEDGES
+        mov     r2, #NEDGES
+        bl      ms_group
+        bl      line_count
+        ldmfd   r13!, {pc}
+
+@ R0 = a colour, R1 R2 = edges: a colour marker, then the edges' lines (the
+@ marker taken back if none). Corrupts R0-R9, R12.
+ms_group:
+        stmfd   r13!, {r1, r2, r14}
+        bl      emit_marker
+        ldmfd   r13!, {r0, r1}
+        ldr     r2, [r10, #CTX_LPTR]
+        str     r2, [r13, #-4]!
         bl      ms_pass
         ldr     r0, [r10, #CTX_LPTR]
         ldr     r1, [r13], #4
-        sub     r1, r0, r1
-        mov     r1, r1, lsr #2
-        ldr     r2, =ms_green
-        str     r1, [r2]
-        ldr     r1, [r10, #CTX_LINES]   @ the list's count, as the skyline's end sets it
+        cmp     r0, r1
+        subeq   r1, r1, #4              @ nothing after the marker: back past it
+        streq   r1, [r10, #CTX_LPTR]
+        ldmfd   r13!, {pc}
+
+@ R0 = a colour: a colour marker (MARKER, colour, 0, 0) onto the frame's lines,
+@ if there is room (as emit_run). Corrupts R0-R2.
+emit_marker:
+        ldr     r2, [r10, #CTX_LPTR]
+        ldr     r1, [r10, #CTX_LINES]
+        add     r1, r1, #4 * MAX_LINES
+        add     r1, r1, #4
+        cmp     r2, r1
+        movhs   pc, r14
+        mov     r1, #255
+        orr     r0, r1, r0, lsl #8
+        str     r0, [r2], #4
+        str     r2, [r10, #CTX_LPTR]
+        mov     pc, r14
+
+@ The frame's line count from its end, as the skyline's end sets it.
+@ Corrupts R0, R1.
+line_count:
+        ldr     r0, [r10, #CTX_LPTR]
+        ldr     r1, [r10, #CTX_LINES]
         sub     r0, r0, r1
         sub     r0, r0, #4
         mov     r0, r0, lsr #2
         str     r0, [r1]
-        ldmfd   r13!, {pc}
+        mov     pc, r14
 
 @ Edges R0 to R1 (exclusive) of every mothership, in turn: those with a front
 @ face clipped, projected and drawn above the skyline. Corrupts R0-R9, R12.
@@ -246,10 +270,6 @@ ms_cam:
 
         .ltorg
         .align  2
-ms_yellow:
-        .word   0
-ms_green:
-        .word   0
 mv:     .space  16
 ms_rec: .space  4 * 7                   @ a screen record: stamp, xa ya iza, xb yb izb
 ms_work:

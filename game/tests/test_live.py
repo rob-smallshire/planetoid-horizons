@@ -72,8 +72,7 @@ def test_flying(tmp_path):
     skyline = []
     terrain = render_frame(g, pose, skyline=skyline)
     yellow, green = MS.frame_lines(g, pose, MS.build(json.loads(GEOMETRY_FILEPATH.read_text())), skyline)
-    sent, n_yellow, n_green = MS.sent_counts(len(terrain), len(yellow), len(green))
-    want_lines = (terrain + yellow + green)[:sent]
+    want_lines = (terrain + MS.marked([(MS.YELLOW, yellow), (MS.GREEN, green)]))[:254]
     from phgame import humans_ref as HR
     from phgame.sprites import draw, game_sprites, ship_sprite
     sprites = game_sprites()
@@ -92,12 +91,12 @@ def test_flying(tmp_path):
         f, t = m.host_peek(0x71, 2), m.host_peek(h.symbols["t1"], 2)
     drawn, cs = f[0] | f[1] << 8, t[0] | t[1] << 8
     print(f"\nflying: {drawn} frames in {cs} cs: {drawn / cs * 100:.2f} fps; last frame {len(want_lines)} lines, "
-          f"{len(on_screen) - 1} sprites but the ship, {n_yellow + n_green} mothership lines")
+          f"{len(on_screen) - 1} sprites but the ship, {len(yellow) + len(green)} mothership lines")
     assert drawn == 250
     mem = [0] * 0x10000
     mem[0x3000:0x8000] = list(screen)
     got = {p: c for p, c in mode2_pixels(mem).items() if p[1] >= TEXT_ROWS}
-    want_px = expected_pixels(want_lines, tmp_path, n_yellow, n_green)
+    want_px = expected_pixels(want_lines, tmp_path)
     for left, top, n in on_screen:
         draw(want_px, sprites[n], left, top)
     want = {p: c for p, c in want_px.items() if p[1] >= TEXT_ROWS and c}

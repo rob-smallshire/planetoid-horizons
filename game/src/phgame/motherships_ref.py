@@ -15,7 +15,7 @@ the eye), and the terrain in front of it. Each front edge is clipped and
 projected as the terrain's are, and its samples are visible where they are
 above the finished skyline (with the renderer's tolerance): those runs are
 its lines, yellow (the middle square and the upper edges) then green (the
-lower), after the terrain's. (The ARM first skips a mothership whose bounding
+lower), after the terrain's, each colour after a colour marker (marked). (The ARM first skips a mothership whose bounding
 sphere is wholly outside a clip plane: none of its edges would survive.)
 """
 
@@ -125,13 +125,18 @@ def line(run) -> tuple[int, int, int, int]:
     return xa >> 4, ya >> 4, xb >> 4, yb >> 4
 
 
-def sent_counts(n_terrain: int, n_yellow: int, n_green: int, most: int = 254) -> tuple[int, int, int]:
-    """The lines a frame sends (at most ``most``, the first kept) and, of them, how many are
-    yellow and green (the last ones)."""
-    sent = min(n_terrain + n_yellow + n_green, most)
-    yellow = max(0, min(n_yellow, sent - n_terrain))
-    green = max(0, sent - n_terrain - n_yellow)
-    return sent, yellow, green
+MARKER = 255                    # a line with x0 = MARKER: the colour (its y0) for the lines after it
+
+
+def marked(groups) -> list:
+    """Coloured lines for the frame's list: each group (colour, lines) with lines, after a
+    colour marker (MARKER, colour, 0, 0); the host switches colour on one."""
+    out = []
+    for colour, lines in groups:
+        if lines:
+            out.append((MARKER, colour, 0, 0))
+            out += lines
+    return out
 
 
 def write_asm_tables(dirpath, ships: list[Mothership]) -> None:

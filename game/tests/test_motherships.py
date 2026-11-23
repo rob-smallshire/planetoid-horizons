@@ -53,13 +53,6 @@ def test_motherships_are_above_the_camera():
     assert highest < lowest - 0.02 * S, (highest / S, lowest / S)
 
 
-def test_sent_counts():
-    assert M.sent_counts(100, 10, 5) == (115, 10, 5)
-    assert M.sent_counts(250, 10, 5) == (254, 4, 0)
-    assert M.sent_counts(240, 10, 5) == (254, 10, 4)
-    assert M.sent_counts(260, 3, 2) == (254, 0, 0)
-
-
 def arm_poses():
     """Poses with a mothership on screen (climbing at the ceiling brings them into view)."""
     g, rad, ships = world()
@@ -109,10 +102,8 @@ def test_arm_matches_the_reference(tmp_path, capsys):
             sk = []
             terrain = render_frame(g, pose, skyline=sk)
             yellow, green = M.frame_lines(g, pose, ships, sk)
-            assert got == terrain + yellow + green, stamp
-            ny, ng = (struct.unpack("<i", bench.peek(b.symbols[k], 4))[0] for k in ("ms_yellow", "ms_green"))
-            assert (ny, ng) == (len(yellow), len(green))
-            drawn += ny + ng
+            assert got == terrain + M.marked([(M.YELLOW, yellow), (M.GREEN, green)]), stamp
+            drawn += len(yellow) + len(green)
             worst = max(worst, t.ticks)
         bench.close()
     with capsys.disabled():

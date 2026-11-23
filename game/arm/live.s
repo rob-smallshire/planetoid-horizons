@@ -134,29 +134,6 @@ sprited:
         stmloia r6!, {r0-r3}
         blo     2b
         mov     r6, r5
-        .ifdef  FLY                     @ how many of the lines sent are the motherships'
-        ldr     r0, [r10, #CTX_LINES]   @ yellow and green, the last (motherships_ref.sent_counts)
-        ldr     r0, [r0]
-        ldr     r1, =ms_yellow
-        ldr     r1, [r1]
-        ldr     r2, =ms_green
-        ldr     r2, [r2]
-        sub     r3, r0, r1              @ the terrain's
-        sub     r3, r3, r2
-        cmp     r0, #254
-        movhi   r0, #254
-        subs    r0, r0, r3              @ the sent past the terrain's
-        movlt   r0, #0
-        cmp     r0, r1
-        movlt   r1, r0
-        sub     r2, r0, r1
-        strb    r1, [r6], #1
-        strb    r2, [r6], #1
-        .else
-        mov     r0, #0
-        strb    r0, [r6], #1
-        strb    r0, [r6], #1
-        .endif
         ldr     r4, =sprites            @ then its sprites: a count, then left top number each
         ldr     r5, [r4], #4
         strb    r5, [r6], #1
@@ -283,7 +260,7 @@ sprites:                                @ the frame's sprites (humans.s, sprite.
         .word   0                       @ 5 words each; at most 12 humans, 6 raiders, 6 captives,
         .space  5 * 4 * 32              @ and the ship
 sendbuf:                                @ a frame to send: count, lines, sprites, clear
-        .space  4 + 4 * 254 + 2 + 1 + 3 * 32 + 1 + 3 * 200 + 4
+        .space  4 + 4 * 254 + 1 + 3 * 32 + 1 + 3 * 200 + 4
         .align  2
 clears:                                 @ two run lists (phgame.dirty), 1 KB apart
         .byte   255

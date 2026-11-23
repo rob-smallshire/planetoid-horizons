@@ -1,7 +1,7 @@
 @ ARM side of the frame experiment: stream a recorded orbit of terrain line
 @ lists to the host through R1, raw, LOOPS times; then &FF to stop, and Exit.
 @ The stream (phgame.dirty.stream): per frame a count, x0 y0 x1 y1 per line,
-@ how many of the last lines are yellow and green, the sprites (a count, 3 bytes each), then the clear: R, and R runs of 3
+@ the sprites (a count, 3 bytes each), then the clear: R, and R runs of 3
 @ bytes (none if R = 255).
 @ LOOPS comes from the build (--defsym); 0 loops for ever (stop with Break).
 
@@ -37,16 +37,11 @@ frame:
         bl      put
         add     r5, r5, r5              @ 4 bytes a line
         adds    r5, r5, r5
-        beq     colours
+        beq     sprites
 2:      ldrb    r0, [r4], #1
         bl      put
         subs    r5, r5, #1
         bne     2b
-colours:
-        ldrb    r0, [r4], #1            @ how many of the last lines are yellow, green
-        bl      put
-        ldrb    r0, [r4], #1
-        bl      put
 sprites:
         ldrb    r5, [r4], #1            @ the sprites (3 bytes each)
         mov     r0, r5

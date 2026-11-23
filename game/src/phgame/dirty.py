@@ -60,7 +60,8 @@ def frame_cells(lines, sprites=()) -> set[tuple[int, int]]:
     """The cells a frame's lines may touch, and its sprites' rectangles (left, top, w, h)."""
     cells = set()
     for line in lines:
-        cells |= line_cells(*line)
+        if line[0] < 160:               # (not a colour marker: motherships_ref.MARKER)
+            cells |= line_cells(*line)
     for sp in sprites:
         cells |= sprite_cells(*sp)
     return cells
@@ -91,15 +92,14 @@ def runs_bytes(runs) -> bytes:
 
 
 def stream(frames, full_clears: int = 2) -> bytes:
-    """Frames of lines as the host reads them: per frame, the line count, the lines, how many
-    of the last are yellow and green (none here), no sprites (a count of 0), then the clear for the buffer it goes into (the runs of the frame two back; the first
+    """Frames of lines as the host reads them: per frame, the line count, the lines, no
+    sprites (a count of 0), then the clear for the buffer it goes into (the runs of the frame two back; the first
     ``full_clears`` frames clear the whole screen)."""
     out = bytearray()
     for k, lines in enumerate(frames):
         out.append(len(lines))
         for line in lines:
             out += bytes(line)
-        out += bytes([0, 0])  # none of them yellow or green
         out.append(0)  # no sprites
         out += runs_bytes(None if k < full_clears else cell_runs(frame_cells(frames[k - 2])))
     return bytes(out)

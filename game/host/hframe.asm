@@ -41,6 +41,7 @@ SPRITE_ZP   = &60
 SPRITE_BANK = 4
 SPRITE_TABLE = &8000
 FULL_CLEAR = 255
+MARKER    = 255         \ a line with x0 MARKER: a colour (y0) for the lines after it
 MAX_RUNS  = 200
 MAX_SPRITES = 32
 s_count   = &77         \ the frame's sprites
@@ -56,10 +57,6 @@ f_frames  = &71         \ 2 bytes: frames drawn
 f_i       = &73         \ the next line to draw
 r_count   = &78         \ the frame's runs (FULL_CLEAR: all)
 c_ptr     = &7D         \ 2 bytes: the next byte to clear
-f_red     = &74         \ the frame's lines: from here yellow (the motherships')
-f_ylim    = &75         \ and from here green
-f_yel     = &76         \ how many yellow
-f_grn     = &7A         \ and green
 
 ORG &2000
 .install
@@ -95,7 +92,6 @@ INCLUDE "sprite.asm"
 .frame_more
         STA f_count
         JSR read_frame
-        JSR read_colours
         JSR read_sprites
         JSR read_runs
 .frame_start
@@ -104,14 +100,14 @@ INCLUDE "sprite.asm"
 .fs_runs
         JSR clear_runs
 .frame_cleared
-        LDA #1 : JSR line_colour                         \ the terrain red,
+        LDA #1 : JSR line_colour                         \ the terrain red; the rest after markers
         LDX #0
 .next_line
         CPX f_count : BEQ frame_drawn
         STX f_i
-        CPX f_red : BNE nl1 : LDA #3 : JSR line_colour : LDX f_i   \ the motherships yellow
-.nl1    CPX f_ylim : BNE nl2 : LDA #2 : JSR line_colour : LDX f_i  \ then green
-.nl2    LDA lx0,X : STA l_x0
+        LDA lx0,X : CMP #MARKER : BNE nl1                \ a colour marker: the colour (its y0)
+        LDA ly0,X : JSR line_colour : LDX f_i : INX : JMP next_line  \ for the lines after it
+.nl1    STA l_x0
         LDA ly0,X : STA l_y0
         LDA lx1,X : STA l_x1
         LDA ly1,X : STA l_y1
@@ -166,13 +162,6 @@ INCLUDE "sprite.asm"
 .vs_last EQUB 0                 \ the vsync count at the last flip
 .k_i    EQUB 0
 .k_mask EQUB 0
-
-.read_colours                   \ how many of the lines are yellow and green, the last:
-.rc0    BIT R1STATUS : BPL rc0 : LDA R1DATA : STA f_yel     \ f_red and f_ylim where each starts
-.rc1    BIT R1STATUS : BPL rc1 : LDA R1DATA : STA f_grn
-        LDA f_count : SEC : SBC f_grn : STA f_ylim
-        SEC : SBC f_yel : STA f_red
-        RTS
 
 .read_frame                     \ f_count lines from R1 into lx0 ly0 lx1 ly1
         LDY f_count : BEQ rf_done
