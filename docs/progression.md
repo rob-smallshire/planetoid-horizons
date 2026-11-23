@@ -115,9 +115,13 @@ When the last human is lost:
    the ship, the view tilting up to them) and fire their great beams (Death Star style) from
    their lowest points: four parallel lines each, turning, in the colour complementary to
    the landscape's (cyan on red, magenta on green, ...). The landscape flashes white; then
-   it breaks up, its own edges flung outwards and tumbling as debris.
-2. **A battle in free space.** No terrain; the flight band opens out (say 1.0-3.0 R about the
-   planetoid's old centre). The motherships hold the ship in with a **tractor field**: the
+   it breaks up: a quarter of its edges, each tumbling from its place on the planetoid out
+   to a precomputed slot (seeded, a table for the ARM) in a **debris ring**, a torus in the
+   planetoid's equatorial plane, its centre line at the tractor field's radius (3.0 R, well
+   beyond the motherships' 1.9), 0.3 R thick; settled (4-7 s), the segments tumble slowly
+   and the ring turns about its axis: something to see motion against.
+2. **A battle in free space.** No terrain; the flight band opens out to 1.0-3.0 R about the
+   planetoid's old centre, so the ship can fly above the motherships and into the ring. The motherships hold the ship in with a **tractor field**: the
    band's edges, past which it is dragged back ("TRACTOR FIELD" flashing), so it cannot
    escape to infinity. The flight model is unchanged (height above a centre); only
    the band and the absence of terrain differ.

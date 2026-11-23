@@ -619,14 +619,61 @@ function killFoe(f) {
 // The planet lost (docs/progression.md): the motherships' great beams, four parallel lines
 // from about each one's lower apex to the surface beneath it, in the landscape's
 // complementary colour, the landscape flashing (BEAMS s); the planetoid breaking up into
-// debris (SHATTER s); then the battle in space: the flight band open to SPACE.ceiling, its
-// edges the motherships' tractor field; the motherships targets, hit only at their lower
+// debris that settles into a ring (below); then the battle in space: the flight band open to
+// SPACE.ceiling (above the motherships, to the ring), its edges the motherships' tractor field; the motherships targets, hit only at their lower
 // apex (their beams' emitter), SPACE.hp hits each; their raiders, all launched, as escorts
 // hunting the ship. Every mothership destroyed: a new planetoid (the next colour, its humans)
 // for the next level, after the tally.
-const SPACE = { closeIn: 1.2, beams: 5, shatter: 3, ceiling: 2.6, hp: 12, apexHit: 0.05, points: 2000 };
+const SPACE = { closeIn: 1.2, beams: 5, shatter: 3, ceiling: 3.0, hp: 12, apexHit: 0.05, points: 2000 };
 const COMPLEMENT = { [RED]: CYAN, [GREEN]: MAGENTA, [YELLOW]: BLUE, [CYAN]: RED, [MAGENTA]: GREEN, [BLUE]: YELLOW, [WHITE]: MAGENTA };
 const apexOf = (m) => mul(m.d, MOTHERSHIP_ALT - 0.12);
+// The planetoid's debris ring: a quarter of its drawable edges, each with a precomputed
+// slot (seeded: the same every time, a table for the ARM) in a torus in the planetoid's
+// equatorial plane (z = 0), its centre line at the tractor field's radius (RING.R, the space
+// ceiling), RING.r thick. Each segment eases from its place on the planetoid out to its slot
+// (over RING.settle s, varied per segment), turning SPIN radians about its own axis on the
+// way; settled, it tumbles slowly and the whole ring turns about z. All a function of the
+// time since the break-up: nothing to integrate.
+const RING = { R: SPACE.ceiling, r: 0.3, settle: [4, 7], turn: 0.01, tumble: 0.3 };
+let ringTable = null;
+function ringDebris() {
+  if (ringTable) return ringTable;
+  let seed = 0x9E3779B9;
+  const rnd = () => {                                          // mulberry32
+    seed = (seed + 0x6D2B79F5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  ringTable = [];
+  terrain.E.forEach(([v0, v1, , , drawable], k) => {
+    if (!drawable || k % 4) return;
+    const a = terrain.V[v0], b = terrain.V[v1];
+    const theta = rnd() * 2 * Math.PI, rho = RING.r * Math.sqrt(rnd()), psi = rnd() * 2 * Math.PI;
+    const radial = RING.R + rho * Math.cos(psi);
+    ringTable.push({
+      mid0: mul(add(a, b), 0.5), half0: mul(sub(b, a), 0.5),
+      slot: [radial * Math.cos(theta), radial * Math.sin(theta), rho * Math.sin(psi)],
+      axis: unit([rnd() - 0.5, rnd() - 0.5, rnd() - 0.5]),
+      spin: (rnd() - 0.5) * 4 * Math.PI, settle: RING.settle[0] + rnd() * (RING.settle[1] - RING.settle[0]),
+    });
+  });
+  return ringTable;
+}
+const turnAbout = (v, k, a) => {                              // Rodrigues: v about the unit axis k
+  const c = Math.cos(a), sn = Math.sin(a);
+  return add(add(mul(v, c), mul(cross(k, v), sn)), mul(k, dot(k, v) * (1 - c)));
+};
+function debrisSegment(b, t) {                                // its ends at t s after the break-up
+  const x = clamp(t / b.settle, 0, 1), e = x * x * (3 - 2 * x);
+  const slot = turnAbout(b.slot, [0, 0, 1], RING.turn * t);
+  const d0 = unit(b.mid0), d1 = unit(slot), ang = Math.acos(clamp(dot(d0, d1), -1, 1));
+  const dir = ang < 1e-9 ? d0 : towards(d0, d1, ang * e);
+  const mid = mul(dir, len(b.mid0) + (len(slot) - len(b.mid0)) * e);
+  const half = turnAbout(b.half0, b.axis, b.spin * e + RING.tumble * Math.max(0, t - b.settle));
+  return [add(mid, half), sub(mid, half)];
+}
+
 function planetLost() {
   // the motherships close in: warping to stations ahead of the ship, where it can see them
   G.phase = 'beams'; G.phaseT = 0;
@@ -642,20 +689,12 @@ function updatePlanetLost() {
   if (G.phase === 'beams') for (const m of G.motherships) m.warp = Math.min(1, G.phaseT / SPACE.closeIn);
   if (G.phase === 'beams' && G.phaseT >= SPACE.beams) {
     G.phase = 'shatter'; G.phaseT = 0;
-    // the planetoid's debris: its own edges, flung outwards, tumbling, in its colour
-    G.debris = [];
-    terrain.E.forEach(([v0, v1, , , drawable], k) => {
-      if (!drawable || k % 4) return;
-      const a = terrain.V[v0], b = terrain.V[v1], mid = mul(add(a, b), 0.5);
-      G.debris.push({ mid, half: mul(sub(b, a), 0.5), v: mul(unit(mid), 0.15 + Math.random() * 0.35),
-        axis: unit([Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5]), spin: (Math.random() - 0.5) * 4 });
-    });
+    G.debris = { t: 0, segs: ringDebris() };                   // the planetoid's edges, out to the ring
     G.planetGone = true;
   } else if (G.phase === 'shatter' && G.phaseT >= SPACE.shatter) {
     G.phase = 'space'; G.phaseT = 0;
     for (const m of G.motherships) { m.hp = SPACE.hp; m.next = Math.min(m.next, 2); }
   } else if (G.phase === 'space') {
-    if (G.debris && G.phaseT > 4) G.debris = null;
     for (const m of G.motherships) {
       if (m.hp <= 0 || m.left <= 0) continue;
       m.next -= DT;
@@ -835,7 +874,7 @@ function update() {
   for (const l of G.lasers) l.t -= DT;
   G.lasers = G.lasers.filter((l) => l.t > 0);
   for (const p of G.particles) { p.p = add(p.p, mul(p.v, DT)); p.t -= DT; }
-  for (const b of G.debris || []) { b.mid = add(b.mid, mul(b.v, DT)); const c = Math.cos(b.spin * DT), sn = Math.sin(b.spin * DT); b.half = add(add(mul(b.half, c), mul(cross(b.axis, b.half), sn)), mul(b.axis, dot(b.axis, b.half) * (1 - c))); }
+  if (G.debris) G.debris.t += DT;
   G.particles = G.particles.filter((p) => p.t > 0);
 }
 
@@ -1116,9 +1155,9 @@ function render() {
   shipDepth = dot(sub(mul(s.u, s.alt), cam.eye), cam.f);
   if (!G.planetGone) { drawTerrain(); drawGroundMarker(); }
   if (G.phase === 'beams' && G.phaseT > SPACE.closeIn) drawBeams();
-  for (const b of G.debris || []) {
-    const pa = project(add(b.mid, b.half)), pb = project(sub(b.mid, b.half));
-    if (pa && pb) line(pa.x, pa.y, pb.x, pb.y, G.phase === 'shatter' && G.phaseT < 0.3 ? WHITE : G.plan.land);
+  if (G.debris) for (const b of G.debris.segs) {
+    const [p0, p1] = debrisSegment(b, G.debris.t), pa = project(p0), pb = project(p1);
+    if (pa && pb) line(pa.x, pa.y, pb.x, pb.y, G.debris.t < 0.3 ? WHITE : G.plan.land);
   }
 
   // sprites, far to near
