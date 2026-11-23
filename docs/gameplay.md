@@ -90,7 +90,10 @@ circles. There are no global directions.
   the ship is destroyed, unless invulnerable.
 * **Death**: an explosion; 2 s later the ship reappears at
   max(1.25, terrain + 0.1) R, stopped, invulnerable for 2 s (it blinks).
-  Three lives.
+  Three lives. (The game has Planetoid's death instead, with the world
+  running on: the screen white for a frame, the ship flashing red and white
+  for 1 s, 32 chunky blocks of shrapnel bursting mostly up and down for
+  1.2 s, white then red, then 2 s more: [planetoid-death-and-laser.md](planetoid-death-and-laser.md).)
 
 ## Weapons
 
@@ -102,7 +105,11 @@ circles. There are no global directions.
   stops at terrain (marched in steps of 0.008 R through the radial index) or
   at the first raider within 0.03 R of it. It is drawn for 0.12 s,
   alternating white and yellow. (`?cam=classic`: 0.8 R along the chord to the
-  point at the ship's own altitude, about 20° below level at cruise.)
+  point at the ship's own altitude, about 20° below level at cruise.) The
+  game's travels as Planetoid's: up to four beams, each fixed where it was
+  fired, its head running out 0.125 R a frame and its tail a quarter of that;
+  the raider its head reaches is hit; it is drawn in Planetoid's flashing
+  colour, broken by Planetoid's stipple for 32 pixels from where it was fired.
 * **Bomb** (semicolon; at most one every 0.6 s): released with the ship's velocity
   plus 0.6 R/s straight up, then falls under gravity of 0.45 R/s² towards
   the centre. It hits a mothership within 0.09 R (3 hits destroy one), a

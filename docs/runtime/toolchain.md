@@ -498,10 +498,22 @@ demo's last frame is pixel-exact.
   take it, carry it to the nearest mothership's dock, or patrol; within 0.035 R
   of the ship both die); the humans (held by the tractor beam, falling,
   cargo); the particles. The live program flies the ship only while it lives.
-* **The laser**: from the ship 0.5 R straight along its nose (the heading;
-  tilted 12° with the nose-up and nose-down sprites); stopped by the terrain (12 exact inside-the-terrain tests along it,
-  then 3 halvings) or the nearest raider within 0.03 R. Every 3 frames at most;
-  drawn 2 frames, white and yellow by turns.
+* **The laser** (Planetoid's: docs/planetoid-death-and-laser.md): a beam fired
+  every 3 frames at most into one of four slots, from the ship 0.5 R straight
+  along its nose (the heading; tilted 12° with the nose-up and nose-down
+  sprites), as long as the terrain lets it be (12 exact inside-the-terrain
+  tests, then 3 halvings), fixed where it was fired. Each frame (`beams_frame`)
+  its head runs out 0.125 R and its tail 1/4 of that; the nearest raider
+  within 0.03 R of the head's new stretch is hit, and the beam ends there. It
+  is drawn from tail to head in logical colour 12, which the host steps
+  through Planetoid's FlashPal, and broken into Planetoid's lit runs for 32
+  pixels (along its major axis) from where it was fired (`stipple`).
+* **The ship's death** (Planetoid's): G_DEAD counts 52 frames: the
+  background white for the first (logical 0), the ship flashing red and white
+  for 12 (its hull is logical 14), 15 of shrapnel (32 blocks, sprite 87, in
+  logical 15, red from the 11th) moving on the screen from where it died, 25
+  more. The ARM sends the frame's colours for 0, 14 and 15 as pseudo-lines
+  (x0 254, logical, physical), applied by the host at the flip.
 * **Humans** keep their positions in the game; one that has moved (fallen,
   delivered, held, cargo) is drawn as a moving object, its hiding tested by the
   boxes (as the raiders') rather than its fixed blockers.

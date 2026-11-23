@@ -24,7 +24,7 @@ from __future__ import annotations
 from . import game_ref as GR
 from . import humans_ref as HR
 from .radial_ref import cell
-from .render_ref import m16, project_edges, project_point
+from .render_ref import idiv, m16, project_edges, project_point
 
 RAIDER_FIRST = HR.RAIDER_FIRST  # sprite numbers: the ship's 45, the humans' 15, then the raiders' 25
 RAIDER_STEPS = 5
@@ -289,18 +289,55 @@ def tractor_lines(g, pose: dict, game, ship) -> list:
     return out
 
 
+FLASH = GR.FLASH                # the laser's logical colour: the host steps it through Planetoid's
+                                # FlashPal (magenta, green, cyan, yellow, white, ...)
+# Planetoid's beam (imgLaser): its runs of lit pixels, counted from where it was fired along its
+# line on the screen (its major axis); solid from 32 on (docs/planetoid-death-and-laser.md)
+STIPPLE = ((4, 5), (8, 8), (10, 11), (13, 15), (18, 22), (24, 27), (30, 31), (32, 255))
+
+
+def stipple(xa: int, ya: int, line) -> list:
+    """A beam's visible line on the screen, (x0, y0, x1, y1) from its tail's end to its head's,
+    broken as Planetoid's near where it was fired, (xa, ya): its lit runs as lines."""
+    x0, y0, x1, y1 = line
+    horiz = abs(x1 - x0) >= abs(y1 - y0)
+    m0, n0, m1, n1, ma = (x0, y0, x1, y1, xa) if horiz else (y0, x0, y1, x1, ya)
+    k0, k1 = abs(m0 - ma), abs(m1 - ma)
+    if k0 >= STIPPLE[-1][0]:
+        return [line]
+    step = 1 if m1 >= m0 else -1
+    out = []
+    for a, b in STIPPLE:
+        lo, hi = max(a, k0), min(b, k1)
+        if lo > hi:
+            continue
+        ends = []
+        for k in (lo, hi):
+            m = m0 + step * (k - k0)
+            n = n0 + idiv((n1 - n0) * (m - m0), m1 - m0, 12) if m1 != m0 else n0
+            ends += [m, n] if horiz else [n, m]
+        out.append(tuple(ends))
+    return out
+
+
 def laser_lines(g, pose: dict, game) -> tuple[int, list]:
-    """The laser's beam while it shows: (colour: white and yellow by turns, a frame each; its
-    line, clipped and projected as the terrain's)."""
-    from .render_ref import clip_camera
-    colour = GR.WHITE if game.frame & 1 else GR.YELLOW
-    if game.beam == 0:
-        return colour, []
-    clipped = clip_camera(g, HR.to_camera(pose, game.beam_a), HR.to_camera(pose, game.beam_b))
-    if clipped is None:
-        return colour, []
-    ea, eb = project_point(g, clipped[0]), project_point(g, clipped[1])
-    return colour, [(ea[0] >> 4, ea[1] >> 4, eb[0] >> 4, eb[1] >> 4)]
+    """The beams in flight, (FLASH, their lines): each from its tail to its head, clipped and
+    projected as the terrain's, stippled from where it was fired (if that is in front of the
+    camera; else solid)."""
+    lines = []
+    for b in game.beams:
+        if b[9] == 0 or b[7] <= b[8]:
+            continue
+        seg = world_line(g, pose, GR.beam_point(b, b[8]), GR.beam_point(b, b[7]))
+        if not seg:
+            continue
+        oc = HR.to_camera(pose, b[0:3])
+        if oc[2] <= g.znear:
+            lines += seg
+            continue
+        xa16, ya16, _ = project_point(g, oc)
+        lines += stipple(xa16 >> 4, ya16 >> 4, seg[0])
+    return FLASH, lines
 
 
 def frame_lines(g, rad, pose: dict, ships: list, game, ship, ground: int, boxes: Boxes | None = None,

@@ -160,6 +160,7 @@ r_loop: add     r9, r12, #G_RAIDERS
 r_next: add     r8, r8, #1
         cmp     r8, #MAX_RAIDERS
         blo     r_loop
+        bl      beams_frame             @ the laser's beams in flight
         mov     r8, #0                  @ the humans: in the tractor beam, falling, cargo
 h_loop: add     r0, r12, #G_HUMANS
         ldr     r0, [r0, r8, lsl #2]
@@ -247,9 +248,6 @@ ship_frame:
         ldr     r1, [r12, #G_COOL]      @ the laser's timers
         subs    r1, r1, #1
         strge   r1, [r12, #G_COOL]
-        ldr     r1, [r12, #G_BEAM]
-        subs    r1, r1, #1
-        strge   r1, [r12, #G_BEAM]
         ldr     r1, [r12, #G_DEAD]
         cmp     r1, #0
         beq     2f
@@ -290,8 +288,9 @@ ship_frame:
         stmfd   r13!, {r9}
         bl      fire_laser
         ldmfd   r13!, {r9}
-        mov     r0, #LASER_COOL
-        str     r0, [r12, #G_COOL]
+        cmp     r0, #0                  @ (fired: none free, not)
+        movne   r0, #LASER_COOL
+        strne   r0, [r12, #G_COOL]
 3:      ldr     r0, [r12, #G_INVULN]
         cmp     r0, #0
         ldmnefd r13!, {pc}
@@ -353,14 +352,33 @@ ship_frame:
         ldmfd   r13!, {pc}
 
 
-@ R9 -> the flight block: the laser fired, as game_ref.fire_laser: from the ship
-@ LASER_LEN straight along its nose (the heading, tilted up or down with the
-@ nose-up and nose-down sprites: flight_ref.ship_pitch); stopped by the
-@ terrain (LASER_SAMPLES inside tests, then LASER_REFINE halvings) or the
-@ nearest raider within reach (destroyed). Corrupts R0-R10.
+@ R9 -> the flight block: a beam fired into a free slot, as game_ref.fire_laser:
+@ from the ship LASER_LEN straight along its nose (the heading, tilted up or
+@ down with the nose-up and nose-down sprites: flight_ref.ship_pitch), as long
+@ as the terrain lets it be (LASER_SAMPLES inside tests, then LASER_REFINE
+@ halvings); beams_frame runs it out. -> R0 = 1 if fired, 0 if no slot was
+@ free. Corrupts R0-R10.
+        .equ    B_LEN, 24               @ a beam: origin, direction (1.14), length, head,
+        .equ    B_HEAD, 28              @ tail, live (game_ref.BEAM_WORDS)
+        .equ    B_TAIL, 32
+        .equ    B_LIVE, 36
 fire_laser:
         stmfd   r13!, {r14}
-        ldr     r10, =lv                @ lv: u, h, start, d, end, unit (3 words each)
+        add     r0, r12, #G_BEAMS       @ a free slot (none: not fired)
+        mov     r1, #MAX_BEAMS
+fl_scan:
+        ldr     r2, [r0, #B_LIVE]
+        cmp     r2, #0
+        beq     fl_free
+        add     r0, r0, #BEAM_BYTES
+        subs    r1, r1, #1
+        bne     fl_scan
+        mov     r0, #0
+        ldmfd   r13!, {pc}
+fl_free:
+        ldr     r1, =gv
+        str     r0, [r1, #GV_LEN]       @ (the slot)
+        ldr     r10, =lv                @ lv: u, h, start, d, -, unit (3 words each)
         .irp    c, 0, 4, 8
         ldr     r0, [r9, #FL_U + \c]
         mov     r0, r0, asr #14
@@ -396,14 +414,14 @@ l_tilted:
         ldr     r2, [r4, #12]
         qmul    r2, r2, r7, r3, r4
         add     r0, r0, r2
-        mov     r0, r0, asr #14
+        mov     r0, r0, asr #14         @ the direction, 1.14
+        add     r4, r10, r5
+        str     r0, [r4, #60]
         ldr     r2, =LASER_LEN
         qmul    r0, r0, r2, r3, r4
         mov     r0, r0, asr #14
         add     r4, r10, r5
         str     r0, [r4, #36]           @ d
-        add     r0, r0, r1
-        str     r0, [r4, #48]           @ (the far end, as the end so far)
         add     r5, r5, #4
         cmp     r5, #12
         blo     1b
@@ -414,7 +432,7 @@ l_tilted:
 2:      ldr     r1, =gv
         ldr     r0, [r1, #GV_I]
         cmp     r0, #LASER_SAMPLES
-        bhs     l_raiders
+        bhs     l_whole
         add     r2, r0, #1
         str     r2, [r1, #GV_I]
         ldr     r2, =g_lsamp
@@ -439,132 +457,141 @@ l_tilted:
         strne   r0, [r1, #GV_LO]
         subs    r8, r8, #1
         bne     3b
-        ldr     r0, [r1, #GV_HI]        @ the end: there
-        bl      beam_point
-        ldr     r0, =lv + 48
-        stmia   r0, {r4, r5, r6}
-l_raiders:
-        ldr     r10, =lv                @ seg = end - start, its length, its unit
-        ldr     r0, [r10, #48]
-        ldr     r1, [r10, #24]
-        sub     r4, r0, r1
-        ldr     r0, [r10, #52]
-        ldr     r1, [r10, #28]
-        sub     r5, r0, r1
-        ldr     r0, [r10, #56]
-        ldr     r1, [r10, #32]
-        sub     r6, r0, r1
-        add     r0, r10, #60
-        stmia   r0, {r4, r5, r6}
-        qmul    r0, r4, r4, r1, r2
-        qmul    r1, r5, r5, r2, r3
-        add     r0, r0, r1
-        qmul    r1, r6, r6, r2, r3
-        add     r0, r0, r1
-        bl      isqrt
+        ldr     r0, [r1, #GV_HI]        @ its length: to there
+        b       l_store
+l_whole:
+        ldr     r0, =LASER_LEN          @ its length: all of it (LASER_LEN: 1 << 12, so t is length)
+l_store:
         ldr     r1, =gv
-        str     r0, [r1, #GV_LEN]
-        movs    r7, r0
-        beq     l_done
-        mov     r6, #0
-4:      add     r0, r10, #60
-        ldr     r0, [r0, r6]
-        mov     r1, r7
-        bl      sdiv15
-        add     r1, r10, #60
-        str     r0, [r1, r6]
-        add     r6, r6, #4
-        cmp     r6, #12
-        blo     4b
-        mvn     r0, #0                  @ the nearest raider within reach
+        ldr     r9, [r1, #GV_LEN]
+        ldr     r10, =lv
+        add     r1, r10, #24            @ origin
+        ldmia   r1, {r2, r3, r4}
+        stmia   r9, {r2, r3, r4}
+        add     r1, r10, #60            @ direction
+        ldmia   r1, {r2, r3, r4}
+        add     r1, r9, #12
+        stmia   r1, {r2, r3, r4}
+        str     r0, [r9, #B_LEN]
+        mov     r0, #0
+        str     r0, [r9, #B_HEAD]
+        str     r0, [r9, #B_TAIL]
+        mov     r0, #1
+        str     r0, [r9, #B_LIVE]
+        ldmfd   r13!, {pc}
+
+@ Each beam in flight, as game_ref.beams_frame: freed once its head has reached
+@ its end; else its head runs out HEAD_STEP (to its end at most) and its tail
+@ TAIL_STEP behind it; the nearest raider within reach of the head's new
+@ stretch is destroyed, and the beam ends at it. Corrupts R0-R10.
+beams_frame:
+        stmfd   r13!, {r14}
+        add     r10, r12, #G_BEAMS
+        mov     r0, #MAX_BEAMS
         ldr     r1, =gv
-        str     r0, [r1, #GV_BEST]
+        str     r0, [r1, #GV_I]
+bf_loop:
+        ldr     r0, =gv
+        str     r10, [r0, #GV_HI]       @ (the slot)
+        ldr     r0, [r10, #B_LIVE]
+        cmp     r0, #0
+        beq     bf_next
+        ldr     r1, [r10, #B_HEAD]
+        ldr     r2, [r10, #B_LEN]
+        cmp     r1, r2
+        movge   r0, #0
+        strge   r0, [r10, #B_LIVE]
+        bge     bf_next
+        ldr     r0, =gv
+        str     r1, [r0, #GV_LO]        @ the head was
+        str     r10, [r0, #GV_LEN]      @ (the beam)
+        add     r1, r1, #HEAD_STEP
+        cmp     r1, r2
+        movgt   r1, r2
+        str     r1, [r10, #B_HEAD]
+        ldr     r3, [r10, #B_TAIL]
+        add     r3, r3, #TAIL_STEP
+        cmp     r3, r1
+        movgt   r3, r1
+        str     r3, [r10, #B_TAIL]
+        mvn     r1, #0
+        str     r1, [r0, #GV_BEST]
         mov     r8, #0
-5:      add     r9, r12, #G_RAIDERS
+bf_r:   add     r9, r12, #G_RAIDERS     @ each raider about
         mov     r0, #RAIDER_BYTES
         qmul    r0, r0, r8, r1, r2
         add     r9, r9, r0
         ldr     r0, [r9, #R_STATE]
         cmp     r0, #FREE
-        beq     6f
-        bl      game_position           @ off = it - start
-        ldr     r10, =lv
-        ldr     r0, [r10, #24]
+        beq     bf_rn
+        bl      game_position           @ off = it - the origin
+        ldr     r1, =gv
+        ldr     r10, [r1, #GV_LEN]
+        ldmia   r10, {r0, r1, r2}
         sub     r4, r4, r0
-        ldr     r0, [r10, #28]
-        sub     r5, r5, r0
-        ldr     r0, [r10, #32]
-        sub     r6, r6, r0
+        sub     r5, r5, r1
+        sub     r6, r6, r2
         ldr     r0, =lw
         stmia   r0, {r4, r5, r6}
-        add     r1, r10, #60
-        dot28   r7, r0, r1, r2, r3, r4, r5 @ t = off . unit >> 14
+        add     r1, r10, #12
+        dot28   r7, r0, r1, r2, r3, r4, r5 @ t = off . direction >> 14
         mov     r7, r7, asr #14
-        cmp     r7, #0
-        blt     6f
-        ldr     r1, =gv
-        ldr     r1, [r1, #GV_LEN]
-        cmp     r7, r1
-        bgt     6f
-        ldr     r0, =lw                 @ miss = off - unit t
-        add     r1, r10, #60
+        ldr     r2, =gv
+        ldr     r3, [r2, #GV_LO]        @ within the head's new stretch?
+        cmp     r7, r3
+        blt     bf_rn
+        ldr     r3, [r10, #B_HEAD]
+        cmp     r7, r3
+        bgt     bf_rn
+        ldr     r0, =lw                 @ miss = off - direction t >> 14
+        add     r1, r10, #12
         mov     r6, #0
-7:      ldr     r2, [r1, r6]
+1:      ldr     r2, [r1, r6]
         qmul    r2, r2, r7, r3, r4
         ldr     r3, [r0, r6]
         sub     r3, r3, r2, asr #14
         str     r3, [r0, r6]
         add     r6, r6, #4
         cmp     r6, #12
-        blo     7b
+        blo     1b
         dot28   r2, r0, r0, r3, r4, r5, r6
         ldr     r3, =LASER_HIT2
         cmp     r2, r3
-        bge     6f
+        bge     bf_rn
         ldr     r1, =gv                 @ the nearest so far?
         ldr     r0, [r1, #GV_BEST]
         cmp     r0, #0
-        blt     8f
+        blt     2f
         ldr     r0, [r1, #GV_BESTT]
         cmp     r7, r0
-        bge     6f
-8:      str     r9, [r1, #GV_BEST]
+        bge     bf_rn
+2:      str     r9, [r1, #GV_BEST]
         str     r7, [r1, #GV_BESTT]
-6:      add     r8, r8, #1
+bf_rn:  add     r8, r8, #1
         cmp     r8, #MAX_RAIDERS
-        blo     5b
+        blo     bf_r
         ldr     r1, =gv
         ldr     r9, [r1, #GV_BEST]
         cmp     r9, #0
-        blt     l_done
-        ldr     r7, [r1, #GV_BESTT]     @ the end: at it; it destroyed
-        ldr     r10, =lv
-        mov     r6, #0
-9:      add     r0, r10, #60
-        ldr     r0, [r0, r6]
-        qmul    r0, r0, r7, r2, r3
-        add     r1, r10, #24
-        ldr     r1, [r1, r6]
-        add     r0, r1, r0, asr #14
-        add     r1, r10, #48
-        str     r0, [r1, r6]
-        add     r6, r6, #4
-        cmp     r6, #12
-        blo     9b
-        bl      kill_raider
-l_done: ldr     r10, =lv                @ the beam, to draw
-        mov     r0, #LASER_SHOW
-        str     r0, [r12, #G_BEAM]
-        ldr     r0, [r10, #24]
-        ldr     r1, [r10, #28]
-        ldr     r2, [r10, #32]
-        add     r3, r12, #G_BEAM_A
-        stmia   r3, {r0, r1, r2}
-        ldr     r0, [r10, #48]
-        ldr     r1, [r10, #52]
-        ldr     r2, [r10, #56]
-        add     r3, r12, #G_BEAM_B
-        stmia   r3, {r0, r1, r2}
+        blt     bf_next
+        bl      kill_raider             @ destroyed; the beam ends at it
+        ldr     r1, =gv
+        ldr     r10, [r1, #GV_LEN]
+        ldr     r7, [r1, #GV_BESTT]
+        str     r7, [r10, #B_LEN]
+        str     r7, [r10, #B_HEAD]
+        ldr     r0, [r10, #B_TAIL]
+        cmp     r0, r7
+        movgt   r0, r7
+        str     r0, [r10, #B_TAIL]
+bf_next:
+        ldr     r1, =gv
+        ldr     r10, [r1, #GV_HI]
+        add     r10, r10, #BEAM_BYTES
+        ldr     r0, [r1, #GV_I]
+        subs    r0, r0, #1
+        str     r0, [r1, #GV_I]
+        bne     bf_loop
         ldmfd   r13!, {pc}
 
 @ R0 = t (0.12) -> R4 R5 R6 = start + (d t >> 12), world units. Corrupts R0-R3, R7.

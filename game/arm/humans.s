@@ -1300,25 +1300,58 @@ effect_lines:
         add     r1, r5, #2
         orr     r0, r0, r1, lsl #24
         bl      emit_line
-x_none: ldr     r0, =ev                 @ the laser's beam, while it shows
+x_none: ldr     r0, =ev                 @ the laser's beams in flight, in the flash colour
+        mov     r1, #0
+        str     r1, [r0, #20]           @ the group's marker not yet out
+        str     r1, [r0, #24]           @ the beam
+b_loop: ldr     r0, =ev
+        ldr     r1, [r0, #24]
+        cmp     r1, #MAX_BEAMS
+        bhs     l_none
+        add     r2, r1, #1
+        str     r2, [r0, #24]
         ldr     r8, [r0, #0]
-        ldr     r1, [r8, #G_BEAM]
-        cmp     r1, #0
-        beq     l_none
-        add     r0, r8, #G_BEAM_A
-        add     r1, r8, #G_BEAM_B
+        add     r9, r8, #G_BEAMS        @ (BEAM_BYTES 40 a beam)
+        add     r9, r9, r1, lsl #5
+        add     r9, r9, r1, lsl #3
+        str     r9, [r0, #28]
+        ldr     r2, [r9, #36]           @ live, its head beyond its tail?
+        cmp     r2, #0
+        beq     b_loop
+        ldr     r3, [r9, #28]
+        ldr     r4, [r9, #32]
+        cmp     r3, r4
+        ble     b_loop
+        ldr     r0, =etq                @ its head's point
+        bl      beam_at
+        ldr     r0, =ev
+        ldr     r9, [r0, #28]
+        ldr     r3, [r9, #32]           @ its tail's
+        ldr     r0, =etp
+        bl      beam_at
+        ldr     r0, =etp
+        ldr     r1, =etq
         bl      world_line
-        bne     l_none
-        stmfd   r13!, {r0}
-        ldr     r0, =ev                 @ white and yellow by turns
-        ldr     r8, [r0, #0]
-        ldr     r0, [r8, #G_FRAME]
-        tst     r0, #1
-        movne   r0, #7
-        moveq   r0, #3
-        bl      emit_marker
-        ldmfd   r13!, {r0}
-        bl      emit_line
+        bne     b_loop
+        ldr     r1, =ev
+        str     r0, [r1, #32]           @ (the line)
+        ldr     r0, =ev                 @ where it was fired, on the screen
+        ldr     r0, [r0, #28]
+        bl      cam_point
+        ldr     r0, [r10, #CTX_ZNEAR]
+        cmp     r7, r0
+        ldr     r0, =ev
+        ldr     r0, [r0, #32]
+        bgt     2f
+        bl      beam_line               @ (behind the camera: solid)
+        b       b_loop
+2:      bl      project
+        mov     r1, r5, asr #4
+        mov     r2, r6, asr #4
+        ldr     r0, =ev
+        ldr     r0, [r0, #32]
+        bl      stipple
+        b       b_loop
 l_none: ldr     r0, =ev                 @ the tractor beam: the ship to each human it holds
         ldr     r7, [r0, #4]
         ldr     r4, [r7, #FL_ALT]       @ the ship's point (etp)
@@ -1668,6 +1701,162 @@ palette_lines:
         bl      line_count
         ldmfd   r13!, {pc}
 
+@ R0 = a beam's line: onto the frame's lines, after the beams' colour marker
+@ (FLASH) if this is their first. Corrupts R0-R2.
+beam_line:
+        stmfd   r13!, {r0, r14}
+        ldr     r1, =ev
+        ldr     r2, [r1, #20]
+        cmp     r2, #0
+        bne     1f
+        mov     r2, #1
+        str     r2, [r1, #20]
+        mov     r0, #FLASH
+        bl      emit_marker
+1:      ldmfd   r13!, {r0}
+        bl      emit_line
+        ldmfd   r13!, {pc}
+
+@ R9 -> a beam, R3 = s (world units), R0 -> 3 words: the point s along it
+@ (game_ref.beam_point). Corrupts R1, R2, R4, R5.
+beam_at:
+        .irp    c, 0, 4, 8
+        ldr     r1, [r9, #12 + \c]
+        qmul    r1, r1, r3, r2, r4
+        ldr     r5, [r9, #\c]
+        add     r1, r5, r1, asr #14
+        str     r1, [r0, #\c]
+        .endr
+        mov     pc, r14
+
+@ R0 = a beam's visible line (x0 | y0 << 8 | x1 << 16 | y1 << 24, from its tail's
+@ end to its head's), R1 R2 = where it was fired on the screen: its lit runs
+@ (STIPPLE: Planetoid's, along the line's major axis from there) emitted
+@ (objects_ref.stipple). Corrupts R0-R9.
+        .equ    SV_LINE, 0              @ the stipple's variables (sv)
+        .equ    SV_M0, 4
+        .equ    SV_N0, 8
+        .equ    SV_M1, 12
+        .equ    SV_N1, 16
+        .equ    SV_HORIZ, 20
+        .equ    SV_K0, 24
+        .equ    SV_K1, 28
+        .equ    SV_STEP, 32
+        .equ    SV_RUN, 36
+        .equ    SV_OUT, 40
+stipple:
+        stmfd   r13!, {r14}
+        ldr     r9, =sv
+        str     r0, [r9, #SV_LINE]
+        and     r3, r0, #255            @ x0 y0 x1 y1
+        mov     r4, r0, lsr #8
+        and     r4, r4, #255
+        mov     r5, r0, lsr #16
+        and     r5, r5, #255
+        mov     r6, r0, lsr #24
+        subs    r7, r5, r3
+        rsbmi   r7, r7, #0
+        subs    r8, r6, r4
+        rsbmi   r8, r8, #0
+        cmp     r7, r8
+        movge   r0, #1                  @ along x (m: x, n: y), or along y
+        movlt   r0, #0
+        str     r0, [r9, #SV_HORIZ]
+        movlt   r7, r3                  @ along y: m0 = y0, n0 = x0, m1 = y1, n1 = x1
+        movlt   r3, r4
+        movlt   r4, r7
+        movlt   r7, r5
+        movlt   r5, r6
+        movlt   r6, r7
+        movlt   r1, r2                  @ ma = ya
+        str     r3, [r9, #SV_M0]
+        str     r4, [r9, #SV_N0]
+        str     r5, [r9, #SV_M1]
+        str     r6, [r9, #SV_N1]
+        ldr     r0, [r9, #SV_LINE]      @ (the line)
+        subs    r7, r3, r1              @ k0 = |m0 - ma|, k1 = |m1 - ma|
+        rsbmi   r7, r7, #0
+        subs    r8, r5, r1
+        rsbmi   r8, r8, #0
+        str     r7, [r9, #SV_K0]
+        str     r8, [r9, #SV_K1]
+        cmp     r7, #32                 @ beyond the stipple: the line whole
+        blt     1f
+        bl      beam_line
+        ldmfd   r13!, {pc}
+1:      cmp     r5, r3                  @ the step along m
+        movge   r0, #1
+        mvnlt   r0, #0
+        str     r0, [r9, #SV_STEP]
+        mov     r0, #0
+        str     r0, [r9, #SV_RUN]
+2:      ldr     r9, =sv                 @ each lit run
+        ldr     r0, [r9, #SV_RUN]
+        cmp     r0, #8
+        ldmhsfd r13!, {pc}
+        add     r1, r0, #1
+        str     r1, [r9, #SV_RUN]
+        ldr     r1, =stipple_runs
+        add     r1, r1, r0, lsl #1
+        ldrb    r2, [r1]                @ a
+        ldrb    r3, [r1, #1]            @ b
+        ldr     r4, [r9, #SV_K0]
+        ldr     r5, [r9, #SV_K1]
+        cmp     r2, r4                  @ lo = max(a, k0)
+        movlt   r2, r4
+        cmp     r3, r5                  @ hi = min(b, k1)
+        movgt   r3, r5
+        cmp     r2, r3
+        bgt     2b
+        str     r3, [r9, #SV_OUT]       @ (hi)
+        mov     r0, r2
+        bl      stipple_end             @ -> R0 = x | y << 8, at lo
+        str     r0, [r13, #-4]!
+        ldr     r9, =sv
+        ldr     r0, [r9, #SV_OUT]
+        bl      stipple_end             @ at hi
+        ldmfd   r13!, {r1}
+        orr     r0, r1, r0, lsl #16
+        bl      beam_line
+        b       2b
+
+@ R0 = k -> R0 = x | y << 8: the point of the line (sv) at k along its major axis
+@ (m = m0 + step (k - k0), n = n0 + idiv((n1 - n0)(m - m0), m1 - m0)). Corrupts R0-R9.
+stipple_end:
+        stmfd   r13!, {r14}
+        ldr     r9, =sv
+        ldr     r1, [r9, #SV_K0]
+        sub     r0, r0, r1
+        ldr     r1, [r9, #SV_STEP]
+        cmp     r1, #0
+        rsblt   r0, r0, #0
+        ldr     r6, [r9, #SV_M0]
+        add     r7, r6, r0              @ m
+        ldr     r8, [r9, #SV_N0]        @ n
+        ldr     r1, [r9, #SV_M1]
+        subs    r1, r1, r6              @ m1 - m0
+        beq     3f
+        ldr     r2, [r9, #SV_N1]
+        sub     r2, r2, r8
+        qmul    r0, r2, r0, r3, r4      @ (n1 - n0)(m - m0)
+        eor     r5, r0, r1              @ (the quotient's sign)
+        cmp     r0, #0
+        rsblt   r0, r0, #0
+        cmp     r1, #0
+        rsblt   r1, r1, #0
+        stmfd   r13!, {r5, r7, r8}
+        bl      udiv12
+        ldmfd   r13!, {r5, r7, r8}
+        cmp     r5, #0
+        rsblt   r0, r0, #0
+        add     r8, r8, r0
+3:      ldr     r9, =sv
+        ldr     r0, [r9, #SV_HORIZ]
+        cmp     r0, #0
+        orrne   r0, r7, r8, lsl #8      @ along x: (m, n)
+        orreq   r0, r8, r7, lsl #8      @ along y: (n, m)
+        ldmfd   r13!, {pc}
+
 @ R0 = a line (x0 | y0 << 8 | x1 << 16 | y1 << 24) onto the frame's lines, if
 @ there is room (as emit_run). Corrupts R1, R2.
 emit_line:
@@ -1697,7 +1886,11 @@ otip:   .space  12
 opt:    .space  20                      @ a point's x16 y16, then the point
 ptmp:   .space  36                      @ a point's values: the order, then 8
 stmp:   .space  20
-ev:     .space  28                      @ effect_lines' variables
+ev:     .space  36                      @ effect_lines' variables
+sv:     .space  44                      @ stipple's
+stipple_runs:                           @ objects_ref.STIPPLE: Planetoid's lit runs (a, b)
+        .byte   4, 5, 8, 8, 10, 11, 13, 15, 18, 22, 24, 27, 30, 31, 32, 255
+        .align  2
 pv:     .space  12                      @ popup_sprites': the slots' end; shrapnel_sprites': age, game
 exu:    .space  12
 etp:    .space  12

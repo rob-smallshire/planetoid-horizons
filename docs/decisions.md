@@ -2,6 +2,20 @@
 
 A log of decisions taken, newest first, with the evidence behind them.
 
+## 2026-11-23: Planetoid's death and laser
+
+The user: the original's ship explosion, with its chunky blocks, and its laser are iconic;
+keep them almost as they are ([planetoid-death-and-laser.md](planetoid-death-and-laser.md)).
+Chosen (the user): Planetoid's full death sequence (4.2 s: the white flash, the ship
+flashing red and white, 32 blocks of shrapnel, white then red, a pause) but with the world
+running on (Planetoid hides the enemies meanwhile); the shrapnel moving on the screen
+exactly as Planetoid's, unscaled 2 x 4 blocks; the laser travelling as Planetoid's (its
+head running out over 4 frames, its tail at a quarter of that, the raider its head reaches
+hit; up to four beams), in Planetoid's flashing colour (FlashPal) and broken by its stipple
+near where it was fired. The colours are the palette's, as Planetoid's: the ship's hull,
+the shrapnel's metal and the background are set by the ARM each frame, the flash colour
+cycled by the host.
+
 ## 2026-11-23: Planetoid's scoring and its floating 250 and 500
 
 The user: "we really are making Planetoid in 3D". The scoring becomes Planetoid's

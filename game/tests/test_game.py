@@ -103,7 +103,25 @@ def scenario_rescue(rad, w):
     return g, s, keys
 
 
-@pytest.mark.parametrize("scenario", [scenario_play, scenario_collide, scenario_rescue])
+def scenario_shoot(rad, w):
+    """A raider 0.12 R ahead at the ship's height and the laser held: beams run out (fixed where
+    fired, head and tail), one reaches it and destroys it; more fly on."""
+    import math
+    from phgame import flight_ref as F
+    g = GR.new_game(w)
+    s = F.Ship.start(alt=1.2)
+    g.invuln = 0
+    u = [c / (1 << 28) for c in s.u]
+    h = [c / (1 << 28) for c in s.h]
+    a = 0.12 / 1.2                                      # 0.12 R ahead, at the ship's height
+    d = [uc * math.cos(a) + hc * math.sin(a) for uc, hc in zip(u, h)]
+    r = g.raiders[5]
+    r.state, r.d, r.alt, r.target, r.carrying = GR.PATROL, tuple(round(c * (1 << 14)) for c in d), s.alt, -1, -1
+    r.ground = w.radius(r.d) * 16
+    return g, s, lambda f: GR.KEY_FIRE if f < 40 else 0
+
+
+@pytest.mark.parametrize("scenario", [scenario_play, scenario_collide, scenario_rescue, scenario_shoot])
 def test_scenarios(scenario):
     """The scenarios do what they are for, in the reference."""
     from phgame import flight_ref as F
@@ -117,10 +135,10 @@ def test_scenarios(scenario):
             for _ in range(2):
                 ground = F.tick(s, keys(f), lambda d: radius(rad, d))
         GR.game_frame(g, w, s, ground, keys(f))
-        if g.beam == GR.LASER_SHOW:
+        if g.cool == GR.LASER_COOL:                    # just fired
             seen.add(("fired", F.ship_pitch(s)))
         seen |= {("dead", g.dead > 0), ("lives", g.lives), *(("human", h) for h in g.humans)}
-        seen |= {("beam", g.beam > 0)}
+        seen |= {("beam", any(b[9] for b in g.beams))}
         seen |= {("particles", any(p[6] for p in g.particles))}
     if scenario is scenario_play:
         assert ("lives", 0) in seen and ("dead", True) in seen and ("beam", True) in seen
@@ -128,6 +146,8 @@ def test_scenarios(scenario):
     elif scenario is scenario_collide:
         assert {("human", GR.MOVED), ("human", GR.FALLING), ("particles", True)} <= seen
         assert g.score >= GR.SCORE_RAIDER
+    elif scenario is scenario_shoot:
+        assert g.score >= GR.SCORE_RAIDER and ("beam", True) in seen, (g.score, seen)
     else:
         assert {("human", GR.TRACTOR), ("human", GR.CARGO), ("human", GR.MOVED)} <= seen
         assert g.saved >= 1 and g.score >= GR.SCORE_CAUGHT + GR.SCORE_DELIVERED
@@ -135,7 +155,7 @@ def test_scenarios(scenario):
 
 @pytest.mark.emulator
 @pytest.mark.skipif(not os.environ.get("BEEBIUM_AES_SERVER"), reason="BEEBIUM_AES_SERVER not set")
-@pytest.mark.parametrize("scenario", [None, scenario_play, scenario_collide, scenario_rescue])
+@pytest.mark.parametrize("scenario", [None, scenario_play, scenario_collide, scenario_rescue, scenario_shoot])
 def test_arm_matches_the_reference(tmp_path, capsys, scenario):
     """The ARM's game frame and the reference's, frame by frame: their blocks, and the ship's
     fields a return sets. (No scenario: the game without a ship.)"""
