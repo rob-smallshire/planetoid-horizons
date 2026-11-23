@@ -262,7 +262,7 @@ stick_axis:
         movle   r5, #1
         cmp     r5, #255
         movgt   r5, #255
-        mov     r6, r5, lsl #STICK_ACCEL_SHIFT @ the step: t STICK_ACCEL, at most STICK_STEP
+        mov     r6, r5, lsl #8          @ the step: t STICK_ACCEL, at most STICK_STEP
         cmp     r6, #STICK_STEP
         movgt   r6, #STICK_STEP
         cmp     r3, #0
