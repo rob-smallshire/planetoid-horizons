@@ -17,7 +17,8 @@ The horizon sinks 54 degrees below level at 1.65 R, so above about 1.5 R the vie
 only (the user: acceptable). The camera pitches with the ship's actual rate of climb, not
 the command, which at the ceiling holds the nose up.
 
-The beam leaves along the nose: level (the heading) when the ship is, 12 degrees up while the
+The beam leaves along the nose (the user: a laser is straight, so level it is tangent to the
+planetoid at the ship, and rises away from a surface that curves away): level (the heading) when the ship is, 12 degrees up while the
 nose-up sprite shows, down with the nose-down one; 0.8 R straight. From the ceiling, raised,
 it reaches about 1.82 R, above the motherships' bottom, so every raider can be shot. (The
 classic beam aimed along the chord to the point 0.8 R ahead at the ship's altitude, which
