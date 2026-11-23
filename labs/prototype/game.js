@@ -42,8 +42,8 @@ const SIZES = { raider: 0.012, mothership: 0.07 * 1.6, human: 0.010 };
 const GRAVITY = 0.45;          // R/s^2, towards the centre
 const LASER_RANGE = CLASSIC ? 0.8 : 0.5, LASER_HIT = 0.03;  // (0.5 straight: at most 0.07 R above your altitude at 1.65 R)
 // Soft landing: touching the terrain this slowly (rad/s over the surface; the speed bar's
-// first two pixels) sets the ship down on it rather than destroying it (not ?cam=classic).
-const SOFT_SPEED = CLASSIC ? 0 : Number(Q.get('softspeed') ?? 0.03);
+// first three pixels) sets the ship down on it rather than destroying it (not ?cam=classic).
+const SOFT_SPEED = CLASSIC ? 0 : Number(Q.get('softspeed') ?? 0.05);
 const BOMB_LOFT = 0.6;         // R/s, upward at release
 const MOTHERSHIP_ALT = CLASSIC ? 1.65 : 1.9, ABDUCT_ALT = CLASSIC ? 1.55 : 1.78;  // the game's: lost at the mothership's bottom
 // The low camera: from LOW.from up to the ceiling it blends from the classic view (CAM.up above

@@ -6,7 +6,7 @@ A log of decisions taken, newest first, with the evidence behind them.
 
 Setting a rescued human down on a steep pyramid was too hard: delivery comes 0.06 R above
 the ground, and the ship, still descending or drifting into the slope, then crashes. Now
-touching the terrain at under 0.03 rad/s over the surface (the speed bar's first two
+touching the terrain at under 0.05 rad/s over the surface (the speed bar's first three
 pixels; `?softspeed`) sets the ship down on it, level, at any rate of descent; K lifts off.
 Faster, it is destroyed as before.
 
