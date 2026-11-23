@@ -1,9 +1,11 @@
-@ game.s: the game's frame, exactly as phgame.game_ref.game_frame: spawning
-@ raiders from the motherships, and each raider seeking a human, taking it and
-@ carrying it to a mothership, or patrolling.
+@ game.s: the game's frame, exactly as phgame.game_ref.game_frame: the ship's
+@ collisions, deaths and returns; spawning raiders from the motherships; each
+@ raider seeking a human, taking it and carrying it to a mothership, or
+@ patrolling, and colliding with the ship; falling humans; the particles.
 @
 @ game_frame: R12 -> the game's block (game_ref.BLOCK), R1 -> the radial
-@ index (radial.s), R11 = the quarter-squares table. Corrupts R0-R9.
+@ index (radial.s), R2 -> the flight block (flight.s; 0: no ship), R11 = the
+@ quarter-squares table. Corrupts R0-R9.
 
         .include "game-tables.s"
 
@@ -15,26 +17,34 @@
         .equ    R_PHASE, 28
         .equ    R_GROUND, 32
         .equ    R_WANDER, 36
+        .equ    P_LIFE, 24              @ a particle: x y z, vx vy vz, life, colour
+        .equ    P_COLOUR, 28
         .equ    FREE, 0
         .equ    SEEK, 1
         .equ    ABDUCT, 2
         .equ    PATROL, 3
-        .equ    GROUND, 0
-        .equ    CARRIED, 1
-        .equ    LOST, 2
-        .equ    HUMAN_BYTES, 16         @ g_humans: direction, ground
         .equ    SHIP_BYTES, 28          @ g_ships: direction, dock, dock height
         .equ    S_DOCK, 12
         .equ    S_DOCKALT, 24
+        .equ    BURST_BYTES, 12         @ g_bursts: count, speed, 4 colours
+        .equ    FL_U, 0                 @ the flight block (flight_ref.BLOCK)
+        .equ    FL_ALT, 24
+        .equ    FL_SPEED, 28
+        .equ    FL_CLIMB, 36
+        .equ    FL_CAM_ALT, 40
+        .equ    FL_GROUND, 56
 
         .equ    GV_BLOB, 0              @ the working variables (gv)
         .equ    GV_K, 4
         .equ    GV_REC, 8
         .equ    GV_CRUISE, 12
-        .equ    GV_HOVER, 16
+        .equ    GV_FLIGHT, 16
+        .equ    GV_BURST, 20
+        .equ    GV_N, 24
+        .equ    GV_C, 28
 
         .text
-        .global game_frame, g_humans, g_ships, g_bob, game_position
+        .global game_frame, g_ships, g_bob
 
         .macro  qmul rd, ra, rb, t1, t2
         add     \t1, \ra, \rb
@@ -63,6 +73,7 @@ game_frame:
         stmfd   r13!, {r10, r12, r14}
         ldr     r0, =gv
         str     r1, [r0, #GV_BLOB]
+        str     r2, [r0, #GV_FLIGHT]
         ldr     r0, [r12, #G_FRAME]
         add     r0, r0, #1
         str     r0, [r12, #G_FRAME]
@@ -71,6 +82,10 @@ game_frame:
         cmp     r0, #GROUND_EVERY
         movhs   r0, #0
         str     r0, [r12, #G_FRAME3]
+        ldr     r0, =gv                 @ the ship
+        ldr     r0, [r0, #GV_FLIGHT]
+        cmp     r0, #0
+        blne    ship_frame
         mov     r9, #0                  @ each mothership: its next raider due?
 s_loop: add     r1, r12, #G_SPAWN
         ldr     r0, [r1, r9, lsl #2]
@@ -102,14 +117,383 @@ r_loop: add     r9, r12, #G_RAIDERS
         str     r8, [r0, #GV_K]
         str     r9, [r0, #GV_REC]
         bl      raider_frame
+        bl      raider_hits_ship
         ldr     r0, =gv
         ldr     r8, [r0, #GV_K]
 r_next: add     r8, r8, #1
         cmp     r8, #MAX_RAIDERS
         blo     r_loop
+        mov     r8, #0                  @ the falling humans
+h_loop: add     r0, r12, #G_HUMANS
+        ldr     r0, [r0, r8, lsl #2]
+        cmp     r0, #FALLING
+        moveq   r0, r8
+        bleq    human_falls
+        add     r8, r8, #1
+        cmp     r8, #NHUMANS
+        blo     h_loop
+        add     r0, r12, #G_PARTICLES   @ the particles
+        mov     r8, #MAX_PARTICLES
+1:      ldr     r1, [r0, #P_LIFE]
+        cmp     r1, #0
+        beq     2f
+        sub     r1, r1, #1
+        str     r1, [r0, #P_LIFE]
+        ldmia   r0, {r1-r6}
+        add     r1, r1, r4
+        add     r2, r2, r5
+        add     r3, r3, r6
+        stmia   r0, {r1-r3}
+2:      add     r0, r0, #PARTICLE_BYTES
+        subs    r8, r8, #1
+        bne     1b
+        mov     r0, #0                  @ the ship shown: flying, and not invulnerable
+        bl      flying                  @ or in the shown half of its blink
+        bne     3f
+        ldr     r1, [r12, #G_INVULN]
+        cmp     r1, #0
+        moveq   r0, #1
+        beq     3f
+        ldr     r1, [r12, #G_FRAME]
+        tst     r1, #2
+        moveq   r0, #1
+3:      str     r0, [r12, #G_SHOWN]
         ldmfd   r13!, {r10, r12, pc}
+        .ltorg
 
-@ -> R0 = the raiders alive. Corrupts R1, R2.
+@ -> EQ if the ship is flying (not dead, lives left), else NE. Corrupts R1.
+flying:
+        ldr     r1, [r12, #G_DEAD]
+        cmp     r1, #0
+        movne   pc, r14                 @ dead: NE
+        ldr     r1, [r12, #G_LIVES]
+        cmp     r1, #0
+        moveq   r1, #1                  @ no lives: NE
+        movne   r1, #0
+        cmp     r1, #0
+        mov     pc, r14
+
+@ R0 -> the flight block: the ship's frame, as game_ref.ship_frame. Corrupts R0-R9.
+ship_frame:
+        stmfd   r13!, {r14}
+        mov     r9, r0
+        ldr     r1, [r12, #G_DEAD]
+        cmp     r1, #0
+        beq     2f
+        subs    r1, r1, #1              @ dead: its return
+        str     r1, [r12, #G_DEAD]
+        ldmnefd r13!, {pc}
+        ldr     r0, [r12, #G_LIVES]
+        cmp     r0, #0
+        ldmeqfd r13!, {pc}
+        ldr     r0, [r9, #FL_GROUND]    @ at max(RESPAWN_ALT, the ground + RESPAWN_CLEAR),
+        mov     r0, r0, lsl #4          @ stopped, invulnerable
+        ldr     r1, =RESPAWN_CLEAR
+        add     r0, r0, r1
+        ldr     r1, =RESPAWN_ALT
+        cmp     r0, r1
+        movlt   r0, r1
+        str     r0, [r9, #FL_ALT]
+        str     r0, [r9, #FL_CAM_ALT]
+        mov     r0, #0
+        str     r0, [r9, #FL_SPEED]
+        str     r0, [r9, #FL_CLIMB]
+        mov     r0, #INVULN_FRAMES
+        str     r0, [r12, #G_INVULN]
+        ldmfd   r13!, {pc}
+2:      ldr     r0, [r12, #G_LIVES]
+        cmp     r0, #0
+        ldmeqfd r13!, {pc}
+        ldr     r0, [r12, #G_INVULN]
+        subs    r0, r0, #1
+        movlt   r0, #0
+        str     r0, [r12, #G_INVULN]
+        cmp     r0, #0
+        ldmnefd r13!, {pc}
+        ldr     r0, [r9, #FL_GROUND]    @ below the ground: destroyed
+        ldr     r1, [r9, #FL_ALT]
+        cmp     r1, r0, lsl #4
+        ldmgefd r13!, {pc}
+        bl      kill_ship
+        ldmfd   r13!, {pc}
+
+@ R9 -> the flight block -> R4 R5 R6 = where the ship is, world units. Corrupts R0-R3.
+ship_point:
+        ldr     r0, [r9, #FL_ALT]
+        mov     r0, r0, asr #4
+        .irp    c, 0, 4, 8
+        ldr     r1, [r9, #FL_U + \c]
+        mov     r1, r1, asr #14
+        qmul    r1, r1, r0, r2, r3
+        .if     \c == 0
+        mov     r4, r1, asr #14
+        .elseif \c == 4
+        mov     r5, r1, asr #14
+        .else
+        mov     r6, r1, asr #14
+        .endif
+        .endr
+        mov     pc, r14
+
+@ R9 -> the flight block: the ship destroyed. Corrupts R0-R8.
+kill_ship:
+        stmfd   r13!, {r9, r14}
+        bl      ship_point
+        ldr     r0, =g_bursts           @ the ship's burst
+        bl      explode_at
+        mov     r0, #DEAD_FRAMES
+        str     r0, [r12, #G_DEAD]
+        ldr     r0, [r12, #G_LIVES]
+        sub     r0, r0, #1
+        str     r0, [r12, #G_LIVES]
+        ldmfd   r13!, {r9, pc}
+
+@ GV_REC -> a raider: if it is still about and the ship flies, not invulnerable,
+@ within reach of it: both destroyed. Corrupts R0-R9.
+raider_hits_ship:
+        stmfd   r13!, {r14}
+        ldr     r9, =gv
+        ldr     r9, [r9, #GV_REC]
+        ldr     r0, [r9, #R_STATE]
+        cmp     r0, #FREE
+        ldmeqfd r13!, {pc}
+        ldr     r0, =gv
+        ldr     r0, [r0, #GV_FLIGHT]
+        cmp     r0, #0
+        ldmeqfd r13!, {pc}
+        bl      flying
+        ldmnefd r13!, {pc}
+        ldr     r0, [r12, #G_INVULN]
+        cmp     r0, #0
+        ldmnefd r13!, {pc}
+        bl      game_position           @ the raider, less the ship
+        stmfd   r13!, {r4, r5, r6}
+        ldr     r9, =gv
+        ldr     r9, [r9, #GV_FLIGHT]
+        bl      ship_point
+        ldmfd   r13!, {r0, r1, r2}
+        sub     r4, r0, r4
+        sub     r5, r1, r5
+        sub     r6, r2, r6
+        qmul    r0, r4, r4, r1, r2
+        qmul    r1, r5, r5, r2, r3
+        add     r0, r0, r1
+        qmul    r1, r6, r6, r2, r3
+        add     r0, r0, r1
+        ldr     r1, =SHIP_HIT2
+        cmp     r0, r1
+        ldmgefd r13!, {pc}
+        ldr     r9, =gv
+        ldr     r9, [r9, #GV_REC]
+        bl      kill_raider
+        ldr     r9, =gv
+        ldr     r9, [r9, #GV_FLIGHT]
+        bl      kill_ship
+        ldmfd   r13!, {pc}
+
+@ R9 -> a raider: destroyed, scoring; its captive falls. Corrupts R0-R8.
+kill_raider:
+        stmfd   r13!, {r9, r14}
+        bl      game_position
+        ldr     r0, =g_bursts + BURST_BYTES @ the raider's burst
+        bl      explode_at
+        ldmfd   r13!, {r9}
+        ldr     r0, [r12, #G_SCORE]
+        add     r0, r0, #SCORE_RAIDER
+        str     r0, [r12, #G_SCORE]
+        ldr     r0, [r9, #R_CARRY]
+        cmp     r0, #0
+        blt     1f
+        add     r1, r12, #G_HUMANS      @ its captive falls from beneath it
+        mov     r2, #FALLING
+        str     r2, [r1, r0, lsl #2]
+        add     r1, r12, #G_HD
+        add     r1, r1, r0, lsl #3
+        add     r1, r1, r0, lsl #2
+        add     r2, r9, #R_D
+        ldmia   r2, {r2, r3, r4}
+        stmia   r1, {r2, r3, r4}
+        ldr     r2, [r9, #R_ALT]
+        ldr     r3, =HOVER
+        sub     r2, r2, r3
+        add     r1, r12, #G_HR
+        str     r2, [r1, r0, lsl #2]
+        add     r1, r12, #G_HDROP
+        str     r2, [r1, r0, lsl #2]
+        add     r1, r12, #G_HV
+        mov     r2, #0
+        str     r2, [r1, r0, lsl #2]
+1:      mov     r0, #FREE
+        str     r0, [r9, #R_STATE]
+        mvn     r0, #0
+        str     r0, [r9, #R_TARGET]
+        str     r0, [r9, #R_CARRY]
+        ldmfd   r13!, {pc}
+
+@ R0 = a falling human: drifting down, to land, or to die if dropped from too
+@ high. Corrupts R0-R7.
+human_falls:
+        stmfd   r13!, {r8, r9, r14}
+        mov     r8, r0
+        add     r0, r12, #G_HD
+        add     r0, r0, r8, lsl #3
+        add     r0, r0, r8, lsl #2
+        mov     r9, r0
+        bl      ground                  @ R0: the ground beneath it, A16
+        add     r1, r12, #G_HV
+        ldr     r2, [r1, r8, lsl #2]
+        add     r2, r2, #FALL_ACCEL
+        ldr     r3, =FALL_TERMINAL
+        cmp     r2, r3
+        movgt   r2, r3
+        str     r2, [r1, r8, lsl #2]
+        add     r1, r12, #G_HR
+        ldr     r3, [r1, r8, lsl #2]
+        sub     r3, r3, r2
+        str     r3, [r1, r8, lsl #2]
+        cmp     r3, r0
+        ldmgtfd r13!, {r8, r9, pc}
+        add     r2, r12, #G_HDROP       @ landed: from too high?
+        ldr     r2, [r2, r8, lsl #2]
+        sub     r2, r2, r0
+        ldr     r3, =SAFE_DROP
+        cmp     r2, r3
+        ble     1f
+        add     r1, r12, #G_HUMANS      @ lost
+        mov     r2, #LOST
+        str     r2, [r1, r8, lsl #2]
+        ldr     r1, [r12, #G_LOST]
+        add     r1, r1, #1
+        str     r1, [r12, #G_LOST]
+        mov     r0, r0, asr #4          @ the burst on the ground: (d ground >> 14) << 4
+        .irp    c, 0, 4, 8
+        ldr     r1, [r9, #\c]
+        qmul    r1, r1, r0, r2, r3
+        mov     r1, r1, asr #14
+        .if     \c == 0
+        mov     r4, r1
+        .elseif \c == 4
+        mov     r5, r1
+        .else
+        mov     r6, r1
+        .endif
+        .endr
+        ldr     r0, =g_bursts + 2 * BURST_BYTES
+        bl      explode_at
+        ldmfd   r13!, {r8, r9, pc}
+1:      add     r1, r12, #G_HUMANS      @ safe: on the ground there
+        mov     r2, #MOVED
+        str     r2, [r1, r8, lsl #2]
+        add     r1, r12, #G_HR
+        str     r0, [r1, r8, lsl #2]
+        ldmfd   r13!, {r8, r9, pc}
+
+@ R0 -> a burst (g_bursts), R4 R5 R6 = a point (world units): its particles from
+@ there (sixteenths), as game_ref.explode. Corrupts R0-R8.
+explode_at:
+        stmfd   r13!, {r9, r10, r14}
+        ldr     r1, =gv
+        str     r0, [r1, #GV_BURST]
+        mov     r4, r4, lsl #4
+        mov     r5, r5, lsl #4
+        mov     r6, r6, lsl #4
+        ldr     r1, =pv
+        stmia   r1, {r4, r5, r6}
+        mov     r0, #0
+        ldr     r1, =gv
+        str     r0, [r1, #GV_N]         @ the particles made
+        str     r0, [r1, #GV_C]         @ the colour's turn
+e_loop: ldr     r1, =gv
+        ldr     r0, [r1, #GV_BURST]
+        ldr     r2, [r0]                @ its count
+        ldr     r3, [r1, #GV_N]
+        cmp     r3, r2
+        bhs     e_done
+        add     r10, r12, #G_PARTICLES  @ a free slot
+        mov     r2, #MAX_PARTICLES
+1:      ldr     r3, [r10, #P_LIFE]
+        cmp     r3, #0
+        beq     2f
+        add     r10, r10, #PARTICLE_BYTES
+        subs    r2, r2, #1
+        bne     1b
+        b       e_done
+2:      ldr     r7, =wv                 @ a random direction
+        mov     r6, #3
+3:      bl      rand
+        mov     r0, r0, lsr #17
+        sub     r0, r0, #16384
+        str     r0, [r7], #4
+        subs    r6, r6, #1
+        bne     3b
+        ldr     r7, =wv
+        dot28   r0, r7, r7, r1, r2, r3, r4
+        bl      isqrt
+        movs    r5, r0
+        moveq   r0, #16384              @ (none: along x)
+        moveq   r5, #16384
+        streq   r0, [r7]
+        moveq   r0, #0
+        streq   r0, [r7, #4]
+        streq   r0, [r7, #8]
+        mov     r6, #0                  @ its unit vector
+4:      ldr     r0, [r7, r6]
+        mov     r1, r5
+        bl      sdiv15
+        str     r0, [r7, r6]
+        add     r6, r6, #4
+        cmp     r6, #12
+        blo     4b
+        bl      rand                    @ its speed: base (0.4 + random)
+        mov     r0, r0, lsr #17
+        ldr     r1, =gv
+        ldr     r1, [r1, #GV_BURST]
+        ldr     r1, [r1, #4]
+        qmul    r0, r1, r0, r2, r3
+        ldr     r2, =13107
+        qmul    r1, r1, r2, r3, r4
+        add     r0, r0, r1
+        mov     r5, r0, asr #15
+        ldr     r0, =pv                 @ the slot: the point, then the velocity
+        ldmia   r0, {r1, r2, r3}
+        stmia   r10, {r1, r2, r3}
+        mov     r6, #0
+5:      ldr     r0, [r7, r6]
+        qmul    r0, r0, r5, r1, r2
+        mov     r0, r0, asr #14
+        add     r1, r10, r6
+        str     r0, [r1, #12]
+        add     r6, r6, #4
+        cmp     r6, #12
+        blo     5b
+        bl      rand                    @ its life: 8 to 13 frames
+        mov     r0, r0, lsr #17
+        mov     r1, #6
+        qmul    r0, r0, r1, r2, r3
+        mov     r0, r0, asr #15
+        add     r0, r0, #8
+        str     r0, [r10, #P_LIFE]
+        ldr     r1, =gv                 @ its colour, in turn
+        ldr     r0, [r1, #GV_BURST]
+        add     r0, r0, #8
+        ldr     r2, [r1, #GV_C]
+        ldrb    r3, [r0, r2]
+        str     r3, [r10, #P_COLOUR]
+        add     r2, r2, #1              @ (past the last: the first again)
+        cmp     r2, #4
+        movhs   r2, #0
+        ldrb    r3, [r0, r2]
+        cmp     r3, #0
+        moveq   r2, #0
+        str     r2, [r1, #GV_C]
+        ldr     r2, [r1, #GV_N]
+        add     r2, r2, #1
+        str     r2, [r1, #GV_N]
+        b       e_loop
+e_done: ldmfd   r13!, {r9, r10, pc}
+        .ltorg
+
+@ -> R0 = the raiders alive. Corrupts R1-R3.
 alive:
         mov     r0, #0
         add     r1, r12, #G_RAIDERS
@@ -188,6 +572,13 @@ rand_range:
         add     r0, r1, r0, asr #15
         mov     pc, r14
 
+@ R8 = a human -> R10 -> its direction (in the block). Corrupts nothing else.
+        .macro  human_dir rd, ri
+        add     \rd, r12, #G_HD
+        add     \rd, \rd, \ri, lsl #3
+        add     \rd, \rd, \ri, lsl #2
+        .endm
+
 @ GV_REC -> a raider, GV_K its slot: its frame. Corrupts R0-R10.
 raider_frame:
         stmfd   r13!, {r14}
@@ -227,6 +618,7 @@ raider_frame:
         add     r1, r12, #G_HUMANS
         ldr     r1, [r1, r0, lsl #2]
         cmp     r1, #GROUND
+        cmpne   r1, #MOVED
         beq     2f
 1:      bl      nearest_free
         str     r0, [r9, #R_TARGET]
@@ -237,17 +629,19 @@ raider_frame:
 2:      ldr     r0, [r9, #R_TARGET]
         cmp     r0, #0
         blt     rf_patrol
-        ldr     r1, =g_humans           @ towards it
-        add     r10, r1, r0, lsl #4
+        human_dir r10, r0               @ towards it
+        add     r1, r12, #G_HR
+        ldr     r6, [r1, r0, lsl #2]    @ hover = its height + HOVER
+        ldr     r1, =HOVER
+        add     r6, r6, r1
+        str     r6, [r13, #-4]!
         add     r0, r9, #R_D
         mov     r1, r10
         ldr     r2, =seek_step
         bl      towards
+        ldr     r6, [r13], #4
         add     r0, r9, #R_D
         dot28   r7, r0, r10, r1, r2, r3, r4 @ c28
-        ldr     r0, [r10, #12]          @ hover = its ground + HOVER
-        ldr     r1, =HOVER
-        add     r6, r0, r1
         ldr     r1, =NEAR_COS28         @ near it: down to hover, else cruise
         cmp     r7, r1
         movgt   r0, r6
@@ -387,10 +781,10 @@ nearest_free:
         mvn     r8, #0                  @ the best so far, its c28 in R7
         mov     r7, #0
         mov     r6, #0                  @ the human
-        ldr     r10, =g_humans
 n_loop: add     r0, r12, #G_HUMANS
         ldr     r0, [r0, r6, lsl #2]
         cmp     r0, #GROUND
+        cmpne   r0, #MOVED
         bne     n_next
         add     r0, r12, #G_RAIDERS     @ sought by another?
         mov     r1, #0
@@ -408,6 +802,7 @@ n_loop: add     r0, r12, #G_HUMANS
         add     r1, r1, #1
         cmp     r1, #MAX_RAIDERS
         blo     1b
+        human_dir r10, r6
         add     r0, r9, #R_D
         dot28   r5, r10, r0, r1, r2, r3, r4
         cmp     r8, #0
@@ -416,8 +811,7 @@ n_loop: add     r0, r12, #G_HUMANS
         ble     n_next
 3:      mov     r8, r6
         mov     r7, r5
-n_next: add     r10, r10, #HUMAN_BYTES
-        add     r6, r6, #1
+n_next: add     r6, r6, #1
         cmp     r6, #NHUMANS
         blo     n_loop
         mov     r0, r8
@@ -533,5 +927,6 @@ carry_step:
         .word   CARRY_COS14, CARRY_SIN14, CARRY_COS28
 patrol_step:
         .word   PATROL_COS14, PATROL_SIN14, PATROL_COS28
-gv:     .space  20
+gv:     .space  32
 wv:     .space  12
+pv:     .space  12

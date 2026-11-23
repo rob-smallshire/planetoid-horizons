@@ -49,21 +49,88 @@ def test_block_round_trip():
     assert 4 * len(GR.block_words(g)) == GR.BLOCK_BYTES
 
 
+def scenario_play(rad, w):
+    """The ship flown and dived into the terrain now and then: deaths, returns, game over."""
+    from phgame import flight_ref as F
+    from phgame.live import demo_keys
+    from phgame.radial_ref import radius
+    g = GR.new_game(w)
+    s = F.Ship.start(alt=1.2)
+
+    def keys(f):
+        return F.KEY_DOWN | F.KEY_THRUST if f % 400 > 300 else demo_keys(2 * f)
+    return g, s, keys
+
+
+def scenario_collide(rad, w):
+    """A raider carrying a human on top of the ship: both destroyed, the captive falls; some
+    humans falling from safe heights (to land elsewhere, and be sought there), one from too
+    high."""
+    from phgame import flight_ref as F
+    from phgame.live import demo_keys
+    g = GR.new_game(w)
+    s = F.Ship.start(alt=1.2)
+    g.invuln = 0
+    r = g.raiders[5]
+    u = F.hi(s.u)
+    r.state, r.d, r.alt, r.target, r.carrying, r.ground = GR.ABDUCT, u, s.alt, -1, 6, w.radius(u) * 16
+    g.humans[6] = GR.CARRIED
+    for i in range(4):
+        g.humans[i] = GR.FALLING
+        g.hr[i] = g.hdrop[i] = w.radius(g.hd[i]) * 16 + round(0.05 * GR.A16) * (i + 1) // 2
+    g.humans[4] = GR.FALLING
+    g.hr[4] = g.hdrop[4] = w.radius(g.hd[4]) * 16 + round(0.3 * GR.A16)
+    return g, s, lambda f: demo_keys(2 * f)
+
+
+@pytest.mark.parametrize("scenario", [scenario_play, scenario_collide])
+def test_scenarios(scenario):
+    """The scenarios do what they are for, in the reference."""
+    from phgame import flight_ref as F
+    from phgame.radial_ref import radius
+    rad, w = world()
+    g, s, keys = scenario(rad, w)
+    ground = radius(rad, F.hi(s.u))
+    seen = set()
+    for f in range(1500):
+        if GR.flying(g):
+            for _ in range(2):
+                ground = F.tick(s, keys(f), lambda d: radius(rad, d))
+        GR.game_frame(g, w, s, ground)
+        seen |= {("dead", g.dead > 0), ("lives", g.lives), *(("human", h) for h in g.humans)}
+        seen |= {("particles", any(p[6] for p in g.particles))}
+    if scenario is scenario_play:
+        assert ("lives", 0) in seen and ("dead", True) in seen
+    else:
+        assert {("human", GR.MOVED), ("human", GR.FALLING), ("particles", True)} <= seen
+        assert g.score >= GR.SCORE_RAIDER
+
+
 @pytest.mark.emulator
 @pytest.mark.skipif(not os.environ.get("BEEBIUM_AES_SERVER"), reason="BEEBIUM_AES_SERVER not set")
-def test_arm_matches_the_reference(tmp_path, capsys):
+@pytest.mark.parametrize("scenario", [None, scenario_play, scenario_collide])
+def test_arm_matches_the_reference(tmp_path, capsys, scenario):
+    """The ARM's game frame and the reference's, frame by frame: their blocks, and the ship's
+    fields a return sets. (No scenario: the game without a ship.)"""
+    from phgame import flight_ref as F
     from phgame.armbuild import build
     from phgame.armtime import ArmBench
     from phgame.emu import Machine
+    from phgame.radial_ref import radius
     rad, w = world()
     arm = GAME_DIRPATH / "arm"
     GR.write_asm_tables(tmp_path, w)
     b = build([arm / "bench" / "game.s", arm / "game.s", arm / "radial.s", arm / "render.s", arm / "qsmul.s",
                arm / "udiv.s"], tmp_path, "game", 0x20000, include_dirpaths=[tmp_path])
     blob = blob_words(rad)
-    blob_address, block_address, squares, stack = 0x100000, 0x30000, 0x200000, 0x2FF00
-    g = GR.new_game(w)
+    blob_address, block_address, flight_address, squares, stack = 0x100000, 0x30000, 0x38000, 0x200000, 0x2FF00
+    if scenario is None:
+        g, s, keys = GR.new_game(w), None, None
+    else:
+        g, s, keys = scenario(rad, w)
+    ground = radius(rad, F.hi(s.u)) if s else 0
     worst = 0
+    frames = 3000 if scenario is None else 1500
     with Machine() as m:
         m.boot()
         bench = ArmBench(m)
@@ -72,15 +139,26 @@ def test_arm_matches_the_reference(tmp_path, capsys):
         bench.poke(blob_address, struct.pack(f"<{len(blob)}i", *blob))
         words = GR.block_words(g)
         bench.poke(block_address, struct.pack(f"<{len(words)}i", *words))
-        for f in range(1, 3001):
-            t = bench.run(b, "game_entry", "game_done", timeout=30, r1=blob_address, r11=squares,
-                          r12=block_address, r13=stack)
-            GR.game_frame(g, w)
+        for f in range(1, frames + 1):
+            if s is not None:
+                if GR.flying(g):
+                    for _ in range(2):
+                        ground = F.tick(s, keys(f - 1), lambda d: radius(rad, d))
+                fw = F.block_words(s, ground=ground)
+                bench.poke(flight_address, struct.pack(f"<{len(fw)}i", *fw))
+            t = bench.run(b, "game_entry", "game_done", timeout=30, r1=blob_address, r2=flight_address if s else 0,
+                          r11=squares, r12=block_address, r13=stack)
+            GR.game_frame(g, w, s, ground)
             worst = max(worst, t.ticks)
             if f <= 1000 or f % 50 == 0:
                 want = GR.block_words(g)
                 got = list(struct.unpack(f"<{len(want)}i", bench.peek(block_address, 4 * len(want))))
                 assert got == want, (f, [(k, a, b) for k, (a, b) in enumerate(zip(got, want)) if a != b][:6])
+            if s is not None:
+                fl = struct.unpack("<16i", bench.peek(flight_address, 64))
+                assert (fl[F.BLOCK["ALT"] // 4], fl[F.BLOCK["CAM_ALT"] // 4], fl[F.BLOCK["SPEED"] // 4],
+                        fl[F.BLOCK["CLIMB"] // 4]) == (s.alt, s.cam_alt, s.speed, s.climb), f
         bench.close()
     with capsys.disabled():
-        print(f"\nthe game's frame on the ARM: at most {worst * 50e-6:.2f} ms; {g.lost} humans lost in 4 minutes")
+        print(f"\nthe game's frame on the ARM ({scenario.__name__ if scenario else 'no ship'}): at most "
+              f"{worst * 50e-6:.2f} ms; lost {g.lost}, lives {g.lives}, score {g.score}")

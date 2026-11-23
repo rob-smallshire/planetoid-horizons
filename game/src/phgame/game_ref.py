@@ -1,5 +1,6 @@
 """The game's state and its frame, in integers, exactly as the ARM runs it (arm/game.s): the
-raiders and what they do to the humans.
+raiders and what they do to the humans; the ship's collisions, deaths and lives; falling
+humans; explosions.
 
 As the prototype (docs/gameplay.md), at the frame rate (12.5 Hz: the prototype's 25 Hz
 rates doubled a step), with these differences:
@@ -10,9 +11,14 @@ rates doubled a step), with these differences:
   a carrier always has one to make for.
 * Randomness is a xorshift generator (no multiply on the ARM).
 * A raider's ground is looked up every third frame (the terrain radius is 0.4 ms on the ARM).
+* At most MAX_PARTICLES explosion particles at once.
+
+The ship's flight is flight_ref's; the game reads where it is and the ground beneath it,
+kills it (the live program then stops flying it), and respawns it.
 
 Units: directions 1.14; heights in sixteenths of a world unit (A16 a radius, as the
-ship's); the generator's state a 32-bit word.
+ship's); points and velocities of particles in sixteenths of world units; the generator's
+state a 32-bit word.
 """
 
 from __future__ import annotations
@@ -44,10 +50,28 @@ WANDER_CHANCE = 1 << 32 - 6      # a patrolling raider picks a new heading with 
 GROUND_EVERY = 3                 # frames between a raider's ground lookups
 BOB = [round(0.006 * A16 * math.sin(0.24 * k)) for k in range(26)]  # 3 rad/s, a frame: 0.24 rad
 
+LIVES = 3
+DEAD_FRAMES = 25                 # 2 s from death to the ship's return
+INVULN_FRAMES = 25               # 2 s invulnerable at the start and on its return
+RESPAWN_ALT = round(1.25 * A16)  # it returns at max(this, the ground + RESPAWN_CLEAR)
+RESPAWN_CLEAR = round(0.1 * A16)
+SHIP_HIT2 = round(0.035 * S) ** 2  # a raider this near (world units squared): both destroyed
+FALL_ACCEL = round(0.1 * FRAME_DT * FRAME_DT * A16)   # A16 a frame, a frame
+FALL_TERMINAL = round(0.06 * FRAME_DT * A16)
+SAFE_DROP = round(0.12 * A16)    # a human dropped from higher dies on landing
+SCORE_RAIDER = 150
+
+MAX_PARTICLES = 48
+RED, GREEN_C, YELLOW, BLUE, MAGENTA, CYAN, WHITE = 1, 2, 3, 4, 5, 6, 7
+SHIP_BURST = ((WHITE, YELLOW, MAGENTA, RED), 30, round(0.2 * FRAME_DT * A16))
+RAIDER_BURST = ((GREEN_C, YELLOW, WHITE), 16, round(0.12 * FRAME_DT * A16))
+HUMAN_BURST = ((YELLOW, MAGENTA), 6, round(0.04 * FRAME_DT * A16))
+
 # raider states
 FREE, SEEK, ABDUCT, PATROL = 0, 1, 2, 3
-# human states
-GROUND, CARRIED, LOST = 0, 1, 2
+# human states: on the ground where they started (drawn from humans_ref's fixed tables),
+# carried, lost, falling, on the ground somewhere else (drawn as moving objects)
+GROUND, CARRIED, LOST, FALLING, MOVED = 0, 1, 2, 3, 4
 
 
 def step_consts(step: float) -> tuple[int, int, int]:
@@ -72,10 +96,20 @@ class Game:
     rng: int
     frame: int = 0
     frame3: int = 0             # the frame, modulo GROUND_EVERY
+    lost: int = 0
+    score: int = 0
+    dead: int = 0               # frames until the ship returns (0: alive, or no lives left)
+    invuln: int = INVULN_FRAMES
+    lives: int = LIVES
+    shown: int = 1              # the ship drawn this frame (it blinks while invulnerable)
     spawn: list = field(default_factory=list)       # frames to each mothership's next raider
     humans: list = field(default_factory=list)      # each human's state
+    hd: list = field(default_factory=list)          # each human's direction (1.14)
+    hr: list = field(default_factory=list)          # its height (A16)
+    hv: list = field(default_factory=list)          # falling: its speed (A16 a frame)
+    hdrop: list = field(default_factory=list)       # falling: the height it fell from
     raiders: list = field(default_factory=list)
-    lost: int = 0
+    particles: list = field(default_factory=list)   # [x, y, z, vx, vy, vz, life, colour]
 
 
 def xorshift(x: int) -> int:
@@ -142,7 +176,11 @@ class World:
 
 
 def new_game(world: World, seed: int = 0x2545F491) -> Game:
-    g = Game(rng=seed, humans=[GROUND] * len(world.humans), raiders=[Raider() for _ in range(MAX_RAIDERS)])
+    n = len(world.humans)
+    g = Game(rng=seed, humans=[GROUND] * n, hd=[tuple(h.d) for h in world.humans],
+             hr=[h.r * 16 for h in world.humans], hv=[0] * n, hdrop=[0] * n,
+             raiders=[Raider() for _ in range(MAX_RAIDERS)],
+             particles=[[0] * 8 for _ in range(MAX_PARTICLES)])
     g.spawn = [rand_range(g, *FIRST_SPAWN) for _ in world.ms_dirs]
     for m in range(len(world.ms_dirs)):
         spawn(g, world, m)
@@ -170,10 +208,24 @@ def clamp_step(want: int, alt: int, limit: int) -> int:
     return alt + max(-limit, min(limit, want - alt))
 
 
-def game_frame(g: Game, world: World) -> None:
-    """One frame of the game: spawning, then each raider in turn."""
+def flying(g: Game) -> bool:
+    """Is the ship flying (not dead, lives left)? The live program flies it only then."""
+    return g.dead == 0 and g.lives > 0
+
+
+def ship_point(ship) -> tuple:
+    """Where the ship is, world units."""
+    a = ship.alt >> 4
+    return tuple(m16(c >> 14, a) >> 14 for c in ship.u)
+
+
+def game_frame(g: Game, world: World, ship=None, ground: int = 0) -> None:
+    """One frame of the game: the ship (with ship, flight_ref's, and the ground beneath it,
+    world units), spawning, each raider in turn, the falling humans, the particles."""
     g.frame += 1
     g.frame3 = g.frame3 + 1 if g.frame3 < GROUND_EVERY - 1 else 0
+    if ship is not None:
+        ship_frame(g, ship, ground)
     for m in range(len(world.ms_dirs)):
         g.spawn[m] -= 1
         if g.spawn[m] <= 0 and alive(g) < MAX_RAIDERS:
@@ -182,6 +234,85 @@ def game_frame(g: Game, world: World) -> None:
     for k, r in enumerate(g.raiders):
         if r.state != FREE:
             raider_frame(g, world, k, r)
+            if r.state != FREE and ship is not None and flying(g) and g.invuln == 0:
+                off = [a - b for a, b in zip(position(r), ship_point(ship))]
+                if dot28(off, off) < SHIP_HIT2:
+                    kill_raider(g, r)
+                    kill_ship(g, ship)
+    for i in range(len(g.humans)):
+        if g.humans[i] == FALLING:
+            human_falls(g, world, i)
+    for p in g.particles:
+        if p[6] > 0:
+            p[0] += p[3]
+            p[1] += p[4]
+            p[2] += p[5]
+            p[6] -= 1
+    g.shown = int(flying(g) and (g.invuln == 0 or g.frame & 2 == 0))
+
+
+def ship_frame(g: Game, ship, ground: int) -> None:
+    if g.dead > 0:
+        g.dead -= 1
+        if g.dead == 0 and g.lives > 0:
+            ship.alt = max(RESPAWN_ALT, ground * 16 + RESPAWN_CLEAR)
+            ship.cam_alt = ship.alt
+            ship.speed = 0
+            ship.climb = 0
+            g.invuln = INVULN_FRAMES
+    elif g.lives > 0:
+        if g.invuln > 0:
+            g.invuln -= 1
+        if g.invuln == 0 and ship.alt < ground * 16:
+            kill_ship(g, ship)
+
+
+def kill_ship(g: Game, ship) -> None:
+    explode(g, [c * 16 for c in ship_point(ship)], *SHIP_BURST)
+    g.dead = DEAD_FRAMES
+    g.lives -= 1
+
+
+def kill_raider(g: Game, r: Raider) -> None:
+    explode(g, [c * 16 for c in position(r)], *RAIDER_BURST)
+    g.score += SCORE_RAIDER
+    if r.carrying >= 0:
+        i = r.carrying
+        g.humans[i] = FALLING
+        g.hd[i] = tuple(r.d)
+        g.hr[i] = g.hdrop[i] = r.alt - HOVER
+        g.hv[i] = 0
+    r.state, r.target, r.carrying = FREE, -1, -1
+
+
+def human_falls(g: Game, world: World, i: int) -> None:
+    ground = world.radius(g.hd[i]) * 16
+    g.hv[i] = min(FALL_TERMINAL, g.hv[i] + FALL_ACCEL)
+    g.hr[i] -= g.hv[i]
+    if g.hr[i] <= ground:
+        if g.hdrop[i] - ground > SAFE_DROP:
+            g.humans[i] = LOST
+            g.lost += 1
+            explode(g, [m16(c, ground >> 4) >> 14 << 4 for c in g.hd[i]], *HUMAN_BURST)
+        else:
+            g.humans[i] = MOVED
+            g.hr[i] = ground
+
+
+def explode(g: Game, p16, colours, n: int, base: int) -> None:
+    """n particles from p16 (sixteenths of world units) in random directions, at base (a
+    frame) times 0.4 to 1.4, living 8 to 13 frames, coloured in turn; into free slots."""
+    for k in range(n):
+        slot = next((p for p in g.particles if p[6] == 0), None)
+        if slot is None:
+            return
+        v = [(rand(g) >> 17) - 16384 for _ in range(3)]
+        nn = isqrt(dot28(v, v))
+        if nn == 0:
+            v, nn = [16384, 0, 0], 16384
+        u = [idiv(c << 14, nn, 15) for c in v]
+        spd = (m16(base, 13107) + m16(base, rand(g) >> 17)) >> 15
+        slot[:] = [*p16, *[m16(c, spd) >> 14 for c in u], 8 + (m16(rand(g) >> 17, 6) >> 15), colours[k % len(colours)]]
 
 
 def raider_frame(g: Game, world: World, k: int, r: Raider) -> None:
@@ -190,14 +321,14 @@ def raider_frame(g: Game, world: World, k: int, r: Raider) -> None:
         r.ground = world.radius(r.d) * 16
     cruise = max(r.ground + CLEAR, CRUISE)
     if r.state in (SEEK, PATROL):
-        if r.target < 0 or g.humans[r.target] != GROUND:
-            r.target = nearest_free(g, world, k, r.d)
+        if r.target < 0 or g.humans[r.target] not in (GROUND, MOVED):
+            r.target = nearest_free(g, k, r.d)
             r.state = SEEK if r.target >= 0 else PATROL
         if r.target >= 0:
-            h = world.humans[r.target]
-            r.d = towards(r.d, h.d, SEEK_S)
-            c28 = dot28(r.d, h.d)
-            hover = h.r * 16 + HOVER
+            hd = g.hd[r.target]
+            r.d = towards(r.d, hd, SEEK_S)
+            c28 = dot28(r.d, hd)
+            hover = g.hr[r.target] + HOVER
             r.alt = clamp_step(hover if c28 > NEAR_COS28 else cruise, r.alt, CLIMB)
             if c28 > TAKE_COS28 and abs(r.alt - hover) < HOVER:
                 r.state, r.carrying = ABDUCT, r.target
@@ -222,14 +353,14 @@ def raider_frame(g: Game, world: World, k: int, r: Raider) -> None:
     r.alt = max(r.alt, r.ground + HOVER)
 
 
-def nearest_free(g: Game, world: World, k: int, d) -> int:
+def nearest_free(g: Game, k: int, d) -> int:
     """The nearest human on the ground that no other raider seeks (the first of equals), or -1."""
     taken = {o.target for j, o in enumerate(g.raiders) if j != k and o.state != FREE}
     best, best_c = -1, None
-    for i, h in enumerate(world.humans):
-        if g.humans[i] != GROUND or i in taken:
+    for i in range(len(g.humans)):
+        if g.humans[i] not in (GROUND, MOVED) or i in taken:
             continue
-        c = dot28(h.d, d)
+        c = dot28(g.hd[i], d)
         if best_c is None or c > best_c:
             best, best_c = i, c
     return best
@@ -249,48 +380,56 @@ def position(r: Raider) -> tuple:
     return tuple(m16(c, a) >> 14 for c in r.d)
 
 
-def drawn_position(r: Raider) -> tuple:
-    """Where a raider is drawn: bobbing."""
-    a = (r.alt + BOB[r.phase]) >> 4
-    return tuple(m16(c, a) >> 14 for c in r.d)
-
-
-def carried_position(r: Raider) -> tuple:
-    """Where the human a raider carries hangs: HOVER below it."""
-    a = (r.alt - HOVER) >> 4
-    return tuple(m16(c, a) >> 14 for c in r.d)
-
-
 # ---- the game's block, as arm/game.s keeps it (words)
 NSHIPS = 3
 NHUMANS = 24
 RAIDER_WORDS = 12               # state, d (3), alt, target, carrying, phase, ground, wander (3)
-BLOCK = dict(RNG=0, FRAME=4, FRAME3=8, LOST=12, SPAWN=16, HUMANS=16 + 4 * NSHIPS)
-BLOCK["RAIDERS"] = BLOCK["HUMANS"] + 4 * NHUMANS
-BLOCK_BYTES = BLOCK["RAIDERS"] + 4 * RAIDER_WORDS * MAX_RAIDERS
+PARTICLE_WORDS = 8              # x, y, z, vx, vy, vz, life, colour
+BLOCK = dict(RNG=0, FRAME=4, FRAME3=8, LOST=12, SCORE=16, DEAD=20, INVULN=24, LIVES=28, SHOWN=32,
+             SPAWN=36)
+BLOCK["HUMANS"] = BLOCK["SPAWN"] + 4 * NSHIPS
+BLOCK["HD"] = BLOCK["HUMANS"] + 4 * NHUMANS
+BLOCK["HR"] = BLOCK["HD"] + 12 * NHUMANS
+BLOCK["HV"] = BLOCK["HR"] + 4 * NHUMANS
+BLOCK["HDROP"] = BLOCK["HV"] + 4 * NHUMANS
+BLOCK["RAIDERS"] = BLOCK["HDROP"] + 4 * NHUMANS
+BLOCK["PARTICLES"] = BLOCK["RAIDERS"] + 4 * RAIDER_WORDS * MAX_RAIDERS
+BLOCK_BYTES = BLOCK["PARTICLES"] + 4 * PARTICLE_WORDS * MAX_PARTICLES
 
 
 def block_words(g: Game) -> list[int]:
-    out = [g.rng - (1 << 32) if g.rng >= 1 << 31 else g.rng, g.frame, g.frame3, g.lost, *g.spawn, *g.humans]
+    out = [g.rng - (1 << 32) if g.rng >= 1 << 31 else g.rng, g.frame, g.frame3, g.lost, g.score, g.dead,
+           g.invuln, g.lives, g.shown, *g.spawn, *g.humans, *[c for d in g.hd for c in d], *g.hr, *g.hv, *g.hdrop]
     for r in g.raiders:
         out += [r.state, *r.d, r.alt, r.target, r.carrying, r.phase, r.ground, *r.wander]
+    for p in g.particles:
+        out += p
     return out
 
 
 def game_from_words(words: list[int]) -> Game:
-    g = Game(rng=words[0] & 0xFFFFFFFF, frame=words[1], frame3=words[2], lost=words[3],
-             spawn=list(words[4:4 + NSHIPS]), humans=list(words[4 + NSHIPS:4 + NSHIPS + NHUMANS]))
-    k = BLOCK["RAIDERS"] // 4
+    at = lambda name: BLOCK[name] // 4
+    n = NHUMANS
+    g = Game(rng=words[0] & 0xFFFFFFFF, frame=words[1], frame3=words[2], lost=words[3], score=words[4],
+             dead=words[5], invuln=words[6], lives=words[7], shown=words[8],
+             spawn=list(words[at("SPAWN"):at("SPAWN") + NSHIPS]), humans=list(words[at("HUMANS"):at("HUMANS") + n]),
+             hd=[tuple(words[at("HD") + 3 * i:at("HD") + 3 * i + 3]) for i in range(n)],
+             hr=list(words[at("HR"):at("HR") + n]), hv=list(words[at("HV"):at("HV") + n]),
+             hdrop=list(words[at("HDROP"):at("HDROP") + n]))
+    k = at("RAIDERS")
     for _ in range(MAX_RAIDERS):
         w = words[k:k + RAIDER_WORDS]
         g.raiders.append(Raider(w[0], tuple(w[1:4]), w[4], w[5], w[6], w[7], w[8], tuple(w[9:12])))
         k += RAIDER_WORDS
+    for _ in range(MAX_PARTICLES):
+        g.particles.append(list(words[k:k + PARTICLE_WORDS]))
+        k += PARTICLE_WORDS
     return g
 
 
 def write_asm_tables(dirpath, world: World) -> None:
-    """game-tables.s for arm/game.s: the constants, the humans (direction 1.14, ground A16),
-    the motherships (direction 1.14, dock world units, dock height A16), the bob."""
+    """game-tables.s for arm/game.s: the constants, the motherships (direction 1.14, dock
+    world units, dock height A16), the bob, the bursts."""
     from pathlib import Path
     q = lambda v: ", ".join(str(c) for c in v)
     lines = ["@ Generated by phgame.game_ref.write_asm_tables: do not edit."]
@@ -303,14 +442,22 @@ def write_asm_tables(dirpath, world: World) -> None:
                   SEEK_COS14=SEEK_S[0], SEEK_SIN14=SEEK_S[1], SEEK_COS28=SEEK_S[2],
                   CARRY_COS14=CARRY_S[0], CARRY_SIN14=CARRY_S[1], CARRY_COS28=CARRY_S[2],
                   PATROL_COS14=PATROL_S[0], PATROL_SIN14=PATROL_S[1], PATROL_COS28=PATROL_S[2],
+                  DEAD_FRAMES=DEAD_FRAMES, INVULN_FRAMES=INVULN_FRAMES, RESPAWN_ALT=RESPAWN_ALT,
+                  RESPAWN_CLEAR=RESPAWN_CLEAR, SHIP_HIT2=SHIP_HIT2, FALL_ACCEL=FALL_ACCEL,
+                  FALL_TERMINAL=FALL_TERMINAL, SAFE_DROP=SAFE_DROP, SCORE_RAIDER=SCORE_RAIDER,
+                  MAX_PARTICLES=MAX_PARTICLES, PARTICLE_BYTES=4 * PARTICLE_WORDS,
+                  GROUND=GROUND, CARRIED=CARRIED, LOST=LOST, FALLING=FALLING, MOVED=MOVED,
                   **{f"G_{k}": v for k, v in BLOCK.items()}, G_BYTES=BLOCK_BYTES)
     lines += [f"        .equ    {k}, {v}" for k, v in consts.items()]
-    lines.append("g_humans:                               @ direction (1.14), ground (A16)")
-    lines += [f"        .word   {q(h.d)}, {h.r * 16}" for h in world.humans]
     lines.append("g_ships:                                @ direction (1.14), dock (world), dock height (A16)")
     lines += [f"        .word   {q(d)}, {q(k)}, {isqrt(dot28(k, k)) * 16}" for d, k in zip(world.ms_dirs, world.ms_docks)]
     lines.append("g_bob:")
     lines.append("        .word   " + q(BOB))
+    lines.append("g_bursts:                               @ count, speed, colours (4 bytes, 0 past the last)")
+    for colours, n, base in (SHIP_BURST, RAIDER_BURST, HUMAN_BURST):
+        cs = list(colours) + [0] * (4 - len(colours))
+        lines.append(f"        .word   {n}, {base}")
+        lines.append(f"        .byte   {q(cs)}")
     Path(dirpath).mkdir(parents=True, exist_ok=True)
     (Path(dirpath) / "game-tables.s").write_text("\n".join(lines) + "\n")
 
