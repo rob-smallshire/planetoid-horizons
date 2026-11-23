@@ -494,8 +494,8 @@ function updateShots() {
 // rotating colours, 4 its flashing one, 8-15 black, red, green, yellow, blue, magenta, cyan, white.
 const PSPRITES = { bomber: ['.ddddd', '11111d', '12221d', '12321d', '12321d', '12221d', '11111.', '11111.'],
   pod: ['..9...', '.494..', '.494..', '99999.', '99999.', '.494..', '.494..', '..9...'],
-  swarmer: ['9...f.', '99..f.', '9b9.ff', '99..ff'],
-  baiter: ['aaaaaa....', '888888a...', 'b8bb8bba..', 'aaaaaaa...'] };
+  swarmer: ['..9...', '.999..', '9b9b9.', '.999..'],
+  baiter: ['..aaaaaa..', '.a888888a.', 'abb8bb8bba', '.aaaaaaaa.'] };
 const ROT_PAL = [RED, YELLOW, BLUE];
 function pSpriteColour(c) {
   if (c >= 1 && c <= 3) return ROT_PAL[(c - 1 + Math.floor((G.ticks || 0) * DT / 0.08)) % 3];
