@@ -2,6 +2,15 @@
 
 A log of decisions taken, newest first, with the evidence behind them.
 
+## 2026-11-23: an aiming reticle (on trial)
+
+The user: aiming is hard. A small reticle (sprite 88: four dots about an empty middle, 3 x 5,
+in the laser's flashing colour) marks where the laser would end, LASER_LEN along the nose
+with the beam's tilt, unstopped by the terrain (finding the stop each frame would cost
+about 15 terrain tests, 4-5 ms), unhidden, drawn after the ship while it flies
+(sprites.reticle_sprite, sprite.s). The beam itself is still stopped by the terrain, once,
+as it is fired.
+
 ## 2026-11-23: the program packed on the disc (shuffled, then LZ)
 
 The live program is 626 KB, almost all tables laid out for the ARM1's speed: 32-bit words for

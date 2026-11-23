@@ -107,15 +107,24 @@ def game_sprites(data: dict | None = None) -> list[Sprite]:
     size step (4, 6, 8 rows) * 5 + rotation), the raiders' 25 (60-84: the first five of
     their six size steps; the sixth's variants overflow the host's 256 bytes), the score
     popups' 2 (85, 86: 250, 500), the shrapnel's block (87: Planetoid's imgShrapnel, 2 x 4,
-    in METAL)."""
+    in METAL), the aiming reticle (88)."""
     data = data or load()
     return (ship_sprites(data) + [trimmed(data["human"][k][r]) for k in range(3) for r in range(ROTATIONS)]
             + [trimmed(data["raider"][k][r]) for k in range(5) for r in range(ROTATIONS)] + popup_sprites()
-            + [Sprite(2, 4, 1, 2, [[METAL] * 2] * 4)])
+            + [Sprite(2, 4, 1, 2, [[METAL] * 2] * 4)] + [reticle()])
+
+
+def reticle() -> Sprite:
+    """The aiming reticle (a trial): four dots about an empty middle, 3 x 5 (square on the
+    screen), in the laser's flashing colour (game_ref.FLASH), anchored at the middle."""
+    from .game_ref import FLASH
+    rows = [".X.", "...", "X.X", "...", ".X."]
+    return Sprite(3, 5, 1, 2, [[FLASH if c == "X" else 0 for c in row] for row in rows])
 
 
 POPUP_FIRST = SHIP_COUNT + 15 + 25
 SHRAP_SPRITE = POPUP_FIRST + 2
+RETICLE_SPRITE = SHRAP_SPRITE + 1
 MAX_SPRITES = 64                # a frame's sprites, at most (live.s sprites, host/hframe.asm)
 
 
@@ -198,6 +207,25 @@ def ship_sprite(g, s, pose: dict, sprites: list[Sprite]) -> tuple[int, int, int]
     return None if at is None else (at[0], at[1], n)
 
 
+def reticle_sprite(g, s, pose: dict, sprites: list[Sprite]) -> tuple[int, int, int] | None:
+    """The aiming reticle (a trial): where the laser would end, unstopped: LASER_LEN along the
+    nose from the ship (game_ref.fire_laser's start and direction), projected; (left, top,
+    number), or None unless wholly on the screen below the scanner. Unhidden."""
+    from . import flight_ref as F
+    from . import game_ref as GR
+    u, h, alt = F.hi(s.u), F.hi(s.h), s.alt >> 4
+    sin14 = GR.LASER_SIN * F.ship_pitch(s)
+    p = [(m16(uc, alt) >> 14) + (m16((m16(hc, GR.LASER_COS) + m16(uc, sin14)) >> 14, GR.LASER_LEN) >> 14)
+         for uc, hc in zip(u, h)]
+    d = [a - b for a, b in zip(p, pose["eye"])]
+    cam = [(m16(d[0], row[0]) + m16(d[1], row[1]) + m16(d[2], row[2])) >> 14 for row in pose["basis"]]
+    if cam[2] <= 0:
+        return None
+    x16, y16, _ = project_point(g, cam)
+    at = place(sprites[RETICLE_SPRITE], (x16 + 8) >> 4, (y16 + 8) >> 4)
+    return None if at is None else (at[0], at[1], RETICLE_SPRITE)
+
+
 def draw(pixels: dict, sp: Sprite, left: int, top: int) -> None:
     """The sprite over a pixel map {(x, y): colour}, as the host draws it."""
     for j, row in enumerate(sp.px):
@@ -206,6 +234,11 @@ def draw(pixels: dict, sp: Sprite, left: int, top: int) -> None:
                 pixels[(left + i, top + j)] = 0 if c == 8 else c
 
 
+
+
+def _GR():
+    from . import game_ref
+    return game_ref
 
 
 def write_asm_tables(dirpath, sprites: list[Sprite] | None = None) -> None:
@@ -218,6 +251,10 @@ def write_asm_tables(dirpath, sprites: list[Sprite] | None = None) -> None:
              f"        .equ    SHIP_DIVING, {F.MAX_DESCENT // 4}",
              f"        .equ    SHIP_FL_LANDED, {F.BLOCK['LANDED']}",
              f"        .equ    SHIP_FL_VIEW, {F.BLOCK['VIEW']}",
+             f"        .equ    RETICLE_SPRITE, {RETICLE_SPRITE}",
+             f"        .equ    LASER_COS, {_GR().LASER_COS}",
+             f"        .equ    LASER_SIN, {_GR().LASER_SIN}",
+             f"        .equ    LASER_LEN, {_GR().LASER_LEN}",
              "        .global sprite_sizes",
              "sprite_sizes:                           @ ax, ay, w, h a sprite (game_sprites)",
              "ship_sprite_sizes:"]

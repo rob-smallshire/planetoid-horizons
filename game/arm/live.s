@@ -148,7 +148,18 @@ rendered:
         ldr     r9, =sprites
         ldr     r12, =flight_block
         bl      ship_sprite
-2:      ldr     r9, =sprites            @ the ship's shrapnel, as it dies
+2:      ldr     r0, =game_block         @ the aiming reticle, while the ship flies
+        ldr     r1, [r0, #G_DEAD]
+        cmp     r1, #0
+        bne     no_reticle
+        ldr     r1, [r0, #G_LIVES]
+        cmp     r1, #0
+        beq     no_reticle
+        ldr     r9, =sprites
+        ldr     r12, =flight_block
+        bl      reticle_sprite
+no_reticle:
+        ldr     r9, =sprites            @ the ship's shrapnel, as it dies
         ldr     r8, =game_block
         bl      shrapnel_sprites
         ldr     r9, =sprites            @ Planetoid's floating scores, on top

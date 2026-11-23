@@ -92,7 +92,7 @@ def test_arm_matches_the_reference(tmp_path, capsys):
     places = lay.place(g)
     blob_address, list_address, game_address, flight_address = 0x300000, 0x2F0000, 0x2E0000, 0x2D0000
     blob = blob_words(rad)
-    drawn = worst = effects = terrain_differs = popups = shrapnel = 0
+    drawn = worst = effects = terrain_differs = popups = shrapnel = reticles = 0
     from phgame.render_ref import render_frame
     with Machine() as m:
         m.boot()
@@ -113,6 +113,7 @@ def test_arm_matches_the_reference(tmp_path, capsys):
             words = GR.block_words(game)
             bench.poke(game_address, struct.pack(f"<{len(words)}i", *words))
             fw = F.block_words(s, ground=ground)
+            fw[F.BLOCK["VIEW"] // 4] = F.view_step(s)       # (camera_pose's, which live.s runs first)
             bench.poke(flight_address, struct.pack(f"<{len(fw)}i", *fw))
             bench.run(b, "render_entry", "render_done", timeout=120, r10=lay.ctx, r11=lay.squares, r13=lay.stack_top)
             (n_terrain,) = struct.unpack("<i", bench.peek(places["lines"], 4))
@@ -122,6 +123,10 @@ def test_arm_matches_the_reference(tmp_path, capsys):
             bench.run(b, "humans_entry", "humans_done", timeout=60, **regs)
             t2 = bench.run(b, "objects_entry", "objects_done", timeout=60, r8=game_address, r7=flight_address, **regs)
             t3 = bench.run(b, "effects_entry", "effects_done", timeout=60, r8=game_address, r7=flight_address, **regs)
+            if game.shown:
+                bench.run(b, "ship_entry", "ship_done", timeout=60, **{**regs, "r12": flight_address})
+            if GR.flying(game):
+                bench.run(b, "reticle_entry", "reticle_done", timeout=60, **{**regs, "r12": flight_address})
             bench.run(b, "popups_entry", "popups_done", timeout=60, r8=game_address, **regs)
             if game.hud:
                 bench.run(b, "hud_entry", "hud_done", timeout=60, r8=game_address, r7=flight_address, **regs)
@@ -129,7 +134,11 @@ def test_arm_matches_the_reference(tmp_path, capsys):
             (n,) = struct.unpack("<i", bench.peek(list_address, 4))
             got = [struct.unpack_from("<5i", bench.peek(list_address + 4 + 20 * k, 20)) for k in range(n)]
             boxes = OR.Boxes(g, pose)
-            listed = OR.frame_sprites(g, rad, pose, w.humans, game, sprites, None, OR.ship_depth(pose, s), hz, boxes)
+            ship = SP.ship_sprite(g, s, pose, sprites) if game.shown else None
+            listed = OR.frame_sprites(g, rad, pose, w.humans, game, sprites, ship, OR.ship_depth(pose, s), hz, boxes)
+            reticle = SP.reticle_sprite(g, s, pose, sprites) if GR.flying(game) else None
+            listed += [reticle] if reticle else []
+            reticles += reticle is not None
             listed += OR.shrapnel_sprites(g, pose, game, sprites, len(listed))
             shrapnel += sum(1 for _, _, k in listed if k == SP.SHRAP_SPRITE)
             listed += OR.popup_sprites(g, pose, game, sprites, len(listed))
@@ -153,5 +162,5 @@ def test_arm_matches_the_reference(tmp_path, capsys):
     with capsys.disabled():
         print(f"\nobjects on the ARM: {len(frames)} frames, {drawn} raiders drawn, {effects} effect groups; "
               f"at most {worst * 50e-6:.2f} ms a frame; terrain differs on {terrain_differs} frames; "
-              f"{popups} score popups, {shrapnel} blocks of shrapnel drawn")
-    assert popups > 0 and shrapnel > 0
+              f"{popups} score popups, {shrapnel} blocks of shrapnel, {reticles} reticles drawn")
+    assert popups > 0 and shrapnel > 0 and reticles > 0

@@ -16,13 +16,14 @@
         .equ    CTX_EYE, 4
         .equ    CTX_BASIS, 16
         .equ    FL_U, 0
+        .equ    FL_H, 12
         .equ    FL_ALT, 24
         .equ    FL_BANK, 32
         .equ    FL_CLIMB, 36
         .equ    PLAYFIELD_TOP, 32
 
         .text
-        .global ship_sprite
+        .global ship_sprite, reticle_sprite
 
         .macro  qmul rd, ra, rb, t1, t2
         add     \t1, \ra, \rb
@@ -92,6 +93,98 @@ ship_sprite:
         add     r4, r4, r0              @ the sprite
         ldr     r0, =ship_sprite_sizes
         add     r0, r0, r4, lsl #4
+        ldmia   r0, {r0, r1, r2, r3}    @ ax ay w h
+        add     r5, r5, #8              @ its anchor, rounded to a pixel; its top left
+        rsb     r5, r0, r5, asr #4
+        add     r6, r6, #8
+        rsb     r6, r1, r6, asr #4
+        cmp     r5, #0                  @ wholly on the screen, below the scanner
+        blt     9f
+        add     r0, r5, r2
+        cmp     r0, #160
+        bgt     9f
+        cmp     r6, #PLAYFIELD_TOP
+        blt     9f
+        add     r0, r6, r3
+        cmp     r0, #256
+        bgt     9f
+        ldr     r0, [r9]                @ appended to the list
+        add     r1, r0, #1
+        str     r1, [r9]
+        add     r0, r0, r0, lsl #2
+        add     r0, r9, r0, lsl #2
+        add     r0, r0, #4
+        mov     r1, r4
+        stmia   r0, {r5, r6}
+        add     r0, r0, #8
+        stmia   r0, {r1, r2, r3}
+9:      ldmfd   r13!, {r9, r10, r12, pc}
+
+        .ltorg
+
+@ reticle_sprite: as ship_sprite, the aiming reticle (a trial): where the laser
+@ would end, unstopped, LASER_LEN along the nose from the ship (game.s
+@ fire_laser's start and direction), projected; appended if wholly on the
+@ screen below the scanner (sprites.reticle_sprite). Corrupts R0-R8.
+reticle_sprite:
+        stmfd   r13!, {r9, r10, r12, r14}
+        ldr     r8, =LASER_SIN          @ the beam's tilt: with the nose
+        ldr     r0, [r12, #SHIP_FL_LANDED]
+        cmp     r0, #0
+        movne   r8, #0                  @ landed: level
+        bne     1f
+        ldr     r0, [r12, #FL_CLIMB]
+        ldr     r1, =SHIP_CLIMBING
+        cmp     r0, r1
+        bgt     1f                      @ climbing: up
+        cmn     r0, #SHIP_DIVING
+        rsblt   r8, r8, #0              @ diving: down
+        movge   r8, #0                  @ else level
+1:      ldr     r4, [r12, #FL_ALT]      @ its end, less the eye: R5 R6 R7
+        mov     r4, r4, asr #4
+        .irp    c, 0, 4, 8
+        ldr     r0, [r12, #FL_U + \c]
+        mov     r0, r0, asr #14         @ u
+        qmul    r1, r0, r4, r2, r3      @ the start: u a
+        mov     r1, r1, asr #14
+        qmul    r0, r0, r8, r2, r3      @ the direction: h cos + u sin
+        ldr     r5, [r12, #FL_H + \c]
+        mov     r5, r5, asr #14
+        ldr     r6, =LASER_COS
+        qmul    r5, r5, r6, r2, r3
+        add     r0, r0, r5
+        mov     r0, r0, asr #14
+        ldr     r6, =LASER_LEN          @ the end: the start + the direction LASER_LEN
+        qmul    r0, r0, r6, r2, r3
+        add     r1, r1, r0, asr #14
+        ldr     r0, [r10, #CTX_EYE + \c]
+        sub     r0, r1, r0
+        str     r0, [r13, #-4]!
+        .endr
+        ldmfd   r13!, {r5, r6, r7}      @ (pushed x, y, z: popped z, y, x)
+        mov     r0, r5
+        mov     r5, r7
+        mov     r7, r0
+        add     r8, r10, #CTX_BASIS     @ to camera space: three rows
+        .irp    k, 0, 1, 2
+        ldmia   r8!, {r0, r1, r2}
+        qmul    r3, r0, r5, r4, r14
+        qmul    r0, r1, r6, r4, r14
+        add     r3, r3, r0
+        qmul    r0, r2, r7, r4, r14
+        add     r3, r3, r0
+        mov     r3, r3, asr #14
+        str     r3, [r13, #-4]!
+        .endr
+        ldmfd   r13!, {r5, r6, r7}      @ z, y, x
+        mov     r0, r5
+        mov     r5, r7
+        mov     r7, r0
+        cmp     r7, #0
+        ble     9f                      @ behind the camera
+        bl      project                 @ -> X16 Y16 iz
+        mov     r4, #RETICLE_SPRITE
+        ldr     r0, =ship_sprite_sizes + RETICLE_SPRITE * 16
         ldmia   r0, {r0, r1, r2, r3}    @ ax ay w h
         add     r5, r5, #8              @ its anchor, rounded to a pixel; its top left
         rsb     r5, r0, r5, asr #4

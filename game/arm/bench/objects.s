@@ -34,6 +34,14 @@ hud_entry:
         bl      hud_lines
 hud_done:
 
+ship_entry:
+        bl      ship_sprite
+ship_done:
+
+reticle_entry:
+        bl      reticle_sprite
+reticle_done:
+
 palette_entry:
         bl      palette_lines
 palette_done:
