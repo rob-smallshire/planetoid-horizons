@@ -39,7 +39,7 @@ def played(frames: int, every: int, alt: float = 1.2, dive_every: int = 0, rescu
     for f in range(frames):
         if GR.flying(game):
             for k in range(2):
-                keys = demo_keys(tick) | (GR.KEY_FIRE if f % 50 < 30 else 0)
+                keys = demo_keys(tick) | (GR.KEY_FIRE if f % 50 < 30 else 0) | (GR.KEY_HUD if f % 300 == 150 else 0)
                 if dive_every and f % dive_every >= dive_every - 100:
                     keys = F.KEY_DOWN | F.KEY_THRUST
                 ground = F.tick(s, keys, lambda d: radius(rad, d))
@@ -83,9 +83,11 @@ def test_arm_matches_the_reference(tmp_path, capsys):
     HR.write_asm_tables(tmp_path, w.humans, rad)
     GR.write_asm_tables(tmp_path, w)
     MS.write_asm_tables(tmp_path, ships)
+    from phgame import hud_ref as HUD
+    HUD.write_asm_tables(tmp_path, HUD.ms_centres(ships))
     b = build([arm / "bench" / "objects.s", arm / "render.s", arm / "radial.s", arm / "humans.s", arm / "sprite.s",
-               arm / "game.s", arm / "motherships.s", arm / "qsmul.s", arm / "udiv.s"], tmp_path, "objects", 0x20000,
-              include_dirpaths=[tmp_path])
+               arm / "game.s", arm / "motherships.s", arm / "hud.s", arm / "qsmul.s", arm / "udiv.s"], tmp_path,
+              "objects", 0x20000, include_dirpaths=[tmp_path])
     lay = Layout()
     places = lay.place(g)
     blob_address, list_address, game_address, flight_address = 0x300000, 0x2F0000, 0x2E0000, 0x2D0000
@@ -105,7 +107,9 @@ def test_arm_matches_the_reference(tmp_path, capsys):
             keep = bench.peek(lay.ctx + CTX["PEYE"], 16)
             ctx = bytearray(context(g, pose, stamp, places))
             ctx[CTX["PEYE"]:CTX["PEYE"] + 16] = keep
+            ctx[CTX["TOP"]:CTX["TOP"] + 4] = struct.pack("<i", 1024 if game.hud else 0)
             bench.poke(lay.ctx, bytes(ctx))
+            OR.set_top(g, game)
             words = GR.block_words(game)
             bench.poke(game_address, struct.pack(f"<{len(words)}i", *words))
             fw = F.block_words(s, ground=ground)
@@ -118,6 +122,8 @@ def test_arm_matches_the_reference(tmp_path, capsys):
             bench.run(b, "humans_entry", "humans_done", timeout=60, **regs)
             t2 = bench.run(b, "objects_entry", "objects_done", timeout=60, r8=game_address, r7=flight_address, **regs)
             t3 = bench.run(b, "effects_entry", "effects_done", timeout=60, r8=game_address, r7=flight_address, **regs)
+            if game.hud:
+                bench.run(b, "hud_entry", "hud_done", timeout=60, r8=game_address, r7=flight_address, **regs)
             (n,) = struct.unpack("<i", bench.peek(list_address, 4))
             got = [struct.unpack_from("<5i", bench.peek(list_address + 4 + 20 * k, 20)) for k in range(n)]
             boxes = OR.Boxes(g, pose)
@@ -130,9 +136,10 @@ def test_arm_matches_the_reference(tmp_path, capsys):
             got_lines = [tuple(raw[4 * i:4 * i + 4]) for i in range(n)]
             want_lines = OR.frame_lines(g, rad, pose, ships, game, s, ground, boxes, cap=None)
             terrain = render_frame(g, pose)
+            g.top = 0
             # the lines after the terrain's (the terrain's own are test_arm_render's; on a few
             # poses the ARM's terrain differs: see docs/runtime/toolchain.md)
-            assert got_lines[n_terrain:] == want_lines[len(terrain):], stamp
+            assert got_lines[n_terrain:] == want_lines[len(terrain):], (stamp, [(i, a, b) for i, (a, b) in enumerate(zip(got_lines[n_terrain:], want_lines[len(terrain):])) if a != b][:6], len(got_lines) - n_terrain, len(want_lines) - len(terrain))
             terrain_differs += got_lines[:n_terrain] != terrain
             drawn += sum(1 for x in got if x[2] >= OR.RAIDER_FIRST)
             effects += sum(1 for x in want_lines if x[0] == 255 and x[1] != 3 and x[1] != 2)

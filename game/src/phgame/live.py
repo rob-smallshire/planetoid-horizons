@@ -64,14 +64,17 @@ def build_live(out_dirpath: Path, loops: int = 1, name: str = "live", extra_defi
         from . import game_ref as GR
         doc = json.loads(GEOMETRY_FILEPATH.read_text())
         MS.write_asm_tables(data_dirpath, MS.build(doc))
+        from . import hud_ref as HUD
+        HUD.write_asm_tables(data_dirpath, HUD.ms_centres(MS.build(doc)))
         world = GR.world_from(doc, g, rad)
         GR.write_asm_tables(data_dirpath, world)
         (data_dirpath / "live-game.bin").write_bytes(words(GR.block_words(GR.new_game(world))))
         sources += [arm_dirpath() / "flight.s", arm_dirpath() / "radial.s", arm_dirpath() / "sprite.s",
-                    arm_dirpath() / "humans.s", arm_dirpath() / "motherships.s", arm_dirpath() / "game.s"]
+                    arm_dirpath() / "humans.s", arm_dirpath() / "motherships.s", arm_dirpath() / "game.s",
+                    arm_dirpath() / "hud.s"]
         extra_defines = {**(extra_defines or {}), "FLY": 1, "FL_KEYS": F.BLOCK["KEYS"], "FL_RADIAL": F.BLOCK["RADIAL"],
                          "G_HUMANS": GR.BLOCK["HUMANS"], "G_DEAD": GR.BLOCK["DEAD"], "G_LIVES": GR.BLOCK["LIVES"],
-                         "G_SHOWN": GR.BLOCK["SHOWN"],
+                         "G_SHOWN": GR.BLOCK["SHOWN"], "G_HUD": GR.BLOCK["HUD"], "CTX_TOP": CTX["TOP"],
                          "KEY_THRUST": F.KEY_THRUST, "KEY_LEFT": F.KEY_LEFT, "KEY_RIGHT": F.KEY_RIGHT}
         if demo:
             extra_defines["DEMO"] = 1

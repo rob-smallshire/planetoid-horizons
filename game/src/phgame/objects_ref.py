@@ -200,6 +200,7 @@ def frame_sprites(g, rad, pose: dict, humans: list, game, sprites, ship=None, zs
     """All the frame's sprites, (left, top, n) in drawing order: the humans on the ground in
     sight and the moving objects in sight, far to near (a stable sort by depth, the humans
     first), then the ship (ship: its sprite, or None)."""
+    set_top(g, game)
     boxes = boxes or Boxes(g, pose)
     pairs = HR.frame_humans(g, rad, pose, humans, sprites, hz, states=game.humans, with_depth=True)
     pairs += [(depth, sprite) for depth, sprite, p, x16, y16 in object_candidates(g, pose, game, sprites, zs)
@@ -288,9 +289,12 @@ def frame_lines(g, rad, pose: dict, ships: list, game, ship, ground: int, boxes:
                 cap: int | None = 254) -> list:
     """All the frame's lines as sent (at most cap): the terrain's, the motherships' (yellow,
     green), the ground cross (cyan, while the ship flies), the laser's beam, the tractor
-    beam (cyan), the particles; each colour group after a colour marker."""
+    beam (cyan), the particles, each colour group after a colour marker; then the HUD's
+    (hud_ref), while it shows, the terrain then clipped below it."""
+    from . import hud_ref as HUD
     from . import motherships_ref as MS
     from .render_ref import render_frame
+    set_top(g, game)
     boxes = boxes or Boxes(g, pose)
     skyline = []
     terrain = render_frame(g, pose, skyline=skyline)
@@ -298,4 +302,11 @@ def frame_lines(g, rad, pose: dict, ships: list, game, ship, ground: int, boxes:
     cross = cross_lines(g, rad, pose, ship, ground, boxes) if GR.flying(game) else []
     groups = ([(MS.YELLOW, yellow), (MS.GREEN, green), (GR.CYAN, cross), laser_lines(g, pose, game),
                (GR.CYAN, tractor_lines(g, pose, game, ship))] + particle_lines(g, pose, game))
-    return (terrain + MS.marked(groups))[:cap]
+    hud = HUD.marked_items(HUD.hud_items(game, ship, ground, HUD.ms_centres(ships))) if game.hud else []
+    return (terrain + MS.marked(groups) + hud)[:cap]
+
+
+def set_top(g, game) -> None:
+    """The screen's top for the frame: below the HUD while it shows (render_ref's g.top)."""
+    from . import hud_ref as HUD
+    g.top = HUD.TOP_Y16 if game.hud else 0

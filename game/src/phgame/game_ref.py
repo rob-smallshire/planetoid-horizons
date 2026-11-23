@@ -139,6 +139,8 @@ class Game:
                                                     # frame (forward, side, up; world units)
     cargo: int = -1                                 # the human the ship carries
     saved: int = 0
+    hud: int = 1                                    # the scanner and HUD shown (H toggles)
+    prev_keys: int = 0
     raiders: list = field(default_factory=list)
     particles: list = field(default_factory=list)   # [x, y, z, vx, vy, vz, life, colour]
 
@@ -257,6 +259,9 @@ def game_frame(g: Game, world: World, ship=None, ground: int = 0, keys: int = 0)
     falling humans, the particles."""
     g.frame += 1
     g.frame3 = g.frame3 + 1 if g.frame3 < GROUND_EVERY - 1 else 0
+    if keys & KEY_HUD and not g.prev_keys & KEY_HUD:
+        g.hud ^= 1
+    g.prev_keys = keys
     if ship is not None:
         ship_frame(g, world, ship, ground, keys)
     for m in range(len(world.ms_dirs)):
@@ -581,7 +586,7 @@ NHUMANS = 24
 RAIDER_WORDS = 12               # state, d (3), alt, target, carrying, phase, ground, wander (3)
 PARTICLE_WORDS = 8              # x, y, z, vx, vy, vz, life, colour
 BLOCK = dict(RNG=0, FRAME=4, FRAME3=8, LOST=12, SCORE=16, DEAD=20, INVULN=24, LIVES=28, SHOWN=32,
-             COOL=36, BEAM=40, BEAM_A=44, BEAM_B=56, CARGO=68, SAVED=72, SPAWN=76)
+             COOL=36, BEAM=40, BEAM_A=44, BEAM_B=56, CARGO=68, SAVED=72, HUD=76, PREV_KEYS=80, SPAWN=84)
 BLOCK["HUMANS"] = BLOCK["SPAWN"] + 4 * NSHIPS
 BLOCK["HD"] = BLOCK["HUMANS"] + 4 * NHUMANS
 BLOCK["HR"] = BLOCK["HD"] + 12 * NHUMANS
@@ -610,7 +615,8 @@ assert all(arm_immediate(v) for v in BLOCK.values())
 
 def block_words(g: Game) -> list[int]:
     out = [g.rng - (1 << 32) if g.rng >= 1 << 31 else g.rng, g.frame, g.frame3, g.lost, g.score, g.dead,
-           g.invuln, g.lives, g.shown, g.cool, g.beam, *g.beam_a, *g.beam_b, g.cargo, g.saved, *g.spawn, *g.humans,
+           g.invuln, g.lives, g.shown, g.cool, g.beam, *g.beam_a, *g.beam_b, g.cargo, g.saved, g.hud, g.prev_keys,
+           *g.spawn, *g.humans,
            *[c for d in g.hd for c in d], *g.hr, *g.hv, *g.hdrop, *[c for k in g.hk for c in k]]
     out += [0] * (BLOCK["RAIDERS"] // 4 - len(out))
     for r in g.raiders:
@@ -627,6 +633,7 @@ def game_from_words(words: list[int]) -> Game:
     g = Game(rng=words[0] & 0xFFFFFFFF, frame=words[1], frame3=words[2], lost=words[3], score=words[4],
              dead=words[5], invuln=words[6], lives=words[7], shown=words[8], cool=words[9], beam=words[10],
              beam_a=tuple(words[11:14]), beam_b=tuple(words[14:17]), cargo=words[17], saved=words[18],
+             hud=words[19], prev_keys=words[20],
              spawn=list(words[at("SPAWN"):at("SPAWN") + NSHIPS]), humans=list(words[at("HUMANS"):at("HUMANS") + n]),
              hd=[tuple(words[at("HD") + 3 * i:at("HD") + 3 * i + 3]) for i in range(n)],
              hr=list(words[at("HR"):at("HR") + n]), hv=list(words[at("HV"):at("HV") + n]),

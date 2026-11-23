@@ -68,7 +68,7 @@
         .equ    HV_DRAWN, 80            @ MAX_DRAWN candidate pointers
 
         .text
-        .global human_sprites, object_sprites, effect_lines, human_states, sprite_depths
+        .global human_sprites, object_sprites, effect_lines, human_states, sprite_depths, emit_line
 
         .macro  qmul rd, ra, rb, t1, t2
         add     \t1, \ra, \rb

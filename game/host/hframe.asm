@@ -157,8 +157,8 @@ INCLUDE "sprite.asm"
         BIT R2STATUS : BVC sk2
         LDA k_mask : STA R2DATA
 .sk2    RTS
-.key_codes                      \ bit 0 up: Z X K M Space C L ; (negative INKEY codes)
-        EQUB 256 - 98, 256 - 67, 256 - 71, 256 - 102, 256 - 99, 256 - 83, 256 - 87, 256 - 88
+.key_codes                      \ bit 0 up: Z X K M Space C L H (negative INKEY codes)
+        EQUB 256 - 98, 256 - 67, 256 - 71, 256 - 102, 256 - 99, 256 - 83, 256 - 87, 256 - 85
 .vs_last EQUB 0                 \ the vsync count at the last flip
 .k_i    EQUB 0
 .k_mask EQUB 0

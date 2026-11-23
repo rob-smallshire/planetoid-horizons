@@ -98,7 +98,20 @@ game_frame:
         cmp     r0, #GROUND_EVERY
         movhs   r0, #0
         str     r0, [r12, #G_FRAME3]
-        ldr     r0, =gv                 @ the ship
+        ldr     r0, =gv                 @ the HUD: shown or hidden on H's press
+        ldr     r0, [r0, #GV_FLIGHT]
+        cmp     r0, #0
+        ldrne   r0, [r0, #FL_KEYS]
+        ldr     r1, [r12, #G_PREV_KEYS]
+        str     r0, [r12, #G_PREV_KEYS]
+        tst     r0, #KEY_HUD
+        beq     1f
+        tst     r1, #KEY_HUD
+        bne     1f
+        ldr     r0, [r12, #G_HUD]
+        eor     r0, r0, #1
+        str     r0, [r12, #G_HUD]
+1:      ldr     r0, =gv                 @ the ship
         ldr     r0, [r0, #GV_FLIGHT]
         cmp     r0, #0
         blne    ship_frame

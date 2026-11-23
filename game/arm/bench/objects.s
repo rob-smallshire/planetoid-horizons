@@ -30,3 +30,7 @@ effects_entry:
         bl      effect_lines
 effects_done:
         mov     r0, r0
+hud_entry:
+        bl      hud_lines
+hud_done:
+        mov     r0, r0

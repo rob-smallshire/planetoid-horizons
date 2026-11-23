@@ -111,6 +111,13 @@ frame:
         ldmia   r0, {r1-r6}
         stmia   r9, {r1-r6}
         .endif
+        .ifdef  FLY
+        ldr     r0, =game_block         @ the screen's top: below the HUD while it shows
+        ldr     r0, [r0, #G_HUD]
+        cmp     r0, #0
+        movne   r0, #1024
+        str     r0, [r10, #CTX_TOP]
+        .endif
         stmfd   r13!, {r7, r8}
         bl      render_frame
 rendered:
@@ -129,6 +136,11 @@ rendered:
         ldr     r8, =game_block         @ the ground cross and the explosions' particles
         ldr     r7, =flight_block
         bl      effect_lines
+        ldr     r8, =game_block         @ the scanner and HUD, while they show
+        ldr     r0, [r8, #G_HUD]
+        cmp     r0, #0
+        ldrne   r7, =flight_block
+        blne    hud_lines
         ldr     r0, =game_block         @ the ship, if shown (it blinks while invulnerable)
         ldr     r0, [r0, #G_SHOWN]
         cmp     r0, #0
