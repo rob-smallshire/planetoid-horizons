@@ -101,6 +101,11 @@ LASER_REFINE = 3                 # halvings towards the first inside
 LASER_HIT2 = round(0.03 * S) ** 2
 
 MAX_PARTICLES = 48
+# Planetoid's sounds (its playsound numbers; the host plays them from Planetoid's tables, with
+# its four envelopes: docs/planetoid-sounds.md): each a bit of Game.sounds, set by the frame's
+# events, sent as pseudo-lines (objects_ref.sound_lines)
+SND_START, SND_HIT, SND_LASER, SND_WARP, SND_FIRE, SND_EXPLODE, SND_SHIP = 0, 3, 4, 6, 8, 10, 12
+SND_CAUGHT, SND_LANDED, SND_MUTANT, SND_REWARD, SND_SWARMER = 14, 15, 16, 18, 19
 MAX_POPUPS = 3                   # Planetoid's: three slots (shared there with bullets)
 POPUP_WORDS = 5                  # x, y, z (world units), kind, frames left
 POPUP_FRAMES = 40                # 3.2 s: Planetoid's 160 frames at 50 Hz
@@ -168,6 +173,7 @@ class Game:
     raiders: list = field(default_factory=list)
     particles: list = field(default_factory=list)   # [x, y, z, vx, vy, vz, life, colour]
     popups: list = field(default_factory=list)      # [x, y, z, kind, frames left]
+    sounds: int = 0                                 # the frame's sounds (a bit each: SND_*)
     shrap_at: tuple = (0, 0, 0)                     # where the ship died (world units)
     shrap: list = field(default_factory=list)       # each block's [vx, vy]: 1/64 px a frame
     beams: list = field(default_factory=list)       # the laser's, in flight (BEAM_WORDS each)
@@ -260,6 +266,7 @@ def spawn(g: Game, world: World, m: int) -> bool:
             r.alt = isqrt(dot28(dock, dock)) * 16
             r.ground = world.radius(r.d) * 16
             r.wander = (0, 0, 0)
+            g.sounds |= 1 << SND_WARP
             return True
     return False
 
@@ -297,6 +304,7 @@ def game_frame(g: Game, world: World, ship=None, ground: int = 0, keys: int = 0)
     units, and the keys as its last tick had them), spawning, each raider in turn, the
     falling humans, the particles."""
     g.frame += 1
+    g.sounds = 1 << SND_START if g.frame == 1 else 0
     g.frame3 = g.frame3 + 1 if g.frame3 < GROUND_EVERY - 1 else 0
     if keys & KEY_HUD and not g.prev_keys & KEY_HUD:
         g.hud ^= 1
@@ -347,6 +355,8 @@ def ship_frame(g: Game, world: "World", ship, ground: int, keys: int) -> None:
         g.cool -= 1
     if g.dead > 0:
         g.dead -= 1
+        if g.dead == SHRAP_START:                   # the ship bursts
+            g.sounds |= 1 << SND_SHIP
         if g.dead == 0 and g.lives > 0:
             ship.alt = max(RESPAWN_ALT, ground * 16 + RESPAWN_CLEAR)
             ship.cam_alt = ship.alt
@@ -359,6 +369,7 @@ def ship_frame(g: Game, world: "World", ship, ground: int, keys: int) -> None:
             g.invuln -= 1
         if keys & KEY_FIRE and g.cool == 0 and fire_laser(g, world, ship):
             g.cool = LASER_COOL
+            g.sounds |= 1 << SND_LASER
         if g.invuln == 0 and ship.alt < ground * 16:
             kill_ship(g, ship)
         elif g.cargo >= 0 and ship.alt - ground * 16 < DELIVER:
@@ -370,6 +381,7 @@ def ship_frame(g: Game, world: "World", ship, ground: int, keys: int) -> None:
             g.saved += 1
             explode(g, [m16(c, ground) >> 14 << 4 for c in g.hd[i]], *DELIVERY_BURST)
             popup(g, i, P500)
+            g.sounds |= 1 << SND_LANDED
 
 
 def inside_terrain(world: "World", x) -> bool:
@@ -546,6 +558,7 @@ def human_reeled(g: Game, ship, i: int) -> None:
         g.cargo = i
         g.score += SCORE_CAUGHT
         popup(g, i, P500)
+        g.sounds |= 1 << SND_CAUGHT
 
 
 def popup(g: Game, i: int, kind: int) -> None:
@@ -559,6 +572,7 @@ def popup(g: Game, i: int, kind: int) -> None:
 
 
 def kill_raider(g: Game, r: Raider) -> None:
+    g.sounds |= 1 << SND_HIT | 1 << SND_EXPLODE
     explode(g, [c * 16 for c in position(r)], *RAIDER_BURST)
     g.score += SCORE_RAIDER
     if r.carrying >= 0:
@@ -578,12 +592,14 @@ def human_falls(g: Game, world: World, i: int) -> None:
         if g.hdrop[i] - ground > SAFE_DROP:
             g.humans[i] = LOST
             g.lost += 1
+            g.sounds |= 1 << SND_EXPLODE
             explode(g, [m16(c, ground >> 4) >> 14 << 4 for c in g.hd[i]], *HUMAN_BURST)
         else:
             g.humans[i] = MOVED
             g.hr[i] = ground
             g.score += SCORE_LANDED
             popup(g, i, P250)
+            g.sounds |= 1 << SND_LANDED
 
 
 def explode(g: Game, p16, colours, n: int, base: int) -> None:
@@ -700,7 +716,8 @@ BLOCK["POPUPS"] = section(BLOCK["PARTICLES"] + 4 * PARTICLE_WORDS * MAX_PARTICLE
 BLOCK["SHRAP_AT"] = section(BLOCK["POPUPS"] + 4 * POPUP_WORDS * MAX_POPUPS)
 BLOCK["SHRAP"] = section(BLOCK["SHRAP_AT"] + 12)
 BLOCK["BEAMS"] = section(BLOCK["SHRAP"] + 8 * NSHRAP)
-BLOCK_BYTES = BLOCK["BEAMS"] + 4 * BEAM_WORDS * MAX_BEAMS
+BLOCK["SOUNDS"] = section(BLOCK["BEAMS"] + 4 * BEAM_WORDS * MAX_BEAMS)
+BLOCK_BYTES = BLOCK["SOUNDS"] + 4
 assert all(arm_immediate(v) for v in BLOCK.values())
 
 
@@ -726,6 +743,8 @@ def block_words(g: Game) -> list[int]:
     out += [0] * (BLOCK["BEAMS"] // 4 - len(out))
     for b in g.beams:
         out += b
+    out += [0] * (BLOCK["SOUNDS"] // 4 - len(out))
+    out.append(g.sounds)
     return out
 
 
@@ -757,6 +776,7 @@ def game_from_words(words: list[int]) -> Game:
     g.shrap = [list(words[k + 2 * j:k + 2 * j + 2]) for j in range(NSHRAP)]
     k = at("BEAMS")
     g.beams = [list(words[k + BEAM_WORDS * j:k + BEAM_WORDS * (j + 1)]) for j in range(MAX_BEAMS)]
+    g.sounds = words[at("SOUNDS")]
     return g
 
 
@@ -786,7 +806,9 @@ def write_asm_tables(dirpath, world: World) -> None:
                   FL_LANDED=_F().BLOCK["LANDED"], FL_AIM=_F().BLOCK["AIM"],
                   GROUND=GROUND, CARRIED=CARRIED, LOST=LOST, FALLING=FALLING, MOVED=MOVED, TRACTOR=TRACTOR,
                   CARGO=CARGO, SCORE_CAUGHT=SCORE_CAUGHT, SCORE_DELIVERED=SCORE_DELIVERED,
-                  SCORE_LANDED=SCORE_LANDED, NSHRAP=NSHRAP, SHRAP_START=SHRAP_START, MAX_POPUPS=MAX_POPUPS, POPUP_BYTES=4 * POPUP_WORDS,
+                  SCORE_LANDED=SCORE_LANDED, SND_START=SND_START, SND_HIT=SND_HIT, SND_LASER=SND_LASER,
+                  SND_WARP=SND_WARP, SND_EXPLODE=SND_EXPLODE, SND_SHIP=SND_SHIP, SND_CAUGHT=SND_CAUGHT,
+                  SND_LANDED=SND_LANDED, NSHRAP=NSHRAP, SHRAP_START=SHRAP_START, MAX_POPUPS=MAX_POPUPS, POPUP_BYTES=4 * POPUP_WORDS,
                   POPUP_FRAMES=POPUP_FRAMES, POPUP_UP=POPUP_UP, P250=P250, P500=P500,
                   TRACTOR_RANGE=TRACTOR_RANGE, TRACTOR_TAN=TRACTOR_TAN, TRACTOR_BASE=TRACTOR_BASE,
                   TRACTOR_PULL=TRACTOR_PULL, TRACTOR_CAPTURE=TRACTOR_CAPTURE, CARGO_BELOW=CARGO_BELOW,

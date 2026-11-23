@@ -1155,6 +1155,7 @@ clip_point:
         ldr     r1, =ptmp
         bl      clip_k
         ldmfd   r13!, {pc}
+        .ltorg
 
 @ The pyramids' screen boxes (stamp, x16 least, most, y16 least) from the
 @ frame's ordered groups: each pyramid's entries on screen with a front face in
@@ -1890,7 +1891,8 @@ k_done: ldmfd   r13!, {pc}
 @ to set as the frame is shown, as pseudo-lines (x0 PALETTE, logical, physical):
 @ the background (white for the death's first frame), the ship's hull (red and
 @ white by turns while it flashes), the shrapnel's metal (red from SHRAP_RED);
-@ then the lines' count (objects_ref.palette_lines). Corrupts R0-R3.
+@ then the frame's sounds (x0 SOUND, the sound's number, lowest first:
+@ objects_ref.sound_lines); then the lines' count. Corrupts R0-R3.
 palette_lines:
         stmfd   r13!, {r14}
         ldr     r3, [r8, #G_DEAD]
@@ -1916,6 +1918,16 @@ palette_lines:
 2:      ldr     r0, =PALETTE | (METAL << 8)
         orr     r0, r0, r1, lsl #16
         bl      emit_line
+        ldr     r3, [r8, #G_SOUNDS]     @ then the frame's sounds, lowest number first
+        mov     r0, #SOUND              @ (x0 SOUND, the sound's number)
+3:      movs    r3, r3, lsr #1
+        bcc     4f
+        stmfd   r13!, {r0, r3}
+        bl      emit_line
+        ldmfd   r13!, {r0, r3}
+4:      add     r0, r0, #1 << 8
+        cmp     r3, #0
+        bne     3b
         bl      line_count
         ldmfd   r13!, {pc}
 

@@ -404,7 +404,7 @@ def frame_lines(g, rad, pose: dict, ships: list, game, ship, ground: int, boxes:
                (GR.CYAN, tractor_lines(g, pose, game, ship))] + particle_lines(g, pose, game)
               + bracket_lines(g, rad, pose, game, ship, sprites or HR.SP.game_sprites(), boxes))
     hud = HUD.marked_items(HUD.hud_items(game, ship, ground, HUD.ms_centres(ships))) if game.hud else []
-    return (terrain + MS.marked(groups) + hud + palette_lines(game))[:cap]
+    return (terrain + MS.marked(groups) + hud + palette_lines(game) + sound_lines(game))[:cap]
 
 
 PALETTE = 254                   # a pseudo-line (x0 PALETTE, logical, physical, 0): the host sets
@@ -414,6 +414,14 @@ PALETTE = 254                   # a pseudo-line (x0 PALETTE, logical, physical, 
 def palette_lines(game) -> list:
     """The logical colours to set as the frame is shown (game_ref.palette), as pseudo-lines."""
     return [(PALETTE, logical, physical, 0) for logical, physical in GR.palette(game)]
+
+
+SOUND = 253                     # a pseudo-line (x0 SOUND, Planetoid's sound number, 0, 0): played
+
+
+def sound_lines(game) -> list:
+    """The frame's sounds (game_ref.SND_*), lowest number first, as pseudo-lines."""
+    return [(SOUND, n, 0, 0) for n in range(32) if game.sounds >> n & 1]
 
 
 def shrapnel_sprites(g, pose: dict, game, sprites, drawn: int) -> list:

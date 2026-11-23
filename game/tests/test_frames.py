@@ -38,7 +38,7 @@ def expected_pixels(lines, tmp_path):
         if line[0] == 255:
             cpu.call(b.symbols["line_colour"], a=line[1])
             continue
-        if line[0] == 254:
+        if line[0] in (253, 254):             # (a sound, a palette setting)
             continue
         cpu.mem[0x80:0x84] = list(line)
         cpu.call(b.symbols["line"])

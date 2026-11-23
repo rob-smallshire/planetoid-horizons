@@ -414,6 +414,8 @@ def write_asm_tables(dirpath, humans: list[Human], rad) -> None:
              f"        .equ    SHIP_COLOUR, {GR.SHIP_COLOUR}",
              f"        .equ    METAL, {GR.METAL}",
              f"        .equ    PALETTE, 254",
+             f"        .equ    SOUND, 253",
+             f"        .equ    G_SOUNDS, {GR.BLOCK['SOUNDS']}",
              f"        .equ    FL_AIM, {_flight().BLOCK['AIM']}",
              f"        .equ    LASER_SIN, {GR.LASER_SIN}",
              f"        .equ    LASER_LEN, {GR.LASER_LEN}",

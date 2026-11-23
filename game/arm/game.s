@@ -55,6 +55,16 @@
         .text
         .global game_frame, g_ships, g_bob
 
+@ The frame's sound n (game_ref.SND_*): its bit set in G_SOUNDS. R12 -> the game's block;
+@ no register or flag changed.
+        .macro  sound n
+        stmfd   r13!, {r0}
+        ldr     r0, [r12, #G_SOUNDS]
+        orr     r0, r0, #1 << \n
+        str     r0, [r12, #G_SOUNDS]
+        ldmfd   r13!, {r0}
+        .endm
+
         .macro  qmul rd, ra, rb, t1, t2
         add     \t1, \ra, \rb
         sub     \t2, \ra, \rb
@@ -93,6 +103,10 @@ game_frame:
         ldr     r0, [r12, #G_FRAME]
         add     r0, r0, #1
         str     r0, [r12, #G_FRAME]
+        cmp     r0, #1                  @ the frame's sounds: none yet, but the game's start
+        moveq   r1, #1 << SND_START
+        movne   r1, #0
+        str     r1, [r12, #G_SOUNDS]
         ldr     r0, [r12, #G_FRAME3]
         add     r0, r0, #1
         cmp     r0, #GROUND_EVERY
@@ -253,6 +267,11 @@ ship_frame:
         beq     2f
         subs    r1, r1, #1              @ dead: its return
         str     r1, [r12, #G_DEAD]
+        cmp     r1, #SHRAP_START        @ (the ship bursts: its sound)
+        bne     sf_noburst
+        sound   SND_SHIP
+sf_noburst:
+        cmp     r1, #0
         ldmnefd r13!, {pc}
         ldr     r0, [r12, #G_LIVES]
         cmp     r0, #0
@@ -292,6 +311,9 @@ ship_frame:
         cmp     r0, #0                  @ (fired: none free, not)
         movne   r0, #LASER_COOL
         strne   r0, [r12, #G_COOL]
+        beq     sf_nofire
+        sound   SND_LASER
+sf_nofire:
 3:      ldr     r0, [r12, #G_INVULN]
         cmp     r0, #0
         ldmnefd r13!, {pc}
@@ -328,6 +350,7 @@ ship_frame:
         ldr     r1, [r12, #G_SAVED]
         add     r1, r1, #1
         str     r1, [r12, #G_SAVED]
+        sound   SND_LANDED
         stmfd   r13!, {r0, r3}          @ its 500
         mov     r0, r2
         mov     r1, #P500
@@ -792,6 +815,8 @@ raider_hits_ship:
 @ R9 -> a raider: destroyed, scoring; its captive falls. Corrupts R0-R8.
 kill_raider:
         stmfd   r13!, {r9, r14}
+        sound   SND_HIT
+        sound   SND_EXPLODE
         bl      game_position
         ldr     r0, =g_bursts + BURST_BYTES @ the raider's burst
         bl      explode_at
@@ -1066,6 +1091,7 @@ human_reeled:
         ldr     r0, [r12, #G_SCORE]
         add     r0, r0, #SCORE_CAUGHT
         str     r0, [r12, #G_SCORE]
+        sound   SND_CAUGHT
         mov     r0, r10                 @ its 500
         mov     r1, #P500
         bl      popup
@@ -1101,6 +1127,7 @@ human_falls:
         ldr     r3, =SAFE_DROP
         cmp     r2, r3
         ble     1f
+        sound   SND_EXPLODE
         add     r1, r12, #G_HUMANS      @ lost
         mov     r2, #LOST
         str     r2, [r1, r8, lsl #2]
@@ -1128,6 +1155,7 @@ human_falls:
         str     r2, [r1, r8, lsl #2]
         add     r1, r12, #G_HR
         str     r0, [r1, r8, lsl #2]
+        sound   SND_LANDED
         ldr     r1, [r12, #G_SCORE]     @ 250, and its popup
         add     r1, r1, #SCORE_LANDED
         str     r1, [r12, #G_SCORE]
@@ -1297,7 +1325,8 @@ spawn:
         subs    r2, r2, #1
         bne     1b
         ldmfd   r13!, {r9, pc}
-2:      ldr     r1, =g_ships
+2:      sound   SND_WARP
+        ldr     r1, =g_ships
         mov     r2, #SHIP_BYTES
         qmul    r0, r0, r2, r3, r4
         add     r1, r1, r0

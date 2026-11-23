@@ -44,6 +44,7 @@ SPRITE_TABLE = &8000
 FULL_CLEAR = 255
 MARKER    = 255         \ a line with x0 MARKER: a colour (y0) for the lines after it
 PALETTE   = 254         \ a line with x0 PALETTE: logical colour y0 to be physical x1 when shown
+SOUND     = 253         \ a line with x0 SOUND: Planetoid's sound y0, played (sound.asm)
 MAX_RUNS  = 200
 MAX_SPRITES = 64
 s_count   = &77         \ the frame's sprites
@@ -74,6 +75,7 @@ ORG &2000
 
 INCLUDE "line2.asm"
 INCLUDE "sprite.asm"
+INCLUDE "sound.asm"
 
 .wrch
         CMP #MAGIC : BEQ frames
@@ -81,6 +83,7 @@ INCLUDE "sprite.asm"
 
 .frames
         PHA : TXA : PHA : TYA : PHA
+        JSR define_envelopes                             \ Planetoid's, for its sounds
         LDA #0 : STA f_frames : STA f_frames+1
         LDA #1 : JSR line_colour
         LDA #1 : LDX #LO(t0) : LDY #HI(t0) : JSR OSWORD
@@ -109,8 +112,10 @@ INCLUDE "sprite.asm"
         STX f_i
         LDA lx0,X : CMP #MARKER : BNE nl0                \ a colour marker: the colour (its y0)
         LDA ly0,X : JSR line_colour : LDX f_i : INX : JMP next_line  \ for the lines after it
-.nl0    CMP #PALETTE : BNE nl1                           \ a palette setting: for the flip
+.nl0    CMP #PALETTE : BNE nl2                           \ a palette setting: for the flip
         LDY ly0,X : LDA lx1,X : STA pal_new,Y : INX : JMP next_line
+.nl2    CMP #SOUND : BNE nl1                             \ a sound: played
+        LDA ly0,X : JSR play_sound : LDX f_i : INX : JMP next_line
 .nl1    STA l_x0
         LDA ly0,X : STA l_y0
         LDA lx1,X : STA l_x1
