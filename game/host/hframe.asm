@@ -43,15 +43,16 @@ SPRITE_BANK = 4
 SPRITE_TABLE = &8000
 FULL_CLEAR = 255
 MARKER    = 255         \ a line with x0 MARKER: a colour (y0) for the lines after it
+PALETTE   = 254         \ a line with x0 PALETTE: logical colour y0 to be physical x1 when shown
 MAX_RUNS  = 200
-MAX_SPRITES = 32
+MAX_SPRITES = 64
 s_count   = &77         \ the frame's sprites
 s_i       = &79         \ the next sprite to draw
 
 \ buffers, below the program (from the Master's PAGE, unused while it runs): page-aligned
 lx0 = &0E00 : ly0 = &0F00 : lx1 = &1000 : ly1 = &1100   \ the lines
 rlo = &1200 : rhi = &1300 : rn = &1400                  \ the runs to clear
-sx = &1500 : sy = &1520 : sn = &1540                    \ the sprites (MAX_SPRITES)
+sx = &1500 : sy = &1540 : sn = &1580                    \ the sprites (MAX_SPRITES)
 
 f_count   = &70         \ the frame's lines
 f_frames  = &71         \ 2 bytes: frames drawn
@@ -106,8 +107,10 @@ INCLUDE "sprite.asm"
 .next_line
         CPX f_count : BEQ frame_drawn
         STX f_i
-        LDA lx0,X : CMP #MARKER : BNE nl1                \ a colour marker: the colour (its y0)
+        LDA lx0,X : CMP #MARKER : BNE nl0                \ a colour marker: the colour (its y0)
         LDA ly0,X : JSR line_colour : LDX f_i : INX : JMP next_line  \ for the lines after it
+.nl0    CMP #PALETTE : BNE nl1                           \ a palette setting: for the flip
+        LDY ly0,X : LDA lx1,X : STA pal_new,Y : INX : JMP next_line
 .nl1    STA l_x0
         LDA ly0,X : STA l_y0
         LDA lx1,X : STA l_x1
@@ -131,6 +134,7 @@ INCLUDE "sprite.asm"
         LDA VSYNC_COUNT : STA vs_last
         LDA ACCCON : EOR #&05 : STA ACCCON               \ flip: show what we drew
         JSR rotate_colours
+        JSR set_colours
         JSR send_keys
         JMP frame
 
@@ -149,6 +153,28 @@ INCLUDE "sprite.asm"
 .rc3    STA rot_i
         RTS
 .rot_colours EQUB 1, 3, 4           \ red, yellow, blue (Planetoid's RotColour)
+
+\ The frame's palette settings (PALETTE lines: pal_new, &FF none), now it shows; and
+\ Planetoid's flashing colour (PAL_FLASH: the laser's), logical 12, stepped through its
+\ FlashPal every 0.12 s (two steps every three frames at 12.5 fps).
+.set_colours
+        LDY #15
+.setc1  LDA pal_new,Y : BMI setc2
+        EOR #7 : STA rot_l : TYA : ASL A : ASL A : ASL A : ASL A : ORA rot_l : STA ULA_PALETTE
+        LDA #&FF : STA pal_new,Y
+.setc2  DEY : BPL setc1
+        LDA flash_acc : CLC : ADC #2 : CMP #3 : BCC setc4  \ a step on two frames of three
+        SBC #3 : STA flash_acc
+        LDX flash_i : INX : CPX #8 : BCC setc3 : LDX #0
+.setc3  STX flash_i
+        LDA flash_colours,X : EOR #7 : ORA #&C0 : STA ULA_PALETTE
+        RTS
+.setc4  STA flash_acc
+        RTS
+.flash_colours EQUB 5, 2, 6, 3, 7, 3, 6, 2   \ Planetoid's FlashPal: magenta green cyan yellow white ...
+.flash_i EQUB 0
+.flash_acc EQUB 0
+.pal_new EQUB &FF, &FF, &FF, &FF, &FF, &FF, &FF, &FF, &FF, &FF, &FF, &FF, &FF, &FF, &FF, &FF
 
 .finish
         LDA ACCCON : AND #&FA : STA ACCCON               \ show and write main

@@ -63,10 +63,19 @@ def trimmed(entry: dict) -> Sprite:
                   [row[x0:x1 + 1] for row in rows[y0:y1 + 1]])
 
 
+SHIP_WHITE = 14                 # the ship's hull: white, but its own logical colour, which the
+                                # host flashes red and white as it dies (game_ref.palette)
+METAL = 15                      # the shrapnel's: white, then red
+
+
 def ship_sprites(data: dict | None = None) -> list[Sprite]:
-    """The ship's 45 sprites: (view * 3 + pitch (level, climbing, diving)) * 5 + rotation."""
+    """The ship's 45 sprites: (view * 3 + pitch (level, climbing, diving)) * 5 + rotation; its
+    white in SHIP_WHITE."""
     data = data or load()
-    return [trimmed(data["ship3d"][v][r]) for v in range(VIEWS * PITCHES) for r in range(ROTATIONS)]
+    out = [trimmed(data["ship3d"][v][r]) for v in range(VIEWS * PITCHES) for r in range(ROTATIONS)]
+    for sp in out:
+        sp.px = [[SHIP_WHITE if c == 7 else c for c in row] for row in sp.px]
+    return out
 
 
 # Acornsoft Planetoid's floating scores, img250 and img500 (e00.asm &10BE, &10CE: 10 x 8 MODE 2
@@ -97,14 +106,17 @@ def game_sprites(data: dict | None = None) -> list[Sprite]:
     """Every sprite the game draws, by number: the ship's 45 (0-44), the humans' 15 (45-59:
     size step (4, 6, 8 rows) * 5 + rotation), the raiders' 25 (60-84: the first five of
     their six size steps; the sixth's variants overflow the host's 256 bytes), the score
-    popups' 2 (85, 86: 250, 500)."""
+    popups' 2 (85, 86: 250, 500), the shrapnel's block (87: Planetoid's imgShrapnel, 2 x 4,
+    in METAL)."""
     data = data or load()
     return (ship_sprites(data) + [trimmed(data["human"][k][r]) for k in range(3) for r in range(ROTATIONS)]
-            + [trimmed(data["raider"][k][r]) for k in range(5) for r in range(ROTATIONS)] + popup_sprites())
+            + [trimmed(data["raider"][k][r]) for k in range(5) for r in range(ROTATIONS)] + popup_sprites()
+            + [Sprite(2, 4, 1, 2, [[METAL] * 2] * 4)])
 
 
 POPUP_FIRST = SHIP_COUNT + 15 + 25
-MAX_SPRITES = 32                # a frame's sprites, at most (live.s sprites, host/hframe.asm)
+SHRAP_SPRITE = POPUP_FIRST + 2
+MAX_SPRITES = 64                # a frame's sprites, at most (live.s sprites, host/hframe.asm)
 
 
 def mode2_bits(c: int, left: bool) -> int:

@@ -221,7 +221,10 @@ h_next: add     r8, r8, #1
         ldr     r1, [r12, #G_FRAME]
         tst     r1, #2
         moveq   r0, #1
-3:      str     r0, [r12, #G_SHOWN]
+3:      ldr     r1, [r12, #G_DEAD]      @ or flashing as it dies
+        cmp     r1, #SHRAP_START
+        movgt   r0, #1
+        str     r0, [r12, #G_SHOWN]
         ldmfd   r13!, {r10, r12, pc}
         .ltorg
 
@@ -665,13 +668,32 @@ ship_point:
         .endr
         mov     pc, r14
 
-@ R9 -> the flight block: the ship destroyed. Corrupts R0-R8.
+@ R9 -> the flight block: the ship destroyed: its death begins, its shrapnel's
+@ velocities made (game_ref.kill_ship). Corrupts R0-R8.
 kill_ship:
         stmfd   r13!, {r14}
         stmfd   r13!, {r9}
         bl      ship_point
-        ldr     r0, =g_bursts           @ the ship's burst
-        bl      explode_at
+        add     r0, r12, #G_SHRAP_AT    @ the shrapnel: from where it is,
+        stmia   r0, {r4, r5, r6}
+        add     r8, r12, #G_SHRAP       @ each block's velocity, as Planetoid's
+        mov     r7, #NSHRAP
+1:      bl      rand
+        mov     r1, r0, lsr #28         @ across: (2-9) 8, either way
+        and     r1, r1, #7
+        add     r1, r1, #2
+        mov     r1, r1, lsl #3
+        tst     r0, #1 << 27
+        rsbne   r1, r1, #0
+        mov     r2, r0, lsr #21         @ up or down: (10-73) 8
+        and     r2, r2, #63
+        add     r2, r2, #10
+        mov     r2, r2, lsl #3
+        tst     r0, #1 << 20
+        rsbne   r2, r2, #0
+        stmia   r8!, {r1, r2}
+        subs    r7, r7, #1
+        bne     1b
         mov     r0, #DEAD_FRAMES
         str     r0, [r12, #G_DEAD]
         ldr     r0, [r12, #G_LIVES]

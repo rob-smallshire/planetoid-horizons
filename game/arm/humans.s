@@ -69,6 +69,7 @@
 
         .text
         .global human_sprites, object_sprites, effect_lines, popup_sprites, human_states, sprite_depths
+        .global shrapnel_sprites, palette_lines
         .global emit_line
 
         .macro  qmul rd, ra, rb, t1, t2
@@ -1566,6 +1567,107 @@ u_next: add     r12, r12, #POPUP_BYTES
         blo     u_loop
         ldmfd   r13!, {pc}
 
+@ shrapnel_sprites: R10 = the context, R11 = the squares, R9 -> the sprite list,
+@ R8 -> the game's block: the ship's shrapnel while it flies, each block from
+@ where the ship died, projected, at its age times its velocity on the screen;
+@ unhidden, unscaled, wholly on the screen below the scanner, while the list has
+@ room (objects_ref.shrapnel_sprites). Corrupts R0-R8, R12, R14 (saved).
+shrapnel_sprites:
+        stmfd   r13!, {r14}
+        ldr     r0, [r8, #G_DEAD]
+        rsb     r7, r0, #SHRAP_START    @ its age
+        cmp     r7, #0
+        ldmltfd r13!, {pc}
+        cmp     r7, #SHRAP_FRAMES
+        ldmgefd r13!, {pc}
+        ldr     r1, =pv
+        str     r7, [r1, #4]
+        str     r8, [r1, #8]
+        add     r0, r8, #G_SHRAP_AT     @ where the ship died, on the screen
+        stmfd   r13!, {r9}
+        bl      cam_point
+        bl      screen_test
+        ldmfd   r13!, {r9}
+        ldmnefd r13!, {pc}
+        add     r5, r5, #8
+        mov     r5, r5, asr #4          @ x0
+        add     r6, r6, #8
+        mov     r6, r6, asr #4          @ y0
+        ldr     r1, =pv
+        ldr     r7, [r1, #4]
+        ldr     r8, [r1, #8]
+        add     r12, r8, #G_SHRAP
+        mov     r8, #NSHRAP
+k_loop: ldr     r4, [r9]                @ room?
+        cmp     r4, #MAX_SPRITES
+        bhs     k_done
+        ldmia   r12!, {r4, r14}         @ vx, vy
+        qmul    r4, r4, r7, r0, r1      @ x0 + (age vx >> 6) - ax: its left
+        qmul    r14, r14, r7, r0, r1    @ y0 + (age vy >> 6) - ay: its top
+        ldr     r0, =sprite_sizes + SHRAP_SPRITE * 16
+        ldmia   r0, {r0, r1, r2, r3}    @ ax ay w h
+        add     r4, r5, r4, asr #6
+        sub     r4, r4, r0
+        add     r14, r6, r14, asr #6
+        sub     r14, r14, r1
+        cmp     r4, #0                  @ wholly on the screen, below the scanner
+        blt     k_next
+        add     r0, r4, r2
+        cmp     r0, #160
+        bgt     k_next
+        cmp     r14, #PLAYFIELD_TOP
+        blt     k_next
+        add     r0, r14, r3
+        cmp     r0, #256
+        bgt     k_next
+        ldr     r0, [r9]                @ appended to the list
+        add     r1, r0, #1
+        str     r1, [r9]
+        add     r0, r0, r0, lsl #2
+        add     r0, r9, r0, lsl #2
+        add     r0, r0, #4
+        stmia   r0, {r4, r14}           @ left, top
+        mov     r1, #SHRAP_SPRITE
+        str     r1, [r0, #8]            @ number, width, height
+        str     r2, [r0, #12]
+        str     r3, [r0, #16]
+k_next: subs    r8, r8, #1
+        bne     k_loop
+k_done: ldmfd   r13!, {pc}
+
+@ palette_lines: R10 = the context, R8 -> the game's block: the logical colours
+@ to set as the frame is shown, as pseudo-lines (x0 PALETTE, logical, physical):
+@ the background (white for the death's first frame), the ship's hull (red and
+@ white by turns while it flashes), the shrapnel's metal (red from SHRAP_RED);
+@ then the lines' count (objects_ref.palette_lines). Corrupts R0-R3.
+palette_lines:
+        stmfd   r13!, {r14}
+        ldr     r3, [r8, #G_DEAD]
+        mov     r1, #0
+        cmp     r3, #DEAD_FRAMES
+        moveq   r1, #7
+        mov     r0, #PALETTE            @ (logical 0)
+        orr     r0, r0, r1, lsl #16
+        bl      emit_line
+        mov     r1, #7
+        cmp     r3, #SHRAP_START
+        ble     1f
+        tst     r3, #1
+        movne   r1, #1
+1:      ldr     r0, =PALETTE | (SHIP_COLOUR << 8)
+        orr     r0, r0, r1, lsl #16
+        bl      emit_line
+        mov     r1, #7
+        cmp     r3, #0
+        ble     2f
+        cmp     r3, #SHRAP_START - SHRAP_RED
+        movle   r1, #1
+2:      ldr     r0, =PALETTE | (METAL << 8)
+        orr     r0, r0, r1, lsl #16
+        bl      emit_line
+        bl      line_count
+        ldmfd   r13!, {pc}
+
 @ R0 = a line (x0 | y0 << 8 | x1 << 16 | y1 << 24) onto the frame's lines, if
 @ there is room (as emit_run). Corrupts R1, R2.
 emit_line:
@@ -1596,7 +1698,7 @@ opt:    .space  20                      @ a point's x16 y16, then the point
 ptmp:   .space  36                      @ a point's values: the order, then 8
 stmp:   .space  20
 ev:     .space  28                      @ effect_lines' variables
-pv:     .space  4                       @ popup_sprites': the slots' end
+pv:     .space  12                      @ popup_sprites': the slots' end; shrapnel_sprites': age, game
 exu:    .space  12
 etp:    .space  12
 etq:    .space  12

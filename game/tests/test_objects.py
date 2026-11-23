@@ -92,7 +92,7 @@ def test_arm_matches_the_reference(tmp_path, capsys):
     places = lay.place(g)
     blob_address, list_address, game_address, flight_address = 0x300000, 0x2F0000, 0x2E0000, 0x2D0000
     blob = blob_words(rad)
-    drawn = worst = effects = terrain_differs = popups = 0
+    drawn = worst = effects = terrain_differs = popups = shrapnel = 0
     from phgame.render_ref import render_frame
     with Machine() as m:
         m.boot()
@@ -125,12 +125,15 @@ def test_arm_matches_the_reference(tmp_path, capsys):
             bench.run(b, "popups_entry", "popups_done", timeout=60, r8=game_address, **regs)
             if game.hud:
                 bench.run(b, "hud_entry", "hud_done", timeout=60, r8=game_address, r7=flight_address, **regs)
+            bench.run(b, "palette_entry", "palette_done", timeout=60, r8=game_address, **regs)
             (n,) = struct.unpack("<i", bench.peek(list_address, 4))
             got = [struct.unpack_from("<5i", bench.peek(list_address + 4 + 20 * k, 20)) for k in range(n)]
             boxes = OR.Boxes(g, pose)
             listed = OR.frame_sprites(g, rad, pose, w.humans, game, sprites, None, OR.ship_depth(pose, s), hz, boxes)
+            listed += OR.shrapnel_sprites(g, pose, game, sprites, len(listed))
+            shrapnel += sum(1 for _, _, k in listed if k == SP.SHRAP_SPRITE)
             listed += OR.popup_sprites(g, pose, game, sprites, len(listed))
-            popups += sum(1 for _, _, k in listed if k >= SP.POPUP_FIRST)
+            popups += sum(1 for _, _, k in listed if SP.POPUP_FIRST <= k < SP.SHRAP_SPRITE)
             want = [(left, top, k, sprites[k].w, sprites[k].h) for left, top, k in listed]
             assert got == want, (stamp, got, want)
             (n,) = struct.unpack("<i", bench.peek(places["lines"], 4))
@@ -143,12 +146,12 @@ def test_arm_matches_the_reference(tmp_path, capsys):
             # poses the ARM's terrain differs: see docs/runtime/toolchain.md)
             assert got_lines[n_terrain:] == want_lines[len(terrain):], (stamp, [(i, a, b) for i, (a, b) in enumerate(zip(got_lines[n_terrain:], want_lines[len(terrain):])) if a != b][:6], len(got_lines) - n_terrain, len(want_lines) - len(terrain))
             terrain_differs += got_lines[:n_terrain] != terrain
-            drawn += sum(1 for x in got if x[2] >= OR.RAIDER_FIRST)
+            drawn += sum(1 for x in got if OR.RAIDER_FIRST <= x[2] < SP.POPUP_FIRST)
             effects += sum(1 for x in want_lines if x[0] == 255 and x[1] != 3 and x[1] != 2)
             worst = max(worst, t2.ticks + t3.ticks)
         bench.close()
     with capsys.disabled():
         print(f"\nobjects on the ARM: {len(frames)} frames, {drawn} raiders drawn, {effects} effect groups; "
               f"at most {worst * 50e-6:.2f} ms a frame; terrain differs on {terrain_differs} frames; "
-              f"{popups} score popups drawn")
-    assert popups > 0
+              f"{popups} score popups, {shrapnel} blocks of shrapnel drawn")
+    assert popups > 0 and shrapnel > 0

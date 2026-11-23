@@ -34,7 +34,14 @@ hud_entry:
         bl      hud_lines
 hud_done:
 
+palette_entry:
+        bl      palette_lines
+palette_done:
+
 popups_entry:
+        stmfd   r13!, {r8, r9}          @ the shrapnel, then the popups, as live.s
+        bl      shrapnel_sprites
+        ldmfd   r13!, {r8, r9}
         bl      popup_sprites
 popups_done:
         mov     r0, r0

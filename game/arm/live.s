@@ -148,9 +148,14 @@ rendered:
         ldr     r9, =sprites
         ldr     r12, =flight_block
         bl      ship_sprite
-2:      ldr     r9, =sprites            @ Planetoid's floating scores, on top
+2:      ldr     r9, =sprites            @ the ship's shrapnel, as it dies
+        ldr     r8, =game_block
+        bl      shrapnel_sprites
+        ldr     r9, =sprites            @ Planetoid's floating scores, on top
         ldr     r8, =game_block
         bl      popup_sprites
+        ldr     r8, =game_block         @ last of the lines: the palette's settings
+        bl      palette_lines
         .endif
 sprited:
         ldmfd   r13!, {r7, r8}
@@ -290,9 +295,9 @@ vdu_setup_end:
         .ltorg
 sprites:                                @ the frame's sprites (humans.s, sprite.s): a count, then
         .word   0                       @ 5 words each; at most 12 humans, 6 raiders, 6 captives,
-        .space  5 * 4 * 32              @ the ship and the score popups (MAX_SPRITES: 32)
+        .space  5 * 4 * 64              @ the ship, the shrapnel and the score popups (MAX_SPRITES)
 sendbuf:                                @ a frame to send: count, lines, sprites, clear
-        .space  4 + 4 * 254 + 1 + 3 * 32 + 1 + 3 * 200 + 4
+        .space  4 + 4 * 254 + 1 + 3 * 64 + 1 + 3 * 200 + 4
         .align  2
 clears:                                 @ two run lists (phgame.dirty), 1 KB apart
         .byte   255

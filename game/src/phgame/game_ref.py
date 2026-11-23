@@ -58,7 +58,14 @@ GROUND_EVERY = 3                 # frames between a raider's ground lookups
 BOB = [round(0.006 * A16 * math.sin(0.24 * k)) for k in range(26)]  # 3 rad/s, a frame: 0.24 rad
 
 LIVES = 3
-DEAD_FRAMES = 25                 # 2 s from death to the ship's return
+# The ship's death, as Planetoid's (docs/planetoid-death-and-laser.md): the screen white for
+# a frame; the ship, stopped, flashing red and white (FLASH_FRAMES: 1 s); 32 chunky blocks of
+# shrapnel bursting from it, mostly up and down, white then red (SHRAP_FRAMES: 1.2 s, red
+# from SHRAP_RED: 0.84 s); a pause (2 s); then its return. G_DEAD counts down from DEAD_FRAMES.
+FLASH_FRAMES, SHRAP_FRAMES, SHRAP_RED, PAUSE_FRAMES = 12, 15, 10, 25
+DEAD_FRAMES = FLASH_FRAMES + SHRAP_FRAMES + PAUSE_FRAMES
+SHRAP_START = DEAD_FRAMES - FLASH_FRAMES    # dead at the shrapnel's first frame (its age 0)
+NSHRAP = 32
 INVULN_FRAMES = 25               # 2 s invulnerable at the start and on its return
 RESPAWN_ALT = round(1.25 * A16)  # it returns at max(this, the ground + RESPAWN_CLEAR)
 RESPAWN_CLEAR = round(0.1 * A16)
@@ -96,6 +103,9 @@ POPUP_FRAMES = 40                # 3.2 s: Planetoid's 160 frames at 50 Hz
 POPUP_UP = round(0.03 * S)       # above the human (Planetoid's: 8 units)
 P250, P500 = 0, 1
 RED, GREEN_C, YELLOW, BLUE, MAGENTA, CYAN, WHITE = 1, 2, 3, 4, 5, 6, 7
+BLACK = 0
+SHIP_COLOUR, METAL = 14, 15      # logical colours the host sets each frame (palette_lines):
+                                 # the ship's hull, and the shrapnel (Planetoid's PALX_METAL)
 SHIP_BURST = ((WHITE, YELLOW, MAGENTA, RED), 30, round(0.2 * FRAME_DT * A16))
 RAIDER_BURST = ((GREEN_C, YELLOW, WHITE), 16, round(0.12 * FRAME_DT * A16))
 HUMAN_BURST = ((YELLOW, MAGENTA), 6, round(0.04 * FRAME_DT * A16))
@@ -156,6 +166,8 @@ class Game:
     raiders: list = field(default_factory=list)
     particles: list = field(default_factory=list)   # [x, y, z, vx, vy, vz, life, colour]
     popups: list = field(default_factory=list)      # [x, y, z, kind, frames left]
+    shrap_at: tuple = (0, 0, 0)                     # where the ship died (world units)
+    shrap: list = field(default_factory=list)       # each block's [vx, vy]: 1/64 px a frame
 
 
 def xorshift(x: int) -> int:
@@ -228,7 +240,8 @@ def new_game(world: World, seed: int = 0x2545F491) -> Game:
              hr=[h.r * 16 for h in world.humans], hv=[0] * n, hdrop=[0] * n, hk=[(0, 0, 0)] * n,
              raiders=[Raider() for _ in range(MAX_RAIDERS)],
              particles=[[0] * 8 for _ in range(MAX_PARTICLES)],
-             popups=[[0] * POPUP_WORDS for _ in range(MAX_POPUPS)])
+             popups=[[0] * POPUP_WORDS for _ in range(MAX_POPUPS)],
+             shrap=[[0, 0] for _ in range(NSHRAP)])
     g.spawn = [rand_range(g, *FIRST_SPAWN) for _ in world.ms_dirs]
     for m in range(len(world.ms_dirs)):
         spawn(g, world, m)
@@ -254,6 +267,15 @@ def alive(g: Game) -> int:
 
 def clamp_step(want: int, alt: int, limit: int) -> int:
     return alt + max(-limit, min(limit, want - alt))
+
+
+def palette(g: Game) -> list:
+    """The logical colours the host sets for this frame, (logical, physical): the background
+    (white for the death's first frame), the ship's hull (red and white by turns while it
+    flashes) and the shrapnel's metal (red from SHRAP_RED)."""
+    return [(BLACK, WHITE if g.dead == DEAD_FRAMES else BLACK),
+            (SHIP_COLOUR, RED if g.dead > SHRAP_START and g.dead & 1 else WHITE),
+            (METAL, RED if 0 < g.dead <= SHRAP_START - SHRAP_RED else WHITE)]
 
 
 def flying(g: Game) -> bool:
@@ -313,7 +335,7 @@ def game_frame(g: Game, world: World, ship=None, ground: int = 0, keys: int = 0)
             p[1] += p[4]
             p[2] += p[5]
             p[6] -= 1
-    g.shown = int(flying(g) and (g.invuln == 0 or g.frame & 2 == 0))
+    g.shown = int(flying(g) and (g.invuln == 0 or g.frame & 2 == 0) or g.dead > SHRAP_START)
 
 
 def ship_frame(g: Game, world: "World", ship, ground: int, keys: int) -> None:
@@ -413,7 +435,16 @@ def fire_laser(g: Game, world: "World", ship) -> None:
 
 
 def kill_ship(g: Game, ship) -> None:
-    explode(g, [c * 16 for c in ship_point(ship)], *SHIP_BURST)
+    """The ship destroyed: its death begins (DEAD_FRAMES); its shrapnel's velocities, as
+    Planetoid's init_dxy for the ship (2-9 across, 10-73 up or down, each times 8, with a
+    random sign: 1/256ths of a byte column or row at 50 Hz, so 1/64ths of a pixel or row
+    a frame at 12.5), each from one random word."""
+    g.shrap_at = ship_point(ship)
+    for b in g.shrap:
+        r = rand(g)
+        vx, vy = (((r >> 28) & 7) + 2) * 8, (((r >> 21) & 63) + 10) * 8
+        b[0] = -vx if r & 1 << 27 else vx
+        b[1] = -vy if r & 1 << 20 else vy
     g.dead = DEAD_FRAMES
     g.lives -= 1
     if g.cargo >= 0:
@@ -631,7 +662,9 @@ def section(after: int) -> int:
 BLOCK["RAIDERS"] = section(BLOCK["HK"] + 12 * NHUMANS)
 BLOCK["PARTICLES"] = section(BLOCK["RAIDERS"] + 4 * RAIDER_WORDS * MAX_RAIDERS)
 BLOCK["POPUPS"] = section(BLOCK["PARTICLES"] + 4 * PARTICLE_WORDS * MAX_PARTICLES)
-BLOCK_BYTES = BLOCK["POPUPS"] + 4 * POPUP_WORDS * MAX_POPUPS
+BLOCK["SHRAP_AT"] = section(BLOCK["POPUPS"] + 4 * POPUP_WORDS * MAX_POPUPS)
+BLOCK["SHRAP"] = section(BLOCK["SHRAP_AT"] + 12)
+BLOCK_BYTES = BLOCK["SHRAP"] + 8 * NSHRAP
 assert all(arm_immediate(v) for v in BLOCK.values())
 
 
@@ -649,6 +682,11 @@ def block_words(g: Game) -> list[int]:
     out += [0] * (BLOCK["POPUPS"] // 4 - len(out))
     for p in g.popups:
         out += p
+    out += [0] * (BLOCK["SHRAP_AT"] // 4 - len(out))
+    out += list(g.shrap_at)
+    out += [0] * (BLOCK["SHRAP"] // 4 - len(out))
+    for b in g.shrap:
+        out += b
     return out
 
 
@@ -676,6 +714,9 @@ def game_from_words(words: list[int]) -> Game:
     for _ in range(MAX_POPUPS):
         g.popups.append(list(words[k:k + POPUP_WORDS]))
         k += POPUP_WORDS
+    g.shrap_at = tuple(words[at("SHRAP_AT"):at("SHRAP_AT") + 3])
+    k = at("SHRAP")
+    g.shrap = [list(words[k + 2 * j:k + 2 * j + 2]) for j in range(NSHRAP)]
     return g
 
 
@@ -705,7 +746,7 @@ def write_asm_tables(dirpath, world: World) -> None:
                   FL_LANDED=_F().BLOCK["LANDED"],
                   GROUND=GROUND, CARRIED=CARRIED, LOST=LOST, FALLING=FALLING, MOVED=MOVED, TRACTOR=TRACTOR,
                   CARGO=CARGO, SCORE_CAUGHT=SCORE_CAUGHT, SCORE_DELIVERED=SCORE_DELIVERED,
-                  SCORE_LANDED=SCORE_LANDED, MAX_POPUPS=MAX_POPUPS, POPUP_BYTES=4 * POPUP_WORDS,
+                  SCORE_LANDED=SCORE_LANDED, NSHRAP=NSHRAP, SHRAP_START=SHRAP_START, MAX_POPUPS=MAX_POPUPS, POPUP_BYTES=4 * POPUP_WORDS,
                   POPUP_FRAMES=POPUP_FRAMES, POPUP_UP=POPUP_UP, P250=P250, P500=P500,
                   TRACTOR_RANGE=TRACTOR_RANGE, TRACTOR_TAN=TRACTOR_TAN, TRACTOR_BASE=TRACTOR_BASE,
                   TRACTOR_PULL=TRACTOR_PULL, TRACTOR_CAPTURE=TRACTOR_CAPTURE, CARGO_BELOW=CARGO_BELOW,

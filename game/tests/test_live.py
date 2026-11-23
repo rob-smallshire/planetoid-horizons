@@ -82,6 +82,7 @@ def test_flying(tmp_path):
     ship = ship_sprite(g, s, pose, sprites) if game.shown else None
     on_screen = OR.frame_sprites(g, rad, pose, world.humans, game, sprites, ship, OR.ship_depth(pose, s),
                                  boxes=boxes)
+    on_screen += OR.shrapnel_sprites(g, pose, game, sprites, len(on_screen))
     on_screen += OR.popup_sprites(g, pose, game, sprites, len(on_screen))
     disc_filepath = fly_aes(tmp_path)
     h = hostbuild.build(GAME_DIRPATH / "host" / "hframe.asm", tmp_path / "h2", "hframe.bin")

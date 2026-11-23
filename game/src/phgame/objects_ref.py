@@ -308,7 +308,8 @@ def frame_lines(g, rad, pose: dict, ships: list, game, ship, ground: int, boxes:
     """All the frame's lines as sent (at most cap): the terrain's, the motherships' (yellow,
     green), the ground cross (cyan, while the ship flies), the laser's beam, the tractor
     beam (cyan), the particles, each colour group after a colour marker; then the HUD's
-    (hud_ref), while it shows, the terrain then clipped below it."""
+    (hud_ref), while it shows, the terrain then clipped below it; then the palette's
+    (palette_lines)."""
     from . import hud_ref as HUD
     from . import motherships_ref as MS
     from .render_ref import render_frame
@@ -321,7 +322,39 @@ def frame_lines(g, rad, pose: dict, ships: list, game, ship, ground: int, boxes:
     groups = ([(MS.YELLOW, yellow), (MS.GREEN, green), (GR.CYAN, cross), laser_lines(g, pose, game),
                (GR.CYAN, tractor_lines(g, pose, game, ship))] + particle_lines(g, pose, game))
     hud = HUD.marked_items(HUD.hud_items(game, ship, ground, HUD.ms_centres(ships))) if game.hud else []
-    return (terrain + MS.marked(groups) + hud)[:cap]
+    return (terrain + MS.marked(groups) + hud + palette_lines(game))[:cap]
+
+
+PALETTE = 254                   # a pseudo-line (x0 PALETTE, logical, physical, 0): the host sets
+                                # that colour when it shows the frame
+
+
+def palette_lines(game) -> list:
+    """The logical colours to set as the frame is shown (game_ref.palette), as pseudo-lines."""
+    return [(PALETTE, logical, physical, 0) for logical, physical in GR.palette(game)]
+
+
+def shrapnel_sprites(g, pose: dict, game, sprites, drawn: int) -> list:
+    """The ship's shrapnel while it flies (game_ref: SHRAP_FRAMES from SHRAP_START), (left,
+    top, n): each block from where the ship died, projected, at its age times its velocity
+    (1/64ths of a pixel or row a frame) on the screen, as Planetoid's moved; unhidden,
+    unscaled, if wholly on the screen below the scanner and the list (MAX_SPRITES) has room."""
+    age = GR.SHRAP_START - game.dead
+    if not 0 <= age < GR.SHRAP_FRAMES:
+        return []
+    at = on_screen_projected(g, HR.to_camera(pose, game.shrap_at))
+    if at is None:
+        return []
+    x0, y0 = (at[0] + 8) >> 4, (at[1] + 8) >> 4
+    n = HR.SP.SHRAP_SPRITE
+    out = []
+    for vx, vy in game.shrap:
+        if drawn + len(out) >= HR.SP.MAX_SPRITES:
+            break
+        place = HR.SP.place(sprites[n], x0 + ((age * vx) >> 6), y0 + ((age * vy) >> 6))
+        if place is not None:
+            out.append((place[0], place[1], n))
+    return out
 
 
 def set_top(g, game) -> None:
