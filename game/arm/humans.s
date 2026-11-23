@@ -68,7 +68,8 @@
         .equ    HV_DRAWN, 80            @ MAX_DRAWN candidate pointers
 
         .text
-        .global human_sprites, object_sprites, effect_lines, human_states, sprite_depths, emit_line
+        .global human_sprites, object_sprites, effect_lines, popup_sprites, human_states, sprite_depths
+        .global emit_line
 
         .macro  qmul rd, ra, rb, t1, t2
         add     \t1, \ra, \rb
@@ -1280,7 +1281,7 @@ effect_lines:
         blt     x_none
         cmp     r4, #158
         bgt     x_none
-        cmp     r5, #66
+        cmp     r5, #PLAYFIELD_TOP + 2
         blt     x_none
         cmp     r5, #253
         bgt     x_none
@@ -1505,6 +1506,66 @@ screen_test:
 9:      movs    r0, #1
         ldmfd   r13!, {pc}
 
+@ popup_sprites: R10 = the context, R11 = the squares, R9 -> the sprite list,
+@ R8 -> the game's block: Planetoid's floating scores (G_POPUPS) onto the list,
+@ slot by slot, each where it appeared, unhidden and unscaled, if wholly on the
+@ screen below the scanner and the list has room (MAX_SPRITES); as
+@ objects_ref.popup_sprites. Corrupts R0-R8, R12.
+popup_sprites:
+        stmfd   r13!, {r14}
+        add     r12, r8, #G_POPUPS
+        add     r0, r12, #MAX_POPUPS * POPUP_BYTES
+        ldr     r1, =pv
+        str     r0, [r1]                @ the slots' end
+u_loop: ldr     r0, [r12, #16]          @ frames left
+        cmp     r0, #0
+        beq     u_next
+        ldr     r0, [r9]
+        cmp     r0, #MAX_SPRITES
+        bhs     u_next
+        mov     r0, r12                 @ the point (world units)
+        stmfd   r13!, {r9, r12}
+        bl      cam_point
+        bl      screen_test
+        ldmfd   r13!, {r9, r12}
+        bne     u_next
+        ldr     r4, [r12, #12]          @ the sprite: the 250 or the 500
+        add     r4, r4, #POPUP_FIRST
+        ldr     r0, =sprite_sizes
+        add     r0, r0, r4, lsl #4
+        ldmia   r0, {r0, r1, r2, r3}    @ ax ay w h
+        add     r5, r5, #8              @ its anchor, rounded to a pixel; its top left
+        rsb     r5, r0, r5, asr #4
+        add     r6, r6, #8
+        rsb     r6, r1, r6, asr #4
+        cmp     r5, #0                  @ wholly on the screen, below the scanner
+        blt     u_next
+        add     r0, r5, r2
+        cmp     r0, #160
+        bgt     u_next
+        cmp     r6, #PLAYFIELD_TOP
+        blt     u_next
+        add     r0, r6, r3
+        cmp     r0, #256
+        bgt     u_next
+        ldr     r0, [r9]                @ appended to the list
+        add     r1, r0, #1
+        str     r1, [r9]
+        add     r0, r0, r0, lsl #2
+        add     r0, r9, r0, lsl #2
+        add     r0, r0, #4
+        stmia   r0, {r5, r6}
+        add     r0, r0, #8
+        str     r4, [r0]                @ number, width, height
+        str     r2, [r0, #4]
+        str     r3, [r0, #8]
+u_next: add     r12, r12, #POPUP_BYTES
+        ldr     r0, =pv
+        ldr     r0, [r0]
+        cmp     r12, r0
+        blo     u_loop
+        ldmfd   r13!, {pc}
+
 @ R0 = a line (x0 | y0 << 8 | x1 << 16 | y1 << 24) onto the frame's lines, if
 @ there is room (as emit_run). Corrupts R1, R2.
 emit_line:
@@ -1535,6 +1596,7 @@ opt:    .space  20                      @ a point's x16 y16, then the point
 ptmp:   .space  36                      @ a point's values: the order, then 8
 stmp:   .space  20
 ev:     .space  28                      @ effect_lines' variables
+pv:     .space  4                       @ popup_sprites': the slots' end
 exu:    .space  12
 etp:    .space  12
 etq:    .space  12

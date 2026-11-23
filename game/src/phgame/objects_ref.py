@@ -209,6 +209,24 @@ def frame_sprites(g, rad, pose: dict, humans: list, game, sprites, ship=None, zs
     return [sp for _, sp in pairs] + ([ship] if ship is not None else [])
 
 
+def popup_sprites(g, pose: dict, game, sprites, drawn: int) -> list:
+    """Planetoid's floating scores (game.popups), (left, top, n), slot by slot, after the
+    frame's other sprites (drawn of them): each where it appeared, unhidden and unscaled,
+    if wholly on the screen below the scanner and the list (MAX_SPRITES) has room."""
+    out = []
+    for p in game.popups:
+        if p[4] == 0 or drawn + len(out) >= HR.SP.MAX_SPRITES:
+            continue
+        at = on_screen_projected(g, HR.to_camera(pose, p[:3]))
+        if at is None:
+            continue
+        n = HR.SP.POPUP_FIRST + p[3]
+        place = HR.SP.place(sprites[n], (at[0] + 8) >> 4, (at[1] + 8) >> 4)
+        if place is not None:
+            out.append((place[0], place[1], n))
+    return out
+
+
 # ---- the lines after the terrain and the motherships': the ground cross and the particles
 
 CROSS_UP = round(0.003 * HR.S)  # the cross's test point, above the ground
@@ -230,7 +248,7 @@ def cross_lines(g, rad, pose: dict, ship, ground: int, boxes: Boxes) -> list:
     if not visible_point(rad, pose, top, px16, py16, boxes.get()):
         return []
     x, y = (at[0] + 8) >> 4, (at[1] + 8) >> 4
-    if not (1 <= x <= 158 and 66 <= y <= 253):
+    if not (1 <= x <= 158 and HR.SP.PLAYFIELD_TOP + 2 <= y <= 253):
         return []
     return [(x - 1, y, x + 1, y), (x, y - 2, x, y + 2)]
 

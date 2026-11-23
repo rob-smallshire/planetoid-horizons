@@ -111,7 +111,15 @@ game_frame:
         ldr     r0, [r12, #G_HUD]
         eor     r0, r0, #1
         str     r0, [r12, #G_HUD]
-1:      ldr     r0, =gv                 @ the ship
+1:      add     r0, r12, #G_POPUPS      @ the score popups age
+        mov     r1, #MAX_POPUPS
+3:      ldr     r2, [r0, #16]
+        subs    r2, r2, #1
+        strge   r2, [r0, #16]
+        add     r0, r0, #POPUP_BYTES
+        subs    r1, r1, #1
+        bne     3b
+        ldr     r0, =gv                 @ the ship
         ldr     r0, [r0, #GV_FLIGHT]
         cmp     r0, #0
         blne    ship_frame
@@ -317,6 +325,11 @@ ship_frame:
         ldr     r1, [r12, #G_SAVED]
         add     r1, r1, #1
         str     r1, [r12, #G_SAVED]
+        stmfd   r13!, {r0, r3}          @ its 500
+        mov     r0, r2
+        mov     r1, #P500
+        bl      popup
+        ldmfd   r13!, {r0, r3}
         .irp    c, 0, 4, 8              @ its burst on the ground
         ldr     r1, [r3, #\c]
         qmul    r1, r1, r0, r4, r5
@@ -904,7 +917,8 @@ human_rel:
         mov     pc, r14
 
 @ R0 = a human in the tractor beam: reeled in, held in the ship's frame; cargo
-@ when near (+250); falling if the ship no longer flies. Corrupts R0-R10.
+@ when near (+500, and its popup); falling if the ship no longer flies.
+@ Corrupts R0-R10.
 human_reeled:
         stmfd   r13!, {r8, r14}
         mov     r10, r0
@@ -1008,6 +1022,9 @@ human_reeled:
         ldr     r0, [r12, #G_SCORE]
         add     r0, r0, #SCORE_CAUGHT
         str     r0, [r12, #G_SCORE]
+        mov     r0, r10                 @ its 500
+        mov     r1, #P500
+        bl      popup
         ldmfd   r13!, {r8, pc}
         .ltorg
 
@@ -1067,7 +1084,44 @@ human_falls:
         str     r2, [r1, r8, lsl #2]
         add     r1, r12, #G_HR
         str     r0, [r1, r8, lsl #2]
+        ldr     r1, [r12, #G_SCORE]     @ 250, and its popup
+        add     r1, r1, #SCORE_LANDED
+        str     r1, [r12, #G_SCORE]
+        mov     r0, r8
+        mov     r1, #P250
+        bl      popup
         ldmfd   r13!, {r8, r9, pc}
+
+@ R0 = a human, R1 = the kind (P250, P500): Planetoid's floating score, POPUP_UP
+@ above the human, into the first free slot (none free: none), as
+@ game_ref.popup. Corrupts R0-R7.
+popup:
+        add     r2, r12, #G_POPUPS
+        add     r3, r2, #MAX_POPUPS * POPUP_BYTES
+1:      ldr     r4, [r2, #16]
+        cmp     r4, #0
+        beq     2f
+        add     r2, r2, #POPUP_BYTES
+        cmp     r2, r3
+        blo     1b
+        mov     pc, r14
+2:      str     r1, [r2, #12]
+        mov     r4, #POPUP_FRAMES
+        str     r4, [r2, #16]
+        add     r4, r12, #G_HR          @ a = its height + POPUP_UP, world units
+        ldr     r4, [r4, r0, lsl #2]
+        mov     r4, r4, asr #4
+        add     r4, r4, #POPUP_UP
+        add     r5, r12, #G_HD          @ the point: d a >> 14
+        add     r5, r5, r0, lsl #3
+        add     r5, r5, r0, lsl #2
+        .irp    c, 0, 4, 8
+        ldr     r6, [r5, #\c]
+        qmul    r6, r6, r4, r7, r3
+        mov     r6, r6, asr #14
+        str     r6, [r2, #\c]
+        .endr
+        mov     pc, r14
 
 @ R0 -> a burst (g_bursts), R4 R5 R6 = a point (world units): its particles from
 @ there (sixteenths), as game_ref.explode. Corrupts R0-R8.

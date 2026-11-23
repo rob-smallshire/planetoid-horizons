@@ -32,6 +32,7 @@ R1DATA    = &FEE1
 R2STATUS  = &FEE2
 R2DATA    = &FEE3
 ACCCON    = &FE34
+ULA_PALETTE = &FE21
 OSWORD    = &FFF1
 OSBYTE    = &FFF4
 
@@ -129,8 +130,25 @@ INCLUDE "sprite.asm"
         LDA vs_last : SEC : SBC VSYNC_COUNT : CMP #FRAME_VSYNCS : BCC nc
         LDA VSYNC_COUNT : STA vs_last
         LDA ACCCON : EOR #&05 : STA ACCCON               \ flip: show what we drew
+        JSR rotate_colours
         JSR send_keys
         JMP frame
+
+\ Planetoid's rotating colours (docs/planetoid-score-popups.md), for its floating 250 and
+\ 500: logical colours 9, 10, 11 (Planetoid's 1, 2, 3) take red, yellow and blue, each one
+\ on from the last; each frame they start two on (a step every frame: Planetoid's every
+\ 4th at 50 Hz). Three writes to the ULA's palette: logical << 4 | physical EOR 7.
+.rotate_colours
+        LDX rot_i
+        LDA #&90 : STA rot_l
+.rc1    LDA rot_colours,X : EOR #7 : ORA rot_l : STA ULA_PALETTE
+        INX : CPX #3 : BCC rc2 : LDX #0
+.rc2    LDA rot_l : CLC : ADC #&10 : STA rot_l
+        CMP #&C0 : BCC rc1
+        LDA rot_i : CLC : ADC #2 : CMP #3 : BCC rc3 : SBC #3
+.rc3    STA rot_i
+        RTS
+.rot_colours EQUB 1, 3, 4           \ red, yellow, blue (Planetoid's RotColour)
 
 .finish
         LDA ACCCON : AND #&FA : STA ACCCON               \ show and write main
@@ -160,6 +178,8 @@ INCLUDE "sprite.asm"
 .key_codes                      \ bit 0 up: Z X K M Space C L H (negative INKEY codes)
         EQUB 256 - 98, 256 - 67, 256 - 71, 256 - 102, 256 - 99, 256 - 83, 256 - 87, 256 - 85
 .vs_last EQUB 0                 \ the vsync count at the last flip
+.rot_i  EQUB 0                  \ the rotating colours' start (0-2)
+.rot_l  EQUB 0                  \ (the logical colour being set, << 4)
 .k_i    EQUB 0
 .k_mask EQUB 0
 

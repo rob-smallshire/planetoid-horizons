@@ -666,7 +666,7 @@ function updateHumans() {
       for (let i = 0; i < 3; i++) k[i] *= d0 > 0 ? d1 / d0 : 0;
       const np = add(mul(s.u, s.alt), add(mul(s.h, k[0]), add(mul(side, k[1]), mul(s.u, k[2]))));
       h.r = len(np); h.d = mul(np, 1 / h.r);
-      if (d1 < TRACTOR.capture) { h.state = 'cargo'; s.cargo = h; G.score += 250; }
+      if (d1 < TRACTOR.capture) { h.state = 'cargo'; s.cargo = h; G.score += CLASSIC ? 250 : 500; }  // Planetoid's 500
     } else if (h.state === 'falling') {
       const ground = terrainR(h.d);
       if (s.dead <= 0 && !s.cargo && inTractorCone(s, mul(h.d, h.r))) {
@@ -678,7 +678,7 @@ function updateHumans() {
       h.v = Math.min(HUMAN.fallTerminal, h.v + HUMAN.fallAccel * DT); h.r -= h.v * DT;
       if (h.r <= ground) {
         if ((h.dropFrom ?? h.r) - ground > HUMAN.safeDrop) { h.state = 'lost'; G.lost += 1; explode(mul(h.d, ground), [YELLOW, MAGENTA], 6, 0.04); }
-        else { h.state = 'ground'; h.r = ground; }
+        else { h.state = 'ground'; h.r = ground; if (!CLASSIC) G.score += 250; }  // Planetoid's 250: landed safely
       }
     } else if (h.state === 'cargo') { h.d = s.u; h.r = s.alt - 0.025; }
   }

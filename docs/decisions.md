@@ -2,6 +2,18 @@
 
 A log of decisions taken, newest first, with the evidence behind them.
 
+## 2026-11-23: Planetoid's scoring and its floating 250 and 500
+
+The user: "we really are making Planetoid in 3D". The scoring becomes Planetoid's
+([planetoid-score-popups.md](planetoid-score-popups.md)): 500 for a human caught in flight
+(the prototype 250), 500 for one set down, 250 for one landing safely by itself (the
+prototype nothing). Each shows Planetoid's own image, unaltered but for its colours: its
+digits' logical colours 1-3 become 9-11 (the game's 0-7 are fixed, the terrain being 1),
+which the host rotates through red, yellow and blue a step a frame, as Planetoid did every
+4th of its 50. Planetoid's popups drift at half the ship's speed in screen space; here they
+stay where they appeared (the user), 0.03 R above the human, unscaled and unhidden, for 40
+frames (Planetoid's 3.2 s), at most three (Planetoid's slots), drawn after the ship.
+
 ## 2026-11-23: the ship's sprites from a 3D model, across sideways RAM banks
 
 The ship's sprites were drawn by hand as arrowheads. Now they are rendered offline from a 3D

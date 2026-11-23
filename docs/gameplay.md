@@ -119,14 +119,14 @@ circles. There are no global directions.
 * Released from a destroyed raider, a human drifts down slowly rather than
   falling under the bombs' gravity: it accelerates at 0.1 R/s² to a terminal
   0.06 R/s (about 4 s from 0.2 R up, 11 s from 0.65 R). It survives landing
-  if dropped from less than 0.12 R above the ground; otherwise it dies unless
-  caught.
+  if dropped from less than 0.12 R above the ground (+250); otherwise it dies
+  unless caught.
 * **Tractor beam**: a cone under the ship, 0.15 R deep, 30° half-angle, 0.02 R
   radius at its top. A falling human inside it is locked irrevocably: it is
   held in the ship's frame (forward, side and up offsets) and reeled in at
   0.2 R/s whatever the ship does; only the ship's destruction releases it.
   (In world space the ship at full speed outran the pull.) It is drawn as a
-  dotted cyan beam. On contact (within 0.03 R) the human becomes cargo: +250.
+  dotted cyan beam. On contact (within 0.03 R) the human becomes cargo: +500.
 * **Delivery**: fly with cargo to within 0.06 R of the ground: the human is
   set down there. +500.
 
@@ -244,12 +244,21 @@ Raiders pursue their mission and ignore the player.
 
 ## Scoring
 
+Acornsoft Planetoid's (the user: "we really are making Planetoid in 3D";
+[planetoid-score-popups.md](planetoid-score-popups.md)); `?cam=classic`: the
+prototype's first, 250 for a catch and nothing for a safe landing.
+
 | Event | Points |
 |---|---|
 | Raider destroyed | 150 |
-| Falling human caught | 250 |
+| Falling human caught | 500 |
 | Human delivered | 500 |
+| Human lands safely by itself | 250 |
 | Mothership destroyed | 1000 |
+
+In the game each of the humans' three shows Planetoid's own floating "500" or
+"250" (10 x 8 pixels, the digits' colours rotating through red, yellow and
+blue each frame), fixed where it appeared, for 3.2 s (at most three at once).
 
 ## Differences from the brief
 

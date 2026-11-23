@@ -55,7 +55,7 @@ def load(filepath: Path = SPRITES_FILEPATH) -> dict:
 
 
 def trimmed(entry: dict) -> Sprite:
-    rows = [[int(c) for c in row] for row in entry["px"]]
+    rows = [[c if isinstance(c, int) else int(c) for c in row] for row in entry["px"]]
     ys = [j for j, row in enumerate(rows) if any(row)]
     xs = [i for i in range(entry["w"]) if any(row[i] for row in rows)]
     x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
@@ -69,17 +69,46 @@ def ship_sprites(data: dict | None = None) -> list[Sprite]:
     return [trimmed(data["ship3d"][v][r]) for v in range(VIEWS * PITCHES) for r in range(ROTATIONS)]
 
 
+# Acornsoft Planetoid's floating scores, img250 and img500 (e00.asm &10BE, &10CE: 10 x 8 MODE 2
+# pixels; docs/planetoid-score-popups.md), unaltered but for their colours: each digit's
+# logical colour 1, 2 or 3 is here 9, 10 or 11 (A, B), which the host rotates through
+# red, yellow and blue as Planetoid did 1-3 (the game's 0-7 are fixed: the terrain is 1).
+POPUP_IMAGES = {
+    "250": ["..........", "..........", ".BBBAAA999", "...BA..9.9", ".BBBAAA9.9", ".B....A9.9",
+            ".BBBAAA999", ".........."],
+    "500": ["..........", "..........", "AAA999BBB.", "A..9.9B.B.", "AAA9.9B.B.", "..A9.9B.B.",
+            "AAA999BBB.", ".........."],
+}
+POPUP_COLOURS = (9, 10, 11)
+
+
+def popup_sprites() -> list[Sprite]:
+    """The 250 and the 500 (game_ref.P250, P500), anchored at their middle."""
+    out = []
+    for name in ("250", "500"):
+        sp = trimmed({"w": 10, "h": 8, "ax": 0, "ay": 0,
+                      "px": [[int(c, 16) for c in row.replace(".", "0")] for row in POPUP_IMAGES[name]]})
+        sp.ax, sp.ay = sp.w // 2, sp.h // 2
+        out.append(sp)
+    return out
+
+
 def game_sprites(data: dict | None = None) -> list[Sprite]:
     """Every sprite the game draws, by number: the ship's 45 (0-44), the humans' 15 (45-59:
     size step (4, 6, 8 rows) * 5 + rotation), the raiders' 25 (60-84: the first five of
-    their six size steps; the sixth's variants overflow the host's 256 bytes)."""
+    their six size steps; the sixth's variants overflow the host's 256 bytes), the score
+    popups' 2 (85, 86: 250, 500)."""
     data = data or load()
     return (ship_sprites(data) + [trimmed(data["human"][k][r]) for k in range(3) for r in range(ROTATIONS)]
-            + [trimmed(data["raider"][k][r]) for k in range(5) for r in range(ROTATIONS)])
+            + [trimmed(data["raider"][k][r]) for k in range(5) for r in range(ROTATIONS)] + popup_sprites())
+
+
+POPUP_FIRST = SHIP_COUNT + 15 + 25
+MAX_SPRITES = 32                # a frame's sprites, at most (live.s sprites, host/hframe.asm)
 
 
 def mode2_bits(c: int, left: bool) -> int:
-    c &= 7  # 8 is opaque black: colour 0, but not transparent
+    c = 0 if c == 8 else c  # 8 is opaque black: colour 0, but not transparent; 9-15 logical colours
     b = ((c & 8) << 4) | ((c & 4) << 3) | ((c & 2) << 2) | ((c & 1) << 1)
     return b if left else b >> 1
 
@@ -162,7 +191,7 @@ def draw(pixels: dict, sp: Sprite, left: int, top: int) -> None:
     for j, row in enumerate(sp.px):
         for i, c in enumerate(row):
             if c:
-                pixels[(left + i, top + j)] = c & 7
+                pixels[(left + i, top + j)] = 0 if c == 8 else c
 
 
 

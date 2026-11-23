@@ -12,6 +12,10 @@ rates doubled a step), with these differences:
 * Randomness is a xorshift generator (no multiply on the ARM).
 * A raider's ground is looked up every third frame (the terrain radius is 0.4 ms on the ARM).
 * At most MAX_PARTICLES explosion particles at once.
+* Scoring is Acornsoft Planetoid's (the user: "we really are making Planetoid in 3D";
+  docs/planetoid-score-popups.md): 500 for a human caught in flight, 500 for one set down,
+  250 for one landing safely by itself; each with Planetoid's floating "500" or "250"
+  (popups, at most MAX_POPUPS, fixed where they appear, POPUP_FRAMES long).
 * The laser stops at terrain found by LASER_SAMPLES exact inside tests along it, then
   LASER_REFINE halvings (the prototype marches in 0.008 R steps); it fires every
   LASER_COOL frames at most (0.24 s, the prototype 0.2 s).
@@ -63,7 +67,8 @@ FALL_ACCEL = round(0.1 * FRAME_DT * FRAME_DT * A16)   # A16 a frame, a frame
 FALL_TERMINAL = round(0.06 * FRAME_DT * A16)
 SAFE_DROP = round(0.12 * A16)    # a human dropped from higher dies on landing
 SCORE_RAIDER = 150
-SCORE_CAUGHT = 250
+SCORE_CAUGHT = 500             # Planetoid's (the prototype 250)
+SCORE_LANDED = 250             # a human landing safely by itself (Planetoid's; the prototype none)
 SCORE_DELIVERED = 500
 TRACTOR_RANGE = round(0.15 * S)  # the tractor beam: a cone under the ship this deep (world units),
 TRACTOR_TAN = round(math.tan(math.radians(30)) * (1 << 14))  # this wide (1.14),
@@ -85,6 +90,11 @@ LASER_REFINE = 3                 # halvings towards the first inside
 LASER_HIT2 = round(0.03 * S) ** 2
 
 MAX_PARTICLES = 48
+MAX_POPUPS = 3                   # Planetoid's: three slots (shared there with bullets)
+POPUP_WORDS = 5                  # x, y, z (world units), kind, frames left
+POPUP_FRAMES = 40                # 3.2 s: Planetoid's 160 frames at 50 Hz
+POPUP_UP = round(0.03 * S)       # above the human (Planetoid's: 8 units)
+P250, P500 = 0, 1
 RED, GREEN_C, YELLOW, BLUE, MAGENTA, CYAN, WHITE = 1, 2, 3, 4, 5, 6, 7
 SHIP_BURST = ((WHITE, YELLOW, MAGENTA, RED), 30, round(0.2 * FRAME_DT * A16))
 RAIDER_BURST = ((GREEN_C, YELLOW, WHITE), 16, round(0.12 * FRAME_DT * A16))
@@ -145,6 +155,7 @@ class Game:
     prev_keys: int = 0
     raiders: list = field(default_factory=list)
     particles: list = field(default_factory=list)   # [x, y, z, vx, vy, vz, life, colour]
+    popups: list = field(default_factory=list)      # [x, y, z, kind, frames left]
 
 
 def xorshift(x: int) -> int:
@@ -216,7 +227,8 @@ def new_game(world: World, seed: int = 0x2545F491) -> Game:
     g = Game(rng=seed, humans=[GROUND] * n, hd=[tuple(h.d) for h in world.humans],
              hr=[h.r * 16 for h in world.humans], hv=[0] * n, hdrop=[0] * n, hk=[(0, 0, 0)] * n,
              raiders=[Raider() for _ in range(MAX_RAIDERS)],
-             particles=[[0] * 8 for _ in range(MAX_PARTICLES)])
+             particles=[[0] * 8 for _ in range(MAX_PARTICLES)],
+             popups=[[0] * POPUP_WORDS for _ in range(MAX_POPUPS)])
     g.spawn = [rand_range(g, *FIRST_SPAWN) for _ in world.ms_dirs]
     for m in range(len(world.ms_dirs)):
         spawn(g, world, m)
@@ -264,6 +276,9 @@ def game_frame(g: Game, world: World, ship=None, ground: int = 0, keys: int = 0)
     if keys & KEY_HUD and not g.prev_keys & KEY_HUD:
         g.hud ^= 1
     g.prev_keys = keys
+    for p in g.popups:
+        if p[4] > 0:
+            p[4] -= 1
     if ship is not None:
         ship_frame(g, world, ship, ground, keys)
     for m in range(len(world.ms_dirs)):
@@ -330,6 +345,7 @@ def ship_frame(g: Game, world: "World", ship, ground: int, keys: int) -> None:
             g.score += SCORE_DELIVERED
             g.saved += 1
             explode(g, [m16(c, ground) >> 14 << 4 for c in g.hd[i]], *DELIVERY_BURST)
+            popup(g, i, P500)
 
 
 def inside_terrain(world: "World", x) -> bool:
@@ -442,7 +458,7 @@ def in_tractor(ship, i: int, g: Game) -> bool:
 
 def human_reeled(g: Game, ship, i: int) -> None:
     """A human in the tractor beam: held in the ship's frame and reeled in; caught as cargo
-    within TRACTOR_CAPTURE (+250); let fall if the ship is destroyed."""
+    within TRACTOR_CAPTURE (+500, and its popup); let fall if the ship is destroyed."""
     if ship is None or not flying(g):
         g.humans[i] = FALLING
         g.hdrop[i] = g.hr[i]
@@ -463,6 +479,17 @@ def human_reeled(g: Game, ship, i: int) -> None:
         g.humans[i] = CARGO
         g.cargo = i
         g.score += SCORE_CAUGHT
+        popup(g, i, P500)
+
+
+def popup(g: Game, i: int, kind: int) -> None:
+    """Planetoid's floating score, POPUP_UP above human i, into the first free slot (none
+    free: none, as in Planetoid)."""
+    for p in g.popups:
+        if p[4] == 0:
+            a = (g.hr[i] >> 4) + POPUP_UP
+            p[0:5] = [m16(c, a) >> 14 for c in g.hd[i]] + [kind, POPUP_FRAMES]
+            return
 
 
 def kill_raider(g: Game, r: Raider) -> None:
@@ -489,6 +516,8 @@ def human_falls(g: Game, world: World, i: int) -> None:
         else:
             g.humans[i] = MOVED
             g.hr[i] = ground
+            g.score += SCORE_LANDED
+            popup(g, i, P250)
 
 
 def explode(g: Game, p16, colours, n: int, base: int) -> None:
@@ -601,7 +630,8 @@ def section(after: int) -> int:
 
 BLOCK["RAIDERS"] = section(BLOCK["HK"] + 12 * NHUMANS)
 BLOCK["PARTICLES"] = section(BLOCK["RAIDERS"] + 4 * RAIDER_WORDS * MAX_RAIDERS)
-BLOCK_BYTES = BLOCK["PARTICLES"] + 4 * PARTICLE_WORDS * MAX_PARTICLES
+BLOCK["POPUPS"] = section(BLOCK["PARTICLES"] + 4 * PARTICLE_WORDS * MAX_PARTICLES)
+BLOCK_BYTES = BLOCK["POPUPS"] + 4 * POPUP_WORDS * MAX_POPUPS
 assert all(arm_immediate(v) for v in BLOCK.values())
 
 
@@ -615,6 +645,9 @@ def block_words(g: Game) -> list[int]:
         out += [r.state, *r.d, r.alt, r.target, r.carrying, r.phase, r.ground, *r.wander]
     out += [0] * (BLOCK["PARTICLES"] // 4 - len(out))
     for p in g.particles:
+        out += p
+    out += [0] * (BLOCK["POPUPS"] // 4 - len(out))
+    for p in g.popups:
         out += p
     return out
 
@@ -639,6 +672,10 @@ def game_from_words(words: list[int]) -> Game:
     for _ in range(MAX_PARTICLES):
         g.particles.append(list(words[k:k + PARTICLE_WORDS]))
         k += PARTICLE_WORDS
+    k = at("POPUPS")
+    for _ in range(MAX_POPUPS):
+        g.popups.append(list(words[k:k + POPUP_WORDS]))
+        k += POPUP_WORDS
     return g
 
 
@@ -668,6 +705,8 @@ def write_asm_tables(dirpath, world: World) -> None:
                   FL_LANDED=_F().BLOCK["LANDED"],
                   GROUND=GROUND, CARRIED=CARRIED, LOST=LOST, FALLING=FALLING, MOVED=MOVED, TRACTOR=TRACTOR,
                   CARGO=CARGO, SCORE_CAUGHT=SCORE_CAUGHT, SCORE_DELIVERED=SCORE_DELIVERED,
+                  SCORE_LANDED=SCORE_LANDED, MAX_POPUPS=MAX_POPUPS, POPUP_BYTES=4 * POPUP_WORDS,
+                  POPUP_FRAMES=POPUP_FRAMES, POPUP_UP=POPUP_UP, P250=P250, P500=P500,
                   TRACTOR_RANGE=TRACTOR_RANGE, TRACTOR_TAN=TRACTOR_TAN, TRACTOR_BASE=TRACTOR_BASE,
                   TRACTOR_PULL=TRACTOR_PULL, TRACTOR_CAPTURE=TRACTOR_CAPTURE, CARGO_BELOW=CARGO_BELOW,
                   DELIVER=DELIVER,

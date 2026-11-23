@@ -33,4 +33,8 @@ effects_done:
 hud_entry:
         bl      hud_lines
 hud_done:
+
+popups_entry:
+        bl      popup_sprites
+popups_done:
         mov     r0, r0
