@@ -52,3 +52,25 @@ def test_the_sprite_files_fit_sideways_ram():
     assert len(files) <= len(BANKS) and all(len(f) <= BANK_BYTES for f in files)
     assert len(files) > 1                   # (the banks really are used)
     assert LOAD_ADDRESS == SPRITE_TABLE
+
+
+def test_the_ships_sprites_are_whole():
+    """Each of the ship's sprites is one 4-connected set of pixels without holes (the user:
+    edge-on parts must not break off or open up; labs shipmodel._solid sees to it)."""
+    def flood(starts, ok, h, w):
+        seen, stack = set(starts), list(starts)
+        while stack:
+            j, i = stack.pop()
+            for y, x in ((j - 1, i), (j + 1, i), (j, i - 1), (j, i + 1)):
+                if 0 <= y < h and 0 <= x < w and (y, x) not in seen and ok(y, x):
+                    seen.add((y, x))
+                    stack.append((y, x))
+        return seen
+    for n, sp in enumerate(game_sprites()[:SHIP_COUNT]):
+        h, w = sp.h, sp.w
+        on = {(j, i) for j in range(h) for i in range(w) if sp.px[j][i]}
+        assert flood([min(on)], lambda y, x: (y, x) in on, h, w) == on, n
+        border = [(j, i) for j in range(h) for i in range(w)
+                  if (j in (0, h - 1) or i in (0, w - 1)) and (j, i) not in on]
+        outside = flood(border, lambda y, x: (y, x) not in on, h, w)
+        assert len(on) + len(outside) == h * w, n

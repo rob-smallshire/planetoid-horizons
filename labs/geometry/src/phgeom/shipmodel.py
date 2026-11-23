@@ -19,7 +19,9 @@ Units are the original's MODE 2 rows: x forward from the tail (0) to the nose
 A sprite is rendered by flat colours and a z-buffer, supersampled within each
 MODE 2 pixel (2.13 rows wide by one tall) and resolved to the colour covering
 most of it (the lights counted more heavily, so the strip survives at sprite
-sizes), transparent where less than COVER of it is covered.
+sizes), transparent where less than COVER of it is covered; but each sprite is one
+4-connected set without holes (thin parts seen edge-on, as the wings from just below,
+stay joined: the user).
 """
 
 from __future__ import annotations
@@ -67,6 +69,13 @@ def model() -> list[tuple[list[tuple[float, float, float]], int]]:
     sections = [(1.8, 1.6, 3.2, 1.6, 0.0), (15.0, 1.35, 2.8, 1.4, 0.0), (17.0, 1.25, 2.7, 1.35, 0.0),
                 (19.2, 1.1, 2.55, 1.3, 0.0), (21.4, 0.9, 2.35, 1.2, 0.0), (23.5, 0.65, 2.0, 1.05, 0.0)]
     nose = (25.6, 0.0, 0.6)
+    # ahead of the wings' roots (x 15) the nose is shortened by NOSE_LENGTH and narrowed
+    # towards its point by NOSE_TAPER (the user: a long, square nose, pitched up)
+    def nosed(x):
+        return 15.0 + (x - 15.0) * NOSE_LENGTH if x > 15.0 else x
+    sections = [(nosed(x), w * (1 - (1 - NOSE_TAPER) * max(0.0, x - 15.0) / 10.6), t, c, b_)
+                for x, w, t, c, b_ in sections]
+    nose = (nosed(nose[0]), nose[1], nose[2])
     upper = [WHITE, WHITE, RED, YELLOW, GREEN, WHITE]   # the top and upper sides, segment by segment
 
     def ring(sec):
@@ -127,6 +136,71 @@ def model() -> list[tuple[list[tuple[float, float, float]], int]]:
     return polys
 
 
+NOSE_LENGTH, NOSE_TAPER = 0.8, 0.6
+X_ALIGN = 0.5                            # pixels: 0.5 centres the ship on a pixel (a point at the nose)
+def _components(on: np.ndarray) -> int:
+    """The number of 4-connected sets of on pixels (a pixel joined to another only at a
+    corner looks apart, MODE 2's pixels being twice as wide as tall)."""
+    seen = np.zeros_like(on)
+    h, w = on.shape
+    n = 0
+    for j0, i0 in zip(*np.nonzero(on)):
+        if seen[j0, i0]:
+            continue
+        n += 1
+        stack = [(j0, i0)]
+        seen[j0, i0] = True
+        while stack:
+            j, i = stack.pop()
+            for y, x in ((j - 1, i), (j + 1, i), (j, i - 1), (j, i + 1)):
+                if 0 <= y < h and 0 <= x < w and on[y, x] and not seen[y, x]:
+                    seen[y, x] = True
+                    stack.append((y, x))
+    return n
+
+
+def _holes(on: np.ndarray) -> np.ndarray:
+    """The off pixels not 4-connected to the border through off pixels."""
+    h, w = on.shape
+    outside = np.zeros_like(on)
+    stack = [(j, i) for j in range(h) for i in (0, w - 1)] + [(j, i) for i in range(w) for j in (0, h - 1)]
+    stack = [(j, i) for j, i in stack if not on[j, i]]
+    for j, i in stack:
+        outside[j, i] = True
+    while stack:
+        j, i = stack.pop()
+        for y, x in ((j - 1, i), (j + 1, i), (j, i - 1), (j, i + 1)):
+            if 0 <= y < h and 0 <= x < w and not on[y, x] and not outside[y, x]:
+                outside[y, x] = True
+                stack.append((y, x))
+    return ~on & ~outside
+
+
+def _solid(cover: np.ndarray) -> np.ndarray:
+    """The pixels drawn: those COVER covered; then, while they fall apart, the most covered
+    pixel beside them that joins two of their sets (down to any coverage at all); then the
+    holes filled. One set, no holes: thin parts seen edge-on stay joined."""
+    on = cover >= COVER
+    h, w = on.shape
+    while _components(on) > 1:
+        n = _components(on)
+        best = None
+        for j, i in zip(*np.nonzero(~on & (cover > 0))):
+            trial = on.copy()
+            trial[j, i] = True
+            if _components(trial) < n and (best is None or cover[j, i] > cover[best]):
+                best = (j, i)
+        if best is None:                      # no one pixel joins two: the most covered beside them
+            near = [(j, i) for j, i in zip(*np.nonzero(~on & (cover > 0)))
+                    if any(0 <= y < h and 0 <= x < w and on[y, x]
+                           for y, x in ((j - 1, i), (j + 1, i), (j, i - 1), (j, i + 1)))]
+            if not near:
+                break
+            best = max(near, key=lambda p: cover[p])
+        on[best] = True
+    return on | _holes(on)
+
+
 CENTRE = (12.0, 0.0, 1.5)                # the anchor: where the ship's point is
 
 
@@ -159,7 +233,7 @@ def render(elev_deg: float, pitch_deg: float = 0.0, roll_deg: float = 0.0, scale
         for v in verts:
             q = _rot(v, math.radians(roll_deg), math.radians(pitch_deg))
             q = tuple(c * scale for c in q)
-            sx = sum(a * b for a, b in zip(q, right)) / PIXEL_ASPECT
+            sx = sum(a * b for a, b in zip(q, right)) / PIXEL_ASPECT + X_ALIGN
             sy = -sum(a * b for a, b in zip(q, up))
             d = sum(a * b for a, b in zip(q, fwd))
             pts.append((sx, sy, d))
@@ -190,17 +264,23 @@ def render(elev_deg: float, pitch_deg: float = 0.0, roll_deg: float = 0.0, scale
         win = inside & (d < zb - 1e-6)
         zb[win] = d[win]
         col[j0:j1, i0:i1][win] = colour
-    out = np.zeros((h, w), np.uint8)
+    cover = np.zeros((h, w))
+    best = np.zeros((h, w), np.uint8)
     for j in range(h):
         for i in range(w):
             cell = col[j * SUB:(j + 1) * SUB, i * SUB:(i + 1) * SUB]
             n = np.bincount(cell.ravel(), minlength=8).astype(float)
-            if n[1:].sum() < COVER * SUB * SUB:
-                continue
+            cover[j, i] = n[1:].sum() / (SUB * SUB)
             for k, wgt in LIGHT_WEIGHT.items():
                 n[k] *= wgt
             n[0] = 0
-            out[j, i] = int(np.argmax(n))
+            best[j, i] = int(np.argmax(n))
+    on = _solid(cover)
+    out = np.where(on, best, 0).astype(np.uint8)
+    for j, i in zip(*np.nonzero(on & (cover == 0))):        # a hole filled: its neighbours' colour
+        near = [out[y, x] for y, x in ((j - 1, i), (j + 1, i), (j, i - 1), (j, i + 1))
+                if 0 <= y < h and 0 <= x < w and out[y, x]]
+        out[j, i] = max(set(near), key=near.count) if near else WHITE
     ax_, ay_ = -x0, -y0
     rows = np.where(out.any(axis=1))[0]
     cols = np.where(out.any(axis=0))[0]
