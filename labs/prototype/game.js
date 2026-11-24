@@ -761,16 +761,39 @@ function drawBeams() {
   }
 }
 // the motherships in space: hit at the lower apex
+// (the weak spot first; otherwise the hull, an octahedron: the beam's closest approach to the
+// centre inside it, |a| + |b| + |c| <= MOTHERSHIP_HALF in its own axes; hull: true, no harm)
 function hitMothership(start, dir, L) {
   if (G.phase !== 'space') return null;
-  let best = null, bestT = Infinity;
+  let best = null, bestT = Infinity, hull = false;
   for (const m of G.motherships) {
     if (m.hp <= 0) continue;
     const p = apexOf(m), t = dot(sub(p, start), dir);
-    if (t < 0 || t > L) continue;
-    if (len(sub(p, add(start, mul(dir, t)))) < SPACE.apexHit && t < bestT) { best = m; bestT = t; }
+    if (t >= 0 && t <= L && len(sub(p, add(start, mul(dir, t)))) < SPACE.apexHit && t < bestT) { best = m; bestT = t; hull = false; continue; }
+    const c = mul(m.d, MOTHERSHIP_ALT), tc = dot(sub(c, start), dir);
+    if (tc < 0 || tc > L || tc >= bestT) continue;
+    const q = sub(add(start, mul(dir, tc)), c), e1 = tangent(cross(m.d, [0, 0, 1]), m.d), e2 = cross(m.d, e1);
+    if (Math.abs(dot(q, m.d)) + Math.abs(dot(q, e1)) + Math.abs(dot(q, e2)) <= MOTHERSHIP_HALF) { best = m; bestT = tc; hull = true; }
   }
-  return best ? { m: best, t: bestT } : null;
+  return best ? { m: best, t: bestT, hull } : null;
+}
+
+// The prototype's stand-ins for the game's sounds (the BBC's are Planetoid's, and its clunk)
+let actx = null;
+function sfx(kind) {
+  try {
+    actx = actx || new AudioContext();
+    const t0 = actx.currentTime, g = actx.createGain(); g.connect(actx.destination);
+    if (kind === 'clunk') {                      // a dull cowbell: two squares, quickly gone
+      g.gain.setValueAtTime(0.12, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.25);
+      for (const f of [540, 800]) { const o = actx.createOscillator(); o.type = 'square'; o.frequency.value = f; o.connect(g); o.start(t0); o.stop(t0 + 0.25); }
+    } else {                                     // an explosion: noise, falling away
+      const n = actx.sampleRate * 0.5, b = actx.createBuffer(1, n, actx.sampleRate), d = b.getChannelData(0);
+      for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+      const src = actx.createBufferSource(); src.buffer = b; src.connect(g);
+      g.gain.setValueAtTime(0.3, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.5); src.start(t0);
+    }
+  } catch (e) { /* no audio */ }
 }
 
 // A destroyed mothership's wreck: its octahedron's 12 edges (as the game draws it: the middle
@@ -1033,7 +1056,8 @@ function fireLaser() {
   const ms = hitMothership(start, dir, L);
   if (ms && ms.t < bestT) {
     best = null; bestFoe = null; end = add(start, mul(dir, ms.t));
-    ms.m.hp -= 1; ms.m.flash = SPACE.flash; explode(end, [WHITE, YELLOW, MAGENTA], 8, 0.08);
+    if (ms.hull) { explode(end, [BLUE, WHITE], 4, 0.03); sfx('clunk'); }       // the hull: no harm
+    else { ms.m.hp -= 1; ms.m.flash = SPACE.flash; explode(end, [WHITE, YELLOW, MAGENTA, RED], 20, 0.12); sfx('boom'); }
     if (ms.m.hp <= 0) { explode(apexOf(ms.m), [MAGENTA, BLUE, CYAN, RED, WHITE, YELLOW], 80, 0.3); wreckMothership(ms.m); G.score += SPACE.points; }
   }
   if (best) { end = add(start, mul(dir, bestT)); killRaider(best); }
@@ -1554,4 +1578,4 @@ fetch('../out/proto/planetoid.json')
   .catch((e) => { document.getElementById('status').textContent = String(e); console.error(e); });
 
 // for automated tests in a headless browser
-window.__ph = { wreckMothership, levelReset, get state() { return G; }, terrainR, killFoe: (f) => killFoe(f), fireLaser: () => fireLaser(), laserChord: () => laserChord(G.ship), apexOf: (m) => apexOf(m), step: () => { update(); render(); } };
+window.__ph = { wreckMothership, levelReset, hitMothership, sfx, get state() { return G; }, terrainR, killFoe: (f) => killFoe(f), fireLaser: () => fireLaser(), laserChord: () => laserChord(G.ship), apexOf: (m) => apexOf(m), step: () => { update(); render(); } };

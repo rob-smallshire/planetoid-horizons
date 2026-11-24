@@ -135,8 +135,11 @@ When the last human is lost:
    above a centre); only the band and the absence of terrain differ. The altimeter shows
    the shell (ticks every 0.1 R, its edges long, the motherships' height magenta).
 3. **The motherships become targets**: their lowest points, the beams' emitters, their weak
-   spots, needing many hits (the prototype: 12, 2000 points each). A hit there flashes the
-   mothership white (0.16 s); with 3 hits left (from the antepenultimate) it flashes
+   spots, needing many hits (the prototype: 12, 2000 points each). Discoverable by ear: a hit on the
+   hull elsewhere (the octahedron) stops the beam with a dull clunk, like a cowbell, and a
+   small spark, and does no harm; a hit on the weak spot sounds Planetoid's explosion, throws
+   a burst of particles and flashes the
+   mothership white once (0.16 s); with 3 hits left (from the antepenultimate) it flashes
    frantically, white every other frame. Their remaining raiders
    launch quickly and fight as escorts: swarming, not ramming, each circling the ship at its
    own distance (0.15-0.25 rad), direction and rate, at the height of its beam there, never
