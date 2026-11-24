@@ -115,7 +115,9 @@ bombers and pods (capped), the motherships' complements; and how soon baiters co
 When the last human is lost:
 
 1. **The planetoid is destroyed.** The motherships close in (warping to stations ahead of
-   the ship, the view tilting up to them) and fire their great beams (Death Star style) from
+   the ship, the view easing out to a vantage that shows them all, their beams and the
+   surface: 2.8 R up, 0.15 rad back past the ship from their middle, looking at 1.4 R above
+   it; back to the ship's view as the battle starts) and fire their great beams (Death Star style) from
    their lowest points: four parallel lines each, turning, in the colour complementary to
    the landscape's (cyan on red, magenta on green, ...). The landscape flashes white; then
    it breaks up: a quarter of its edges, each tumbling from its place on the planetoid out

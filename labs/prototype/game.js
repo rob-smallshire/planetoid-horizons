@@ -655,7 +655,8 @@ function killFoe(f) {
 // apex (their beams' emitter), SPACE.hp hits each; their raiders, all launched, as escorts
 // hunting the ship. Every mothership destroyed: a new planetoid (the next colour, its humans)
 // for the next level, after the tally.
-const MOTHERSHIP_HALF = 0.12;                        // R: a mothership's centre to its apexes
+const MOTHERSHIP_HALF = 0.12;
+const VANTAGE = { r: 2.8, behind: 0.15, look: 1.4 };   // the destruction's viewpoint (render)                        // R: a mothership's centre to its apexes
 const SPACE = { closeIn: 1.2, beams: 5, shatter: 3, shell: 1.5, pull: 0.2, hp: 12, flash: 0.16, frantic: 3, won: 3, apexHit: 0.05, points: 2000 };
 SPACE.floor = MOTHERSHIP_ALT - SPACE.shell * 2 * MOTHERSHIP_HALF;
 SPACE.top = MOTHERSHIP_ALT + SPACE.shell * 2 * MOTHERSHIP_HALF;
@@ -958,7 +959,8 @@ function update() {
   s.aim = (s.aim || 0) + ease(AIM_LAG) * (share - (s.aim || 0));
   s.camAlt += ease(FLIGHT.cameraAltLag) * (s.alt - s.camAlt);
   s.camClear += ease(0.4) * ((s.camAlt - (G.planetGone ? 1.0 : terrainR(s.u))) - s.camClear);
-  G.lift = (G.lift || 0) + ease(0.6) * ((G.phase === 'beams' ? 0.38 : 0) - (G.lift || 0));   // looking up at the beams
+  G.lift = 0;                          // (the beams were watched by tilting up: now from the vantage)
+  G.vantage = (G.vantage || 0) + ease(0.6) * ((G.phase === 'beams' || G.phase === 'shatter' ? 1 : 0) - (G.vantage || 0));
   s.camClimb += ease(0.3) * ((s.rate ?? 0) - s.camClimb);
 
   updateRaiders();
@@ -1260,8 +1262,22 @@ function render() {
   // itself on a line, and a single multiply on the ARM)
   const pitch1 = Math.atan(Math.tan(vhalf) * (H / 2 - LOW.row) / (H / 2)) + Math.atan(LOW.top / LOW.back);
   const pitch = pitch0 + (pitch1 - pitch0) * k - CAM.pitchPerClimb * s.camClimb - (G.lift || 0);
-  const eye = add(mul(s.u, ey), mul(s.hc, ex));
-  setCamera(eye, add(eye, sub(mul(s.hc, Math.cos(pitch)), mul(s.u, Math.sin(pitch)))), s.u);
+  let eye = add(mul(s.u, ey), mul(s.hc, ex)), fwd = sub(mul(s.hc, Math.cos(pitch)), mul(s.u, Math.sin(pitch))), upv = s.u;
+  const vk = (G.vantage || 0) * (G.vantage || 0) * (3 - 2 * (G.vantage || 0));
+  if (vk > 0.001 && G.motherships.length) {
+    // the planetoid's destruction, from a vantage: above the motherships' height, back past
+    // the ship from their middle (VANTAGE.behind rad), looking at a point between them and the
+    // surface beneath (VANTAGE.look R), so that all of them, their beams and the surface show
+    const M = unit(G.motherships.reduce((a, m) => add(a, m.d), [0, 0, 0]));
+    const away = tangent(sub(s.u, mul(M, dot(s.u, M))), M);
+    const ang = Math.acos(clamp(dot(s.u, M), -1, 1)) + VANTAGE.behind;
+    const ed = add(mul(M, Math.cos(ang)), mul(away, Math.sin(ang)));
+    const eyeV = mul(ed, VANTAGE.r), fwdV = unit(sub(mul(M, VANTAGE.look), eyeV));
+    eye = add(mul(eye, 1 - vk), mul(eyeV, vk));
+    fwd = unit(add(mul(fwd, 1 - vk), mul(fwdV, vk)));
+    upv = unit(add(mul(s.u, 1 - vk), mul(ed, vk)));
+  }
+  setCamera(eye, add(eye, fwd), upv);
 
   shipDepth = dot(sub(mul(s.u, s.alt), cam.eye), cam.f);
   if (!G.planetGone) { drawTerrain(); drawGroundMarker(); }
