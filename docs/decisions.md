@@ -58,8 +58,8 @@ remove: the world ran on under GAME OVER until Break.
   ABANDON GAME (it ends the game, not the program).
 * **The Hall of Fame** is Planetoid's: 8 entries of 24 bytes (BCD score, low first; the name,
   CR ended), at first not its DefHigh eight times ("Acornsoft", 1000) but
-  ranks (the user's): Defender (for Williams' Defender) 25000, Guardian 20000, Protector 15000,
-  Warden 10000, Sentinel 7500, Ranger 5000, Patrol 2500, Rookie 1000, a score going in above
+  ranks (the user's): Defender (for Williams' Defender) 50000, Guardian 40000, Protector 30000,
+  Warden 20000, Sentinel 15000, Ranger 10000, Patrol 5000, Rookie 2000, a score going in above
   the first entry it beats strictly, the rest down one; the name by OSWORD 0 at column 18 of
   its row, 20 characters at most, &20-&7E; ranks at column 3, the score at 7, " ... ", the
   name; "Congratulations" and "Today's Greatest" double height, cyan; the prompts cyan and
@@ -68,8 +68,8 @@ remove: the world ran on under GAME OVER until Break.
   HFRAME's memory only: until Break. (Saving it to the disc is undecided.)
 * **The keys screen** follows Planetoid's own (from the user's copy): the banner "Planetoid
   Horizons", "KEYS:" at column 5, the keys yellow, right-aligned to column 16, " - " and the
-  action in capitals, grouped (up and down, bank, thrust and reverse, fire, the scanner), the
-  credit "Rob Smallshire 2026" where Acornsoft's copyright was, "Press SPACE BAR to continue"
+  action in capitals, grouped (up and down, bank, thrust and reverse, fire, the scanner), no credit (the
+  title screen has it) where Acornsoft's copyright was, "Press SPACE BAR to continue"
   flashing. The keys are hframe's key_codes (Z X K M Space C L H); not the quick disc's Z X H.
 * **Memory.** HFRAME moves from &2000 to &1600, just above its buffers (&0E00-&15BF, asserted),
   for room: with the session it is &1600-&2932, below LOADER at &2D00 (asserted as before).

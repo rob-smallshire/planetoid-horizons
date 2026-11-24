@@ -97,16 +97,16 @@ def test_escape_quits_and_the_next_game_is_the_first(new_game, table):
 def test_game_over_and_a_name_entered(new_game, table, capsys):
     p = new_game
     frame, first_palette = p.palette(10)
-    p.poke_game(LIVES=0, SCORE=30000)
+    p.poke_game(LIVES=0, SCORE=60000)
     t0 = p.now()
     assert p.until(lambda: p.mode() == 7, 10)
     t = p.now() - t0
     assert 1.8 < t < 3.0, t                                                     # GAME OVER up 2 s
-    rank = HF.insert(table, 30000)
+    rank = HF.insert(table, 60000)
     assert rank == 0
     expect(p, HF.hof_screen(table, "congratulations"))
     p.m.bbc.keyboard.type("TESTER\r")                                           # (Caps Lock on, as booted)
-    table[rank] = (30000, "TESTER")
+    table[rank] = (60000, "TESTER")
     expect(p, HF.hof_screen(table, played=True), 5)
     assert p.program() == p.loaded_program
     p.new_game(frames=3)                                                        # SPACE plays again
@@ -120,7 +120,7 @@ def test_game_over_and_a_name_entered(new_game, table, capsys):
 
 def test_a_score_not_in_the_table(new_game, table):
     p = new_game
-    p.poke_game(LIVES=0, SCORE=1000)                                            # (equal to the last: not in it)
+    p.poke_game(LIVES=0, SCORE=1000)                                            # (less than the last: not in it)
     assert p.until(lambda: p.mode() == 7, 10)
     expect(p, HF.hof_screen(table, played=True))
     hof = p.screen()

@@ -203,14 +203,14 @@ p_ptr     = &6C                 \ 2 bytes: the string being printed
             EQUB NAME_MAX, &20, &7E                     \ its length at most, the characters' range
 
 .hof                            \ the Hall of Fame at first: ranks, Defender (Williams') at the top
-        EQUB &00, &50, &02 : EQUS "Defender", 13 : FOR i, 1, 12 : EQUB 0 : NEXT   \ 25000
-        EQUB &00, &00, &02 : EQUS "Guardian", 13 : FOR i, 1, 12 : EQUB 0 : NEXT   \ 20000
-        EQUB &00, &50, &01 : EQUS "Protector", 13 : FOR i, 1, 11 : EQUB 0 : NEXT   \ 15000
-        EQUB &00, &00, &01 : EQUS "Warden", 13 : FOR i, 1, 14 : EQUB 0 : NEXT   \ 10000
-        EQUB &00, &75, &00 : EQUS "Sentinel", 13 : FOR i, 1, 12 : EQUB 0 : NEXT   \ 7500
-        EQUB &00, &50, &00 : EQUS "Ranger", 13 : FOR i, 1, 14 : EQUB 0 : NEXT   \ 5000
-        EQUB &00, &25, &00 : EQUS "Patrol", 13 : FOR i, 1, 14 : EQUB 0 : NEXT   \ 2500
-        EQUB &00, &10, &00 : EQUS "Rookie", 13 : FOR i, 1, 14 : EQUB 0 : NEXT   \ 1000
+        EQUB &00, &00, &05 : EQUS "Defender", 13 : FOR i, 1, 12 : EQUB 0 : NEXT   \ 50000
+        EQUB &00, &00, &04 : EQUS "Guardian", 13 : FOR i, 1, 12 : EQUB 0 : NEXT   \ 40000
+        EQUB &00, &00, &03 : EQUS "Protector", 13 : FOR i, 1, 11 : EQUB 0 : NEXT   \ 30000
+        EQUB &00, &00, &02 : EQUS "Warden", 13 : FOR i, 1, 14 : EQUB 0 : NEXT   \ 20000
+        EQUB &00, &50, &01 : EQUS "Sentinel", 13 : FOR i, 1, 12 : EQUB 0 : NEXT   \ 15000
+        EQUB &00, &00, &01 : EQUS "Ranger", 13 : FOR i, 1, 14 : EQUB 0 : NEXT   \ 10000
+        EQUB &00, &50, &00 : EQUS "Patrol", 13 : FOR i, 1, 14 : EQUB 0 : NEXT   \ 5000
+        EQUB &00, &20, &00 : EQUS "Rookie", 13 : FOR i, 1, 14 : EQUB 0 : NEXT   \ 2000
 ASSERT P% - hof = HOF_ENTRIES * HOF_BYTES
 
 \ The screens (40 x 25, Teletext). The banner as Planetoid's: red background, yellow,
@@ -229,7 +229,6 @@ ASSERT P% - hof = HOF_ENTRIES * HOF_BYTES
         EQUB 31, 8, 15, &83 : EQUS "       L", &87, "- FIRE"
         EQUB 31, 8, 17, &83 : EQUS "       H", &87, "- SCANNER ON/OFF"
         EQUB 31, 8, 18, &83 : EQUS "  ESCAPE", &87, "- ABANDON GAME"
-        EQUB 31, 4, 20, &82 : EQUS "Rob Smallshire 2026"
         EQUB 31, 4, 23, &86, &88 : EQUS "Press SPACE BAR to continue"
         EQUB &FF
 .s_hof

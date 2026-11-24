@@ -11,8 +11,8 @@ from __future__ import annotations
 COLS, ROWS = 40, 25
 MODE7_SCREEN = 0x7C00
 ENTRIES = 8
-DEFAULT = [(25000, "Defender"), (20000, "Guardian"), (15000, "Protector"), (10000, "Warden"),
-           (7500, "Sentinel"), (5000, "Ranger"), (2500, "Patrol"), (1000, "Rookie")]   # ranks, at first
+DEFAULT = [(50000, "Defender"), (40000, "Guardian"), (30000, "Protector"), (20000, "Warden"),
+           (15000, "Sentinel"), (10000, "Ranger"), (5000, "Patrol"), (2000, "Rookie")]   # ranks, at first
 NAME_MAX = 20
 HOF_TOP = 6                                     # the table's first row; two rows an entry
 NAME_COL = 18
@@ -24,7 +24,6 @@ DOUBLE, FLASH = 0x8D, 0x88
 KEYS = [(6, "K", "UP"), (7, "M", "DOWN"), (9, "Z", "BANK LEFT"), (10, "X", "BANK RIGHT"),
         (12, "SPACE", "THRUST"), (13, "C", "REVERSE"), (15, "L", "FIRE"), (17, "H", "SCANNER ON/OFF"),
         (18, "ESCAPE", "ABANDON GAME")]
-CREDIT = "Rob Smallshire 2026"
 
 
 class Screen:
@@ -60,7 +59,6 @@ def keys_screen() -> bytes:
     s.put(4, 4, CYAN, "KEYS:")
     for row, key, action in KEYS:
         s.put(8, row, YELLOW, key.rjust(8), WHITE, "- " + action)
-    s.put(4, 20, GREEN, CREDIT)
     s.put(4, 23, CYAN, FLASH, "Press SPACE BAR to continue")
     return s.bytes()
 

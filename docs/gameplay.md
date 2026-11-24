@@ -396,15 +396,14 @@ between games"). The browser prototype has none.
 * **Loaded**: the title gives way to the **keys screen**, laid out as Planetoid's own: the
   banner (Planetoid's: yellow, double height, on red) "Planetoid Horizons"; "KEYS:"; each key,
   yellow, right-aligned to column 16, " - " and its action in capitals, in groups (K UP, M
-  DOWN; Z BANK LEFT, X BANK RIGHT; SPACE THRUST, C REVERSE; L FIRE; H SCANNER ON/OFF, ESCAPE ABANDON GAME); the
-  credit "Rob Smallshire 2026"; "Press SPACE BAR to continue", flashing.
+  DOWN; Z BANK LEFT, X BANK RIGHT; SPACE THRUST, C REVERSE; L FIRE; H SCANNER ON/OFF, ESCAPE ABANDON GAME); "Press SPACE BAR to continue", flashing.
 * **Attract**: the keys screen and the **Hall of Fame** in turn, 16 s each, until SPACE (a
   press: SPACE held over from before counts only once let go).
 * **SPACE** starts a game (MODE 2): level 1, three lives, no score. Held on, it is not
   thrust until let go; keys typed meanwhile are forgotten.
 * **Game over**: GAME OVER for 2 s (the world running on), then the Hall of Fame: eight
-  entries, at first ranks: Defender 25000 (for Williams' Defender), Guardian 20000, Protector 15000,
-  Warden 10000, Sentinel 7500, Ranger 5000, Patrol 2500, Rookie 1000. A score beating an entry
+  entries, at first ranks: Defender 50000 (for Williams' Defender), Guardian 40000, Protector 30000,
+  Warden 20000, Sentinel 15000, Ranger 10000, Patrol 5000, Rookie 2000. A score beating an entry
   (strictly) goes in above it, the last falling off: "Congratulations", "Please enter your
   name" (up to 20 characters, Return to finish); then "Today's Greatest" and "Press the SPACE
   BAR to play again" (before the first game, "... to play"), flashing; then the attract again.
