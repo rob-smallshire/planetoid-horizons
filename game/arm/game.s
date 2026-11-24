@@ -261,6 +261,34 @@ h_next: add     r8, r8, #1
 2:      add     r0, r0, #PARTICLE_BYTES
         subs    r8, r8, #1
         bne     1b
+        mov     r3, #0                  @ the wrecks: older (gone past WRECK_FRAMES), their
+wf_ship:                                @ segments' middles a step out
+        add     r1, r12, #G_WRECK
+        ldr     r0, [r1, r3, lsl #2]
+        cmp     r0, #0
+        beq     wf_next
+        add     r0, r0, #1
+        cmp     r0, #WRECK_FRAMES
+        movgt   r0, #0
+        str     r0, [r1, r3, lsl #2]
+        bgt     wf_next
+        ldr     r1, =WRECK_SHIP_BYTES
+        qmul    r4, r3, r1, r5, r6
+        add     r4, r4, r12
+        add     r4, r4, #G_WSEGS
+        mov     r8, #WRECK_EDGES
+1:      ldmia   r4, {r0, r1, r2, r5, r6, r7}
+        add     r0, r0, r5
+        add     r1, r1, r6
+        add     r2, r2, r7
+        stmia   r4, {r0, r1, r2}
+        add     r4, r4, #WRECK_BYTES
+        subs    r8, r8, #1
+        bne     1b
+wf_next:
+        add     r3, r3, #1
+        cmp     r3, #NSHIPS
+        blo     wf_ship
         mov     r0, #0                  @ the ship shown: flying, and not invulnerable
         bl      flying                  @ or in the shown half of its blink
         bne     3f
@@ -2159,16 +2187,17 @@ lf_depart:
         blge    start_tally
         ldmfd   r13!, {pc}
 
-@ Planetoid's tally begins (game_ref.start_tally): the humans not lost to
-@ count, the bonus each (100 a level, 500 from level 5); the beams,
-@ particles, popups, bullets, foes, mines and debris gone. Corrupts R0-R3.
+@ Planetoid's tally begins (game_ref.start_tally), on a clean slate
+@ (level_reset): the humans not lost to count, the bonus each (100 a level,
+@ 500 from level 5). Corrupts R0-R10.
 start_tally:
         stmfd   r13!, {r14}
         mov     r0, #TALLY
         str     r0, [r12, #G_PHASE]
         mov     r0, #0
         str     r0, [r12, #G_PHASE_T]
-        str     r0, [r12, #G_DEBRIS]
+        bl      level_reset
+        mov     r0, #0
         str     r0, [r12, #G_TALLIED]
         add     r1, r12, #G_HUMANS
         mov     r2, #NHUMANS
@@ -2185,25 +2214,101 @@ start_tally:
         add     r1, r1, r0, lsl #5
         add     r1, r1, r0, lsl #2
         str     r1, [r12, #G_BONUS]
-        add     r0, r12, #G_BEAMS
-        mov     r1, #4 * BEAM_WORDS * MAX_BEAMS
-        bl      zero
-        add     r0, r12, #G_PARTICLES
-        mov     r1, #PARTICLE_BYTES * MAX_PARTICLES
-        bl      zero
-        add     r0, r12, #G_POPUPS
-        mov     r1, #POPUP_BYTES * MAX_POPUPS
-        bl      zero
-        add     r0, r12, #G_SHOTS
-        mov     r1, #SHOT_BYTES * MAX_SHOTS
-        bl      zero
-        add     r0, r12, #G_FOES
-        mov     r1, #FOE_BYTES * MAX_FOES
-        bl      zero
-        add     r0, r12, #G_MINES
-        mov     r1, #MINE_BYTES * MAX_MINES
-        bl      zero
         ldmfd   r13!, {pc}
+
+@ Between levels, a clean slate (game_ref.level_reset): each human carried
+@ (beneath its raider), falling, in the tractor beam or aboard (beneath the
+@ ship) set down on the ground there; no cargo; the raiders, foes, bullets,
+@ mines, beams, particles, popups, debris and wrecks gone; the laser cool;
+@ none seen; no hits, flashes or whites; a death in progress at its last
+@ frame. Corrupts R0-R10.
+level_reset:
+        stmfd   r13!, {r14}
+        add     r9, r12, #G_RAIDERS     @ each raider: its captive beneath it; gone
+        mov     r8, #MAX_RAIDERS
+        mvn     r7, #0
+1:      ldr     r0, [r9, #R_STATE]
+        cmp     r0, #FREE
+        beq     2f
+        ldr     r0, [r9, #R_CARRY]
+        cmp     r0, #0
+        blt     2f
+        human_dir r1, r0
+        add     r2, r9, #R_D
+        ldmia   r2, {r2, r3, r4}
+        stmia   r1, {r2, r3, r4}
+2:      mov     r0, #FREE
+        str     r0, [r9, #R_STATE]
+        str     r7, [r9, #R_TARGET]
+        str     r7, [r9, #R_CARRY]
+        add     r9, r9, #RAIDER_BYTES
+        subs    r8, r8, #1
+        bne     1b
+        mov     r8, #0                  @ each human carried, falling, in the beam or aboard
+3:      add     r0, r12, #G_HUMANS
+        ldr     r1, [r0, r8, lsl #2]
+        cmp     r1, #CARRIED
+        cmpne   r1, #FALLING
+        cmpne   r1, #TRACTOR
+        cmpne   r1, #CARGO
+        bne     5f
+        cmp     r1, #CARGO              @ aboard: beneath the ship
+        bne     4f
+        ldr     r9, =gv
+        ldr     r9, [r9, #GV_FLIGHT]
+        cmp     r9, #0
+        beq     4f
+        human_dir r2, r8
+        .irp    c, 0, 4, 8
+        ldr     r0, [r9, #FL_U + \c]
+        mov     r0, r0, asr #14
+        str     r0, [r2, #\c]
+        .endr
+4:      add     r0, r12, #G_HUMANS      @ on the ground there
+        mov     r1, #MOVED
+        str     r1, [r0, r8, lsl #2]
+        human_dir r0, r8
+        bl      ground
+        add     r1, r12, #G_HR
+        str     r0, [r1, r8, lsl #2]
+        mov     r0, #0
+        add     r1, r12, #G_HV
+        str     r0, [r1, r8, lsl #2]
+        add     r1, r12, #G_HDROP
+        str     r0, [r1, r8, lsl #2]
+        add     r1, r12, #G_HK
+        add     r1, r1, r8, lsl #3
+        add     r1, r1, r8, lsl #2
+        str     r0, [r1]
+        str     r0, [r1, #4]
+        str     r0, [r1, #8]
+5:      add     r8, r8, #1
+        cmp     r8, #NHUMANS
+        blo     3b
+        mvn     r0, #0
+        str     r0, [r12, #G_CARGO]
+        ldr     r10, =lr_zero           @ everything in flight, and the rest
+6:      ldmia   r10!, {r0, r1}
+        cmp     r1, #0
+        beq     7f
+        add     r0, r12, r0
+        bl      zero
+        b       6b
+7:      mov     r0, #0
+        str     r0, [r12, #G_DEBRIS]
+        str     r0, [r12, #G_COOL]
+        ldr     r0, [r12, #G_DEAD]      @ a death in progress: at its last frame
+        cmp     r0, #1
+        movgt   r0, #1
+        strgt   r0, [r12, #G_DEAD]
+        ldmfd   r13!, {pc}
+lr_zero:                                @ (offset, bytes) each, then 0, 0
+        .word   G_BEAMS, 4 * BEAM_WORDS * MAX_BEAMS, G_PARTICLES, PARTICLE_BYTES * MAX_PARTICLES
+        .word   G_POPUPS, POPUP_BYTES * MAX_POPUPS, G_SHOTS, SHOT_BYTES * MAX_SHOTS
+        .word   G_FOES, FOE_BYTES * MAX_FOES, G_MINES, MINE_BYTES * MAX_MINES
+        .word   G_WSEGS, WRECK_SHIP_BYTES * NSHIPS, G_SEEN, 4 * NSEEN, G_HP, 4 * NSHIPS
+        .word   G_FLASH, 4 * NSHIPS, G_WHITE, 4 * NSHIPS, G_WRECK, 4 * NSHIPS, 0, 0
+        .ltorg
 
 @ R1 -> words, R2 -> where to, R3 = their bytes (a multiple of 4, not 0):
 @ copied. Corrupts R1-R4.
@@ -3987,6 +4092,8 @@ planet_lost_frame:
         addne   r1, r1, #1
         strne   r1, [r12, #G_DEBRIS]
         ldr     r1, [r12, #G_PHASE]
+        cmp     r1, #WON
+        beq     plf_won
         cmp     r1, #SHATTER
         beq     plf_shatter
         bgt     plf_space
@@ -4084,14 +4191,56 @@ plf_space:
 2:      add     r9, r9, #1
         cmp     r9, #NSHIPS
         blo     1b
-        bl      present_count           @ none left: won
+        bl      present_count           @ none left: won (hit_mothership's last: already)
         cmp     r0, #0
-        bleq    victory
+        bleq    won
+        ldmfd   r13!, {pc}
+plf_won:
+        cmp     r0, #WON_FRAMES         @ the wreck watched: then the victory
+        ldmltfd r13!, {pc}
+        bl      victory
         ldmfd   r13!, {pc}
 
-@ Every mothership destroyed (game_ref.victory): a new planetoid next level,
-@ the raiders gone, no flashes, the tally; the ship hyperspaced home
-@ (game_ref.hyperspace: g_home), invulnerable. Corrupts R0-R7.
+@ The last mothership destroyed (game_ref.won): the escorts blown up (no
+@ score) and gone, the bullets gone, no flashes; the wreck watched. Corrupts
+@ R0-R8.
+won:
+        stmfd   r13!, {r9, r14}
+        add     r9, r12, #G_RAIDERS
+        mov     r0, #MAX_RAIDERS
+1:      str     r0, [r13, #-4]!
+        ldr     r1, [r9, #R_STATE]
+        cmp     r1, #FREE
+        beq     2f
+        bl      game_position
+        ldr     r0, =g_bursts + BURST_BYTES @ (ESCORT_BURST: the raider's)
+        bl      explode_at
+        mov     r0, #FREE
+        str     r0, [r9, #R_STATE]
+        mvn     r0, #0
+        str     r0, [r9, #R_TARGET]
+        str     r0, [r9, #R_CARRY]
+2:      add     r9, r9, #RAIDER_BYTES
+        ldr     r0, [r13], #4
+        subs    r0, r0, #1
+        bne     1b
+        add     r0, r12, #G_SHOTS
+        mov     r1, #SHOT_BYTES * MAX_SHOTS
+        bl      zero
+        mov     r0, #0
+        add     r1, r12, #G_FLASH
+        str     r0, [r1]
+        str     r0, [r1, #4]
+        str     r0, [r1, #8]
+        mov     r0, #WON
+        str     r0, [r12, #G_PHASE]
+        mov     r0, #0
+        str     r0, [r12, #G_PHASE_T]
+        ldmfd   r13!, {r9, pc}
+
+@ The wreck watched (game_ref.victory): a new planetoid next level; the tally,
+@ on a clean slate; the ship hyperspaced home (game_ref.hyperspace: g_home),
+@ a death in progress forgotten, invulnerable. Corrupts R0-R10.
 victory:
         stmfd   r13!, {r14}
         mov     r0, #0
@@ -4101,24 +4250,11 @@ victory:
         ldr     r0, [r12, #G_SHIFT]
         add     r0, r0, #1
         str     r0, [r12, #G_SHIFT]
-        add     r1, r12, #G_RAIDERS
-        mov     r2, #MAX_RAIDERS
-        mvn     r3, #0
-1:      mov     r0, #FREE
-        str     r0, [r1, #R_STATE]
-        str     r3, [r1, #R_TARGET]
-        str     r3, [r1, #R_CARRY]
-        add     r1, r1, #RAIDER_BYTES
-        subs    r2, r2, #1
-        bne     1b
-        mov     r0, #0
-        add     r1, r12, #G_FLASH
-        str     r0, [r1]
-        str     r0, [r1, #4]
-        str     r0, [r1, #8]
         bl      start_tally
         mov     r0, #INVULN_FRAMES
         str     r0, [r12, #G_INVULN]
+        mov     r0, #0
+        str     r0, [r12, #G_DEAD]
         ldr     r3, =gv
         ldr     r3, [r3, #GV_FLIGHT]
         cmp     r3, #0
@@ -4372,7 +4508,8 @@ escort_moves:
         ldmfd   r13!, {pc}
 
 @ R0 = a mothership, R4 R5 R6 = where it is hit (world): hit at its apex
-@ (game_ref.hit_mothership). Corrupts R0-R10.
+@ (game_ref.hit_mothership): its last, its wreck, and the last of all, won
+@ (the escorts' bursts before the hit's). Corrupts R0-R10.
 hit_mothership:
         stmfd   r13!, {r9, r14}
         mov     r9, r0
@@ -4384,12 +4521,11 @@ hit_mothership:
         add     r1, r12, #G_FLASH
         str     r0, [r1, r9, lsl #2]
         sound   SND_HIT
-        ldr     r0, =g_bursts + 7 * BURST_BYTES
-        bl      explode_at
+        stmfd   r13!, {r4, r5, r6}
         add     r1, r12, #G_HP
         ldr     r0, [r1, r9, lsl #2]
         cmp     r0, #0
-        ldmgtfd r13!, {r9, pc}
+        bgt     1f
         add     r1, r12, #G_PRESENT     @ destroyed
         mov     r0, #0
         str     r0, [r1, r9, lsl #2]
@@ -4399,6 +4535,18 @@ hit_mothership:
         str     r0, [r12, #G_SCORE]
         sound   SND_SHIP
         sound   SND_EXPLODE
+        mov     r0, r9                  @ its wreck
+        bl      wreck_mothership
+        bl      present_count           @ the last: won
+        cmp     r0, #0
+        bleq    won
+1:      ldmfd   r13!, {r4, r5, r6}      @ the hit's burst
+        ldr     r0, =g_bursts + 7 * BURST_BYTES
+        bl      explode_at
+        add     r1, r12, #G_HP
+        ldr     r0, [r1, r9, lsl #2]
+        cmp     r0, #0
+        ldmgtfd r13!, {r9, pc}
         mov     r0, #SHIP_BYTES         @ its great burst, at its apex (its dock)
         qmul    r0, r0, r9, r1, r2
         add     r1, r12, r0
@@ -4407,6 +4555,122 @@ hit_mothership:
         ldmia   r1, {r4, r5, r6}
         ldr     r0, =g_bursts + 8 * BURST_BYTES
         bl      explode_at
+        ldmfd   r13!, {r9, pc}
+        .ltorg
+
+@ R0 = a mothership: its wreck (game_ref.wreck_mothership): each of its
+@ octahedron's edges a segment where it was, flying out from its centre, its
+@ axis (g_waxes) and spin at random, its half for Rodrigues' turn (a, p, q).
+@ Corrupts R0-R10.
+        .equ    WK_H, 0                 @ wk: the half (3 words), the way out (3), the axis (3)
+        .equ    WK_OUT, 12
+        .equ    WK_K, 24
+wreck_mothership:
+        stmfd   r13!, {r9, r14}
+        add     r1, r12, #G_WRECK
+        mov     r2, #1
+        str     r2, [r1, r0, lsl #2]
+        mov     r1, #GEOM_WORDS * 4
+        qmul    r9, r0, r1, r2, r3      @ R9 -> its octahedron
+        add     r9, r9, r12
+        add     r9, r9, #G_MSGEOM
+        ldr     r1, =WRECK_SHIP_BYTES   @ R10 -> its segments
+        qmul    r10, r0, r1, r2, r3
+        add     r10, r10, r12
+        add     r10, r10, #G_WSEGS
+        ldr     r8, =g_wedges
+        mov     r7, #WRECK_EDGES
+wm_edge:
+        stmfd   r13!, {r7, r8}
+        ldrb    r0, [r8]                @ its ends
+        ldrb    r1, [r8, #1]
+        add     r0, r9, r0
+        add     r1, r9, r1
+        ldr     r6, =wk
+        .irp    c, 0, 4, 8
+        ldr     r2, [r0, #\c]           @ h = (b - a) >> 1, the middle a + h (sixteenths)
+        ldr     r3, [r1, #\c]
+        add     r5, r2, r3              @ the way out: a + b - 2 c, unit by WRECK_OUT >> 11
+        sub     r3, r3, r2
+        mov     r3, r3, asr #1
+        str     r3, [r6, #WK_H + \c]
+        add     r2, r2, r3
+        mov     r4, r2, lsl #4
+        str     r4, [r10, #\c]
+        ldr     r4, [r9, #200 + \c]     @ (the centre: its words 50-52)
+        sub     r5, r5, r4, lsl #1
+        ldr     r4, =WRECK_OUT
+        qmul    r5, r5, r4, r2, r3
+        mov     r5, r5, asr #11
+        str     r5, [r6, #WK_OUT + \c]
+        .endr
+        ldr     r0, =WRECK_SPEED_LO     @ its speed: its velocity (sixteenths a frame)
+        ldr     r1, =WRECK_SPEED_HI - WRECK_SPEED_LO
+        bl      rand_range
+        .irp    c, 0, 4, 8
+        ldr     r1, [r6, #WK_OUT + \c]
+        qmul    r1, r1, r0, r2, r3
+        mov     r1, r1, asr #14
+        str     r1, [r10, #12 + \c]
+        .endr
+        bl      rand                    @ its axis: one of g_waxes
+        mov     r0, r0, lsr #26
+        add     r0, r0, r0, lsl #1
+        ldr     r1, =g_waxes
+        add     r1, r1, r0, lsl #2
+        ldmia   r1, {r1, r2, r3}
+        add     r7, r6, #WK_K
+        stmia   r7, {r1, r2, r3}
+        ldr     r0, =WRECK_SPIN_LO      @ its spin, either way
+        ldr     r1, =WRECK_SPIN_HI - WRECK_SPIN_LO
+        bl      rand_range
+        mov     r5, r0
+        bl      rand
+        tst     r0, #1 << 31
+        rsbne   r5, r5, #0
+        str     r5, [r10, #60]
+        ldr     r6, =wk                 @ a = (k . h) k, p = h - a
+        add     r0, r6, #WK_K
+        add     r1, r6, #WK_H
+        dot28   r5, r0, r1, r2, r3, r4, r7
+        mov     r5, r5, asr #14
+        .irp    c, 0, 4, 8
+        ldr     r0, [r6, #WK_K + \c]
+        qmul    r0, r5, r0, r1, r2
+        mov     r0, r0, asr #14
+        str     r0, [r10, #24 + \c]
+        ldr     r1, [r6, #WK_H + \c]
+        sub     r1, r1, r0
+        str     r1, [r10, #36 + \c]
+        .endr
+        .irp    c, 0, 4, 8              @ q = k x h
+        .if     \c == 0
+        ldr     r0, [r6, #WK_K + 4]
+        ldr     r1, [r6, #WK_H + 8]
+        ldr     r2, [r6, #WK_K + 8]
+        ldr     r3, [r6, #WK_H + 4]
+        .elseif \c == 4
+        ldr     r0, [r6, #WK_K + 8]
+        ldr     r1, [r6, #WK_H]
+        ldr     r2, [r6, #WK_K]
+        ldr     r3, [r6, #WK_H + 8]
+        .else
+        ldr     r0, [r6, #WK_K]
+        ldr     r1, [r6, #WK_H + 4]
+        ldr     r2, [r6, #WK_K + 4]
+        ldr     r3, [r6, #WK_H]
+        .endif
+        qmul    r0, r0, r1, r4, r5
+        qmul    r2, r2, r3, r4, r5
+        sub     r0, r0, r2
+        mov     r0, r0, asr #14
+        str     r0, [r10, #48 + \c]
+        .endr
+        ldmfd   r13!, {r7, r8}
+        add     r8, r8, #2
+        add     r10, r10, #WRECK_BYTES
+        subs    r7, r7, #1
+        bne     wm_edge
         ldmfd   r13!, {r9, pc}
         .ltorg
 
@@ -4425,3 +4689,4 @@ wv:     .space  12
 pv:     .space  12
 pl:     .space  24                      @ planet_lost's
 mb:     .space  76                      @ ms_build's
+wk:     .space  36                      @ wreck_mothership's

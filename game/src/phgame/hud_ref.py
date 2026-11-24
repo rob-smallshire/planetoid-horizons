@@ -215,7 +215,7 @@ def hud_items(game, ship, ground: int, ms_centres: list | None = None) -> list:
         items.append((MAGENTA if ship.speed < 0 else CYAN, (4, 28, 3 + sb, 28)))
     if game.lives == 0 and game.dead == 0:
         items += [(WHITE, l) for l in text('GAME OVER', 62, 140)]
-    elif left == 0 and game.phase != GR.SPACE:
+    elif left == 0 and game.phase not in (GR.SPACE, GR.WON):
         items += [(RED, l) for l in text('PLANET LOST', 58, 140)]
     return items
 

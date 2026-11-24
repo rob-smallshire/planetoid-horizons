@@ -2,6 +2,74 @@
 
 A log of decisions taken, newest first, with the evidence behind them.
 
+## 2026-11-24: the motherships' wrecks, the wreck watched, a clean slate, in the game
+
+The prototype's of 2026-11-24 (WRECK, wreckMothership, updateWreck, drawWreck, SPACE.won, levelReset),
+bit for bit on the ARM (game_ref.wreck_mothership, wreck_frame, won, level_reset;
+debris_ref.wreck_lines; game.s, debris.s):
+
+* **The wreck**, a mothership's octahedron's 12 edges as the game draws them
+  (motherships_ref.EDGES: the middle square and upper ridges yellow, the lower green), a
+  segment each, kept by mothership (Game.wreck: its age + 1; Game.wsegs: 12 segments of 16
+  words a mothership, so all three may break up at once): its middle (sixteenths of world
+  units, stepped by its velocity each frame, as the particles), its half about its axis
+  precomputed for Rodrigues' turn (a + p cos + q sin, as the debris'), its spin (16-bit turns a
+  frame; the angle spin x age). Table-driven where the prototype draws floats: the way out is the
+  sum of the edge's ends' offsets from the centre, whose length is always sqrt 2 MS_HALF, so a
+  constant makes it unit (WRECK_OUT), with no square root; the axis is one of 64 directions
+  spread over the sphere (WRECK_AXES, Fibonacci's) chosen by the xorshift generator, as are the
+  speed (0.03-0.08 R/s), the spin (1-3 rad/s) and its sign. (A first version normalised a random
+  vector, as the particles do: 3.5 ms a mothership on the ARM; now about 1.3 ms.) 3.5 s is 43.75
+  frames: drawn 43 (its age 1-43; WRECK_FRAMES 44).
+* **Drawn** after the motherships' own lines and before their beams, unhidden: the yellow
+  segments after a yellow marker, then the green after a green (36 lines at most), each culled
+  and clipped as a debris segment (debris_ref.segment_line, debris.s d_segment, now shared): its
+  middle within 2.25 R of the eye (a coordinate; the products stay in 16 bits), its sphere not
+  wholly outside a clip plane.
+* **Only the laser** destroys a mothership in the game (it has no bombs), so only in space.
+* **Won** (game_ref.WON, 3 s: 38 frames) begins at the last mothership's last hit
+  (hit_mothership), not a frame later: its wreck, then the escorts' bursts (no score), then the
+  hit's burst and the great burst. Those take every particle left (48 at most), so the escorts'
+  go first, or they would not show; for the same reason the hit's small burst now follows the
+  wreck and the escorts'. The bullets go and the flashes stop. In WON the frame is the battle's
+  for the flight (the shell: the flight's space flag stays), the debris (its frames go on
+  counting), the terrain (none) and the altimeter; not for the motherships' hits and flashes,
+  the escorts' launches, the escorts' odds, or the words: no DESTROY THE MOTHERSHIPS, no TRACTOR
+  FIELD, and no PLANET LOST (hud_ref, hud.s). Then the victory: the tally, the hyperspace home.
+* **A clean slate** at the tally's start (level_reset, for a level's end and a victory alike):
+  a human carried (beneath its raider: its direction), falling, in the tractor beam or aboard
+  (beneath the ship) set down on the ground there (MOVED, its height the terrain's, its speed,
+  drop and beam offset 0), counted safe; no cargo; the raiders, foes, bullets, mines, the
+  laser's beams, particles, popups, debris and wrecks gone; the laser's cooldown 0. The audit of
+  the rest of the game's block:
+  * reset as well: the seen flags (none drawn in the tally: they would be stale), the
+    motherships' hits, flashes and whites (stale after a battle); and **a death in progress**,
+    cut to its last frame (G_DEAD 1): the world is frozen through the tally, so a death would
+    otherwise resume in the next level (its shrapnel where the ship died, which after a victory
+    is far away in space); the ship returns on the next level's first frame, as a return does
+    (at least 1.25 R and 0.1 R above the ground, invulnerable 2 s), its life already lost. After
+    a victory the death is forgotten at once (the ship hyperspaced home, invulnerable).
+  * reset by the next level anyway: the level's phase, timers and counters (level_t; bait_t at
+    the attack's start; the motherships' complements, launches, presence and stations), the
+    camera's lift (eased back outside the beams; 0 at the hyperspace).
+  * rebuilt every frame, so nothing carries: the sounds, the ship shown, the scanner, the HUD's
+    words (DESTROY THE MOTHERSHIPS from the phase's frames, TRACTOR FIELD from the height),
+    where the ship was for the swept hits (shots_frame, the tally's first frame included).
+  * kept on purpose: the score, lives, the next extra life, the humans lost and saved, the frame
+    count and its phase of three, the random generator, the keys last frame (H's edge), the HUD
+    shown or hidden (the player's choice), an invulnerability being counted (frozen through the
+    tally, at most 2 s), the planetoid's colour shift and new-planet flag (the progression), the
+    ship's flight (the world frozen, it flies on as it was: the prototype's too), the host's
+    flashing colour (cosmetic, continuous). The shrapnel's place and velocities are read only
+    while the ship dies.
+* **Frame time**: three motherships breaking up at once (wrecks_setup: all on the beam, one hit
+  each), the motherships' lines, wrecks and beams at most 11.2 ms (36 segments, 0.3 ms each:
+  accepted for now, gameplay before optimisation); the game frame 13.06 ms at most there (a
+  mothership destroyed with two escorts about: its wreck, the escorts' and its bursts). A
+  battle's kills 8.5-9.2 ms (7.1-7.2 before: the wreck's build). The worst game frame in the
+  benches is still level 9's flak, 13.62 ms. The play program is 683 KB (unpacked to
+  &2C0000-&366DE8, under &380000).
+
 ## 2026-11-24: the battle in a shell, hit flashes and the hyperspace home, in the game
 
 The prototype's of 2026-11-24 (SPACE.floor, SPACE.top, SPACE.pull, the escorts' clamp, the

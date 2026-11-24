@@ -211,7 +211,10 @@ game", "the other enemies in the game" and "the planet lost in the game").
     (flight_ref's SPACE_FLOOR, SPACE_TOP, SPACE_PULL; the escorts confined to it; hud_ref's
     space scale), the hit flashes (game_ref's MS_FLASH, FRANTIC, Game.white: the mothership's
     lines white) and the hyperspace home (game_ref.hyperspace) as the prototype's of
-    2026-11-24.*
+    2026-11-24. A mothership destroyed breaks up (game_ref.wreck_mothership, wreck_frame;
+    debris_ref.wreck_lines), the last's victory watched for 3 s (WON), and a clean slate between
+    levels (game_ref.level_reset), as the prototype's of 2026-11-24 (decisions.md, "the
+    motherships' wrecks, the wreck watched, a clean slate").*
 12. **Lives and extras**: an extra life every 10,000 points (*on the BBC, with Planetoid's
     reward sound*); later, perhaps, the smart bomb and hyperspace.
 

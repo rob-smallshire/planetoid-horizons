@@ -212,29 +212,74 @@ def debris_lines(g, pose: dict, game, segs: list[Segment], room: int | None = No
     for sg in segs:
         if len(out) >= room:
             break
-        mid = segment_mid(sg, f)
-        dm = [a - b for a, b in zip(mid, eye)]
-        if any(abs(c) > far for c in dm):
-            continue
-        cz = (m16(dm[0], bz[0]) + m16(dm[1], bz[1]) + m16(dm[2], bz[2])) >> 14
-        if cz + sg.reach < g.znear:
-            continue
-        cull = sg.reach * CULL_K
-        cx = (m16(dm[0], bx[0]) + m16(dm[1], bx[1]) + m16(dm[2], bx[2])) >> 14
-        fxx = m16(g.fx, cx)
-        if 1280 * cz + fxx < -cull or 1279 * cz - fxx < -cull:
-            continue
-        cy = (m16(dm[0], by[0]) + m16(dm[1], by[1]) + m16(dm[2], by[2])) >> 14
-        fyy = m16(g.fy, cy)
-        if 2048 * cz - fyy < -cull or 2047 * cz + fyy < -cull:
-            continue
-        half = segment_half(sg, f)
-        hx, hy, hz = ((m16(half[0], r[0]) + m16(half[1], r[1]) + m16(half[2], r[2])) >> 14 for r in (bx, by, bz))
-        clipped = clip_camera(g, (cx + hx, cy + hy, cz + hz), (cx - hx, cy - hy, cz - hz))
-        if clipped is None:
-            continue
-        ea, eb = project_point(g, clipped[0]), project_point(g, clipped[1])
-        out.append((ea[0] >> 4, ea[1] >> 4, eb[0] >> 4, eb[1] >> 4))
+        line = segment_line(g, eye, (bx, by, bz), segment_mid(sg, f), sg.reach, far, lambda: segment_half(sg, f))
+        if line is not None:
+            out.append(line)
+    return out
+
+
+def segment_line(g, eye, basis, mid, reach: int, far: int, half_of):
+    """A segment's line (its middle mid, world units, its half from half_of(), reach its half's
+    length and two), seen from eye with basis (camera rows): None if its middle is farther than far
+    from the eye (a coordinate), or its sphere wholly outside a clip plane, or it is clipped away;
+    else its ends clipped and projected (pixels). (The half is worked out only past the culls.)"""
+    from .render_ref import clip_camera
+    bx, by, bz = basis
+    dm = [a - b for a, b in zip(mid, eye)]
+    if any(abs(c) > far for c in dm):
+        return None
+    cz = (m16(dm[0], bz[0]) + m16(dm[1], bz[1]) + m16(dm[2], bz[2])) >> 14
+    if cz + reach < g.znear:
+        return None
+    cull = reach * CULL_K
+    cx = (m16(dm[0], bx[0]) + m16(dm[1], bx[1]) + m16(dm[2], bx[2])) >> 14
+    fxx = m16(g.fx, cx)
+    if 1280 * cz + fxx < -cull or 1279 * cz - fxx < -cull:
+        return None
+    cy = (m16(dm[0], by[0]) + m16(dm[1], by[1]) + m16(dm[2], by[2])) >> 14
+    fyy = m16(g.fy, cy)
+    if 2048 * cz - fyy < -cull or 2047 * cz + fyy < -cull:
+        return None
+    half = half_of()
+    hx, hy, hz = ((m16(half[0], r[0]) + m16(half[1], r[1]) + m16(half[2], r[2])) >> 14 for r in (bx, by, bz))
+    clipped = clip_camera(g, (cx + hx, cy + hy, cz + hz), (cx - hx, cy - hy, cz - hz))
+    if clipped is None:
+        return None
+    ea, eb = project_point(g, clipped[0]), project_point(g, clipped[1])
+    return ea[0] >> 4, ea[1] >> 4, eb[0] >> 4, eb[1] >> 4
+
+
+WRECK_REACH = math.ceil(0.12 * S / math.sqrt(2)) + 4   # a wreck's segment's half (MS_HALF / sqrt 2), and more
+WRECK_FAR = round(2.25 * S)             # (motherships_ref.FAR: a middle this near keeps its ends' products in 16 bits)
+
+
+def wreck_half(sg: list, age: int) -> list:
+    """A wreck's segment's half (world units) at its age (frames): turned about its axis by its spin
+    times the age (a + p cos + q sin)."""
+    theta = m16(sg[15], age) & 0xFFFF
+    c, sn = GR.cos16(theta), GR.sin16(theta)
+    return [a + ((m16(p, c) + m16(q, sn)) >> 14) for a, p, q in zip(sg[6:9], sg[9:12], sg[12:15])]
+
+
+def wreck_lines(g, pose: dict, game) -> tuple[list, list]:
+    """The motherships' wrecks (game_ref: Game.wreck, wsegs; the prototype's drawWreck), unhidden:
+    (the yellow lines, the green): each wreck's first YELLOW_EDGES segments yellow, the rest green
+    (as the octahedron was drawn), mothership by mothership; each culled and drawn as the debris'
+    (segment_line), its middle no farther than WRECK_FAR from the eye."""
+    from .motherships_ref import YELLOW_EDGES
+    out = ([], [])
+    eye, basis = pose["eye"], pose["basis"]
+    for colour, edges in ((0, range(YELLOW_EDGES)), (1, range(YELLOW_EDGES, GR.WRECK_EDGES))):
+        for m in range(len(game.wreck)):
+            if not game.wreck[m]:
+                continue
+            age = game.wreck[m] - 1
+            for e in edges:
+                sg = game.wsegs[GR.WRECK_EDGES * m + e]
+                line = segment_line(g, eye, basis, [c >> 4 for c in sg[0:3]], WRECK_REACH, WRECK_FAR,
+                                    lambda: wreck_half(sg, age))
+                if line is not None:
+                    out[colour].append(line)
     return out
 
 
@@ -274,6 +319,11 @@ def write_asm_tables(dirpath, segs: list[Segment]) -> None:
              f"        .equ    DEBRIS_LINES, {DEBRIS_LINES}",
              f"        .equ    CULL_K, {CULL_K}",
              f"        .equ    TUMBLE16, {TUMBLE16}",
+             f"        .equ    WRECK_REACH, {WRECK_REACH}",
+             f"        .equ    WRECK_FAR, {WRECK_FAR}",
+             f"        .equ    WRECK_YELLOW, {_MS().YELLOW_EDGES}",
+             f"        .equ    YELLOW_C, {_MS().YELLOW}",
+             f"        .equ    GREEN_C, {_MS().GREEN}",
              "d_complements:                          @ the beams' colour on each land colour (game_ref)",
              "        .byte   " + ", ".join(str(GR.COMPLEMENT[c]) for c in GR.LAND_COLOURS),
              "        .align  2",
@@ -289,3 +339,8 @@ def segment_words(sg: Segment) -> list[int]:
            sg.reach]
     assert len(out) == SEG_WORDS
     return out
+
+
+def _MS():
+    from . import motherships_ref
+    return motherships_ref

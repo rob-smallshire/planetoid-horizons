@@ -315,8 +315,8 @@ def test_hit_flashes():
 
 
 def test_victory_hyperspaces_home():
-    """Every mothership destroyed: at once (behind the tally, which has no humans to count: none
-    left) the ship is cut back to where a game starts: its place, heading and height, the
+    """Every mothership destroyed: the wreck watched for 3 s, then, behind the tally (which has no
+    humans to count: none left), the ship is cut back to where a game starts: its place, heading and height, the
     camera's as at a new game, at rest, out of space, the camera's lift 0; then the next level on
     a new planetoid: the terrain back, the next colour (red to green, before level 5's), its
     humans restored, the motherships home; the ship invulnerable for 2 s; no mothership white;
@@ -334,7 +334,8 @@ def test_victory_hyperspaces_home():
             won.append(F.ship_from_words(F.block_words(s)))
         if g.phase == GR.ARRIVE and not arrived:
             arrived.append((GR.game_from_words(GR.block_words(g)), F.ship_from_words(F.block_words(s))))
-    run(rad, w, g, s, 60, keys=lambda f: GR.KEY_FIRE, each=each)
+    run(rad, w, g, s, 60 + GR.WON_FRAMES, keys=lambda f: GR.KEY_FIRE, each=each)
+    assert sum(e[0] == GR.WON for e in events) == GR.WON_FRAMES
     home = F.Ship.start(alt=F.START_ALT)
     assert won[0] == home and won[0].alt == home.cam_alt == round(1.36 * GR.A16)
     g, ship = arrived[0]
@@ -347,6 +348,90 @@ def test_victory_hyperspaces_home():
     assert GR.land_colour(5, g.shift) == GR.YELLOW
     tally = [e for e in events if e[0] == GR.TALLY]
     assert len(tally) == GR.TALLY_PAUSE
+
+
+def test_the_wreck_and_won():
+    """A mothership destroyed breaks up: its octahedron's 12 edges, where they were (8 yellow, 4
+    green, as drawn), each flying out from its centre at 0.03-0.08 R/s, tumbling about its own axis
+    at 1-3 rad/s either way, its length kept, gone after 3.5 s; unhidden lines. The last destroyed:
+    the escorts blown up (no score) and gone, their bullets too; 3 s watching the wreck ("won": the
+    ship still in the shell, the ring still turning; no PLANET LOST, no battle words, no flashes),
+    then the tally."""
+    from test_game import wrecks_setup
+    rad, w = world()
+    g, s = wrecks_setup(w)
+    g.invuln = 1000
+    geom = [list(x) for x in g.ms_geom]
+    first, at_won = {}, []
+
+    def each(f, ground):
+        for m in range(3):
+            if g.wreck[m] and m not in first:
+                first[m] = (f, [list(sg) for sg in g.wsegs[12 * m:12 * m + 12]])
+        if g.phase == GR.WON and not at_won:
+            at_won.append((f, [list(p) for p in g.particles], g.score))
+    score0 = g.score
+    run(rad, w, g, s, 12, keys=lambda f: GR.KEY_FIRE, each=each)
+    assert sorted(first) == [0, 1, 2] and g.phase == GR.WON and all(g.wreck)
+    won_f, particles, score = at_won[0]
+    assert score == score0 + 3 * GR.SCORE_MOTHERSHIP                 # (the escorts: none)
+    assert any(p[6] and p[7] == GR.GREEN_C for p in particles)       # (their bursts)
+    for m, (f, segs) in first.items():
+        assert g.wreck[m] >= 2
+        c = geom[m][50:53]
+        for e, ((a, b, *_), sg) in enumerate(zip(MS.EDGES, segs)):
+            va, vb = geom[m][3 * a:3 * a + 3], geom[m][3 * b:3 * b + 3]
+            v16 = sg[3:6]
+            mid = [(x - v) / 16 for x, v in zip(sg[0:3], v16)]          # (a step out already)
+            assert math.dist(mid, [(x + y) / 2 for x, y in zip(va, vb)]) <= 2
+            speed = math.hypot(*v16) / 16 / GR.S / GR.FRAME_DT
+            assert 0.0295 < speed < 0.0805, speed
+            out = [x - y for x, y in zip(mid, c)]
+            assert sum(x * y for x, y in zip(out, v16)) / math.hypot(*out) / math.hypot(*v16) > 0.999
+            spin = abs(sg[15]) * 2 * math.pi / 65536 / GR.FRAME_DT
+            assert 0.99 < spin < 3.01, spin
+            length = math.dist(va, vb) / 2
+            for age in range(0, 44, 5):
+                assert abs(math.hypot(*DR.wreck_half(sg, age)) - length) < 6
+            h0 = DR.wreck_half(sg, 0)
+            assert math.dist(h0, [(y - x) / 2 for x, y in zip(va, vb)]) <= 2
+    assert {sg[15] > 0 for sg in g.wsegs} == {True, False}
+    # won: the escorts blown up (green among the particles), no score for them, no bullets
+    assert all(r.state == GR.FREE for r in g.raiders) and not any(b[6] for b in g.shots)
+    pose = F.camera_pose(s)
+    yellow, green = DR.wreck_lines(geometry(), pose, g)
+    assert yellow and green
+    lines = OR.frame_lines(geometry(), rad, pose, [MS.from_geom(x) for x in g.ms_geom], g, s, GR.GONE_GROUND,
+                           cap=None, segs=segments())
+    k = lines.index((MS.MARKER, MS.YELLOW, 0, 0))
+    assert lines[k + 1:k + 1 + len(yellow)] == yellow           # (no mothership left: the wreck's first)
+    phases, ages = [], []
+
+    def watch(f, ground):
+        phases.append(g.phase)
+        ages.append(list(g.wreck))
+        if g.phase == GR.WON:
+            assert s.space and g.gone and g.debris and F.SPACE_FLOOR <= s.alt <= F.SPACE_TOP
+            assert OR.text_sprites(g, s, 0) == [] and g.white == [0, 0, 0]
+            assert not any(c == HUD.RED for c, _ in HUD.hud_items(g, s, GR.GONE_GROUND))   # (no PLANET LOST)
+    run(rad, w, g, s, 60, keys=lambda f: F.KEY_UP if f % 20 < 5 else 0, each=watch)
+    assert phases.count(GR.WON) + 12 - won_f == GR.WON_FRAMES and phases[phases.count(GR.WON)] == GR.TALLY
+    assert all(a[m] <= GR.WRECK_FRAMES for a in ages for m in range(3))
+    k = phases.index(GR.TALLY)
+    assert all(a == [0, 0, 0] for a in ages[k:])
+    # a wreck alone: drawn for 3.5 s (43 frames: its age 1 to 43), its middles flying out
+    g, s = wrecks_setup(w)
+    g.present = [1, 1, 0]
+    GR.wreck_mothership(g, 2)
+    ages, dists = [], []
+    c = g.ms_geom[2][50:53]
+
+    def alone(f, ground):
+        ages.append(g.wreck[2])
+        if g.wreck[2]:
+            dists.append(math.dist([x / 16 for x in g.wsegs[24][0:3]], c))
+    run(rad, w, g, s, 50, each=alone)
+    assert ages[:44] == list(range(2, 45)) + [0] and all(b > a for a, b in zip(dists, dists[1:]))
 
 
 def test_the_quick_key():
@@ -390,6 +475,17 @@ def phases(every: int = 4):
         GR.game_frame(g, w, s, ground, GR.KEY_FIRE)
         if f % every == 0 and g.phase != GR.TALLY:      # (the tally's frame: test_live's)
             out.append((pose, F.ship_from_words(F.block_words(s)), ground, GR.game_from_words(GR.block_words(g))))
+    from test_game import wrecks_setup
+    g, s = wrecks_setup(w)                              # three wrecks at once, every frame of them
+    g.invuln = 1000
+    for f in range(56):
+        if GR.ship_flies(g):
+            for _ in range(2):
+                ground = F.tick(s, GR.KEY_FIRE if f < 12 else F.KEY_UP, lambda d: radius(rad, d))
+        pose = F.camera_pose(s)
+        GR.game_frame(g, w, s, ground, GR.KEY_FIRE if f < 12 else 0)
+        if g.phase != GR.TALLY:
+            out.append((pose, F.ship_from_words(F.block_words(s)), ground, GR.game_from_words(GR.block_words(g))))
     return rad, w, out
 
 
@@ -429,7 +525,7 @@ def test_arm_matches_the_reference(tmp_path, capsys):
     blob_address, list_address, game_address, flight_address = 0x300000, 0x2F0000, 0x2E0000, 0x2D0000
     blob = blob_words(rad)
     seen = {}
-    worst_debris = worst = 0
+    worst_debris = worst = worst_wreck = 0
     from phgame.render_ref import render_frame
     with Machine() as m:
         m.boot()
@@ -461,7 +557,7 @@ def test_arm_matches_the_reference(tmp_path, capsys):
             else:
                 bench.run(b, "render_entry", "render_done", timeout=120, **base)
             (n_terrain,) = struct.unpack("<i", bench.peek(places["lines"], 4))
-            bench.run(b, "ms_entry", "ms_done", timeout=60, r8=game_address, **base)
+            tm = bench.run(b, "ms_entry", "ms_done", timeout=60, r8=game_address, **base)
             bench.poke(list_address, bytes(4))
             regs = dict(r9=list_address, r12=blob_address, **base)
             bench.run(b, "humans_entry", "humans_done", timeout=60, **regs)
@@ -507,6 +603,11 @@ def test_arm_matches_the_reference(tmp_path, capsys):
             seen["beams"] = seen.get("beams", 0) + len(DR.beam_lines(g, pose, game)[1])
             seen["texts"] = seen.get("texts", 0) + len(OR.text_sprites(game, s, 0))
             seen["white"] = seen.get("white", 0) + any(game.white[m] and game.present[m] for m in range(3))
+            wy, wg = DR.wreck_lines(g, pose, game)
+            seen["wreck"] = seen.get("wreck", 0) + len(wy) + len(wg)
+            if all(game.wreck):
+                seen["wrecks3"] = seen.get("wrecks3", 0) + 1
+                worst_wreck = max(worst_wreck, tm.ticks)
             worst_debris = max(worst_debris, td.ticks)
             if os.environ.get("PH_TIMES"):
                 print("debris", game.phase, game.debris, round(td.ticks * 50e-6, 2), debris)
@@ -514,6 +615,8 @@ def test_arm_matches_the_reference(tmp_path, capsys):
         bench.close()
     with capsys.disabled():
         print(f"\nthe planet lost on the ARM: {len(frames)} frames {seen}; the debris and palette at most "
-              f"{worst_debris * 50e-6:.2f} ms, the objects {worst * 50e-6:.2f} ms")
+              f"{worst_debris * 50e-6:.2f} ms, the objects {worst * 50e-6:.2f} ms, the motherships, "
+              f"their wrecks and beams with three wrecks {worst_wreck * 50e-6:.2f} ms")
+    assert seen["wreck"] > 100 and seen["wrecks3"] > 10
     assert seen["debris"] > 100 and seen["beams"] > 20 and seen["texts"] > 5 and seen["white"] > 5
     assert all(seen.get((p, gone), 0) for p, gone in ((GR.BEAMS, 0), (GR.SHATTER, 1), (GR.SPACE, 1)))

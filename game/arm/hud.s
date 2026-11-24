@@ -270,8 +270,9 @@ hud_lines:
         blo     14b
         cmp     r0, #0
         bne     13f
-        ldr     r0, [r8, #G_PHASE]      @ (but in the battle in space)
+        ldr     r0, [r8, #G_PHASE]      @ (but in the battle in space, and once won)
         cmp     r0, #SPACE
+        cmpne   r0, #WON
         beq     13f
         ldr     r0, =h_lost
         mov     r1, #58

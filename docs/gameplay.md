@@ -141,6 +141,12 @@ circles. There are no global directions.
   dotted cyan beam. On contact (within 0.03 R) the human becomes cargo: +500.
 * **Delivery**: fly with cargo to within 0.06 R of the ground: the human is
   set down there. +500.
+* **Between levels** (the tally's start), a clean slate: a human falling, carried, in the
+  tractor beam or aboard is set down on the ground where it is (carried: beneath its raider;
+  aboard: beneath the ship), counted in the tally as safe; everything in flight is cleared
+  (raiders, foes, bullets, mines, the laser's beams, particles, popups, debris, wrecks) and the
+  laser's cooldown (the game: and a death in progress cut to its last frame, the ship returning
+  as the next level begins; decisions.md, "a clean slate").
 
 ## Raiders
 
@@ -276,8 +282,15 @@ debris_ref):
   speed + 0.25 rad/s, settling in 0.8 s), never nearer than 0.1 rad, at the height of the
   ship's beam there (± 0.02 R), within the shell, shooting while seen (8/256 a tick, at any
   level).
-* **Victory** (every mothership destroyed): the ship **hyperspaces** home, a cut behind the
-  tally: where a game starts (its place, heading and height, the camera as at a new game), at
+* **A mothership destroyed breaks up**: its octahedron's 12 edges, in their colours (8 yellow, 4
+  green), each flying out from its centre at its own speed (0.03-0.08 R/s) and tumbling about
+  its own axis (1-3 rad/s, either way), unhidden, gone after 3.5 s (the game: 43 frames); several
+  may break up at once.
+* **Won** (the last destroyed): every escort blows up (no score) and every bullet goes; the wreck
+  is watched for 3 s, the ship still flying in the shell, the ring turning (no PLANET LOST, no
+  battle words).
+* **Victory** (every mothership destroyed, the wreck watched): the ship **hyperspaces** home, a
+  cut behind the tally: where a game starts (its place, heading and height, the camera as at a new game), at
   rest, invulnerable for 2 s; the tally (no humans to count), then the next level on a new
   planetoid: the terrain back, the next colour, its humans restored.
 * Losing the last life: the game is over, as ever.

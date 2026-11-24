@@ -115,6 +115,7 @@ EXTRA_LIFE = 10000               # Planetoid's: a life every 10,000 points
 # levels (the prototype's levelPlan): phases, in frames
 ARRIVE, ATTACK, DEPART, TALLY = 0, 1, 2, 3
 BEAMS, SHATTER, SPACE = 4, 5, 6  # the planet lost (the prototype's planetLost, updatePlanetLost)
+WON = 7                          # every mothership destroyed: the wreck watched (the prototype's 'won')
 WARP_FRAMES = round(2.0 / FRAME_DT)          # warping in or out: 2 s
 LAUNCHING = 150.0                # s: over which a level's raiders are launched
 FIRST_LAUNCH = 3.0               # s after arriving: the first mothership's first raider
@@ -296,6 +297,24 @@ DESTROY_FRAMES = round(4 / FRAME_DT)         # "DESTROY THE MOTHERSHIPS" for the
 TRACTOR_EDGE = round(0.005 * A16)            # "TRACTOR FIELD" within this of the shell's edges
 MS_FLASH = round(0.16 / FRAME_DT)            # a mothership white for 2 frames when hit at its apex
 FRANTIC = 3                                  # and on odd frames from this many hits left
+WON_FRAMES = 38                              # the wreck watched 3 s (37.5 frames), then the tally
+ESCORT_BURST = RAIDER_BURST                  # the escorts blown up as the last mothership goes (no score)
+# A destroyed mothership's wreck (the prototype's WRECK, wreckMothership): its octahedron's 12 edges
+# (motherships_ref.EDGES: 8 yellow, then 4 green), each flying out from its centre at its own speed
+# and tumbling about its own axis at its own rate, gone after WRECK_FRAMES
+WRECK_FRAMES = 44                            # 3.5 s (43.75 frames): Game.wreck, its age + 1, at most this
+WRECK_SPEED = (round(0.03 * FRAME_DT * A16), round(0.08 * FRAME_DT * A16))      # sixteenths a frame
+WRECK_SPIN = (round(1.0 * FRAME_DT * 65536 / (2 * math.pi)), round(3.0 * FRAME_DT * 65536 / (2 * math.pi)))
+WRECK_WORDS = 16                             # a segment: its middle (3, sixteenths of world units), its
+                                             # velocity (3, sixteenths a frame), its half about its axis
+                                             # a + p cos + q sin (9, world units), its spin (16-bit turns
+                                             # a frame, signed)
+WRECK_EDGES = 12
+WRECK_OUT = round((1 << 25) / (math.sqrt(2) * round(0.12 * S)))   # an edge's way out, the sum of its ends'
+                                             # offsets from the centre (sqrt 2 MS_HALF long): x this >> 11, unit
+WRECK_AXES = [tuple(round(c * (1 << 14)) for c in (math.sqrt(1 - z * z) * math.cos(2.399963 * k),
+                                                   math.sqrt(1 - z * z) * math.sin(2.399963 * k), z))
+              for k, z in ((k, 1 - (2 * k + 1) / 64) for k in range(64))]   # 64 axes over the sphere (Fibonacci's)
 
 # raider states
 FREE, SEEK, ABDUCT, PATROL, ESCORT = 0, 1, 2, 3, 4
@@ -385,6 +404,9 @@ class Game:
     foot: list = field(default_factory=list)        # the terrain's radius beneath it (its beam's foot),
     flash: list = field(default_factory=list)       # frames it stays white, hit (counting down in space),
     white: list = field(default_factory=list)       # drawn white this frame (1) or not (0)
+    wreck: list = field(default_factory=list)       # its wreck's age + 1 (0: none), destroyed,
+    wsegs: list = field(default_factory=list)       # and the wreck's segments (WRECK_EDGES each, in
+                                                    # turn: WRECK_WORDS each)
 
 
 def xorshift(x: int) -> int:
@@ -547,7 +569,8 @@ def new_game(world: World, seed: int = 0x2545F491) -> Game:
              seen=[0] * NSEEN, shots=[[0] * SHOT_WORDS for _ in range(MAX_SHOTS)],
              foes=[[0] * FOE_WORDS for _ in range(MAX_FOES)], mines=[[0] * MINE_WORDS for _ in range(MAX_MINES)],
              hp=[0] * len(world.ms_dirs), foot=[0] * len(world.ms_dirs), flash=[0] * len(world.ms_dirs),
-             white=[0] * len(world.ms_dirs))
+             white=[0] * len(world.ms_dirs), wreck=[0] * len(world.ms_dirs),
+             wsegs=[[0] * WRECK_WORDS for _ in range(WRECK_EDGES * len(world.ms_dirs))])
     start_level(g, world, 1)
     return g
 
@@ -637,32 +660,53 @@ def level_frame(g: Game, world: World, ship=None) -> None:
     elif g.phase == DEPART:
         g.phase_t += 1
         if g.phase_t >= WARP_FRAMES:
-            start_tally(g)
+            start_tally(g, world, ship)
     elif g.phase >= BEAMS:
         planet_lost_frame(g, world, ship)
 
 
-def start_tally(g: Game) -> None:
-    """Planetoid's tally (done_level) begins: the humans not lost to count, the bonus each
-    (100 a level, 500 from level 5); the beams, particles, popups, bullets, foes, mines and debris
-    gone."""
+def start_tally(g: Game, world: World | None = None, ship=None) -> None:
+    """Planetoid's tally (done_level) begins, on a clean slate (level_reset): the humans not lost to
+    count (those just set down among them), the bonus each (100 a level, 500 from level 5)."""
     g.phase, g.phase_t = TALLY, 0
-    g.debris = 0
+    level_reset(g, world, ship)
     g.men = sum(1 for st in g.humans if st != LOST)
     g.tallied = 0
     g.bonus = min(g.level, 5) * 100
-    for b in g.beams:
-        b[:] = [0] * BEAM_WORDS
-    for p in g.particles:
-        p[:] = [0] * PARTICLE_WORDS
-    for p in g.popups:
-        p[:] = [0] * POPUP_WORDS
-    for b in g.shots:
-        b[:] = [0] * SHOT_WORDS
-    for f in g.foes:
-        f[:] = [0] * FOE_WORDS
-    for m in g.mines:
-        m[:] = [0] * MINE_WORDS
+
+
+def level_reset(g: Game, world: World | None, ship) -> None:
+    """Between levels, a clean slate (the prototype's levelReset; docs/decisions.md, "a clean slate
+    between levels"): each human carried, falling, in the tractor beam or aboard set down on the
+    ground where it is (carried: beneath its raider; aboard: beneath the ship), on the ground
+    elsewhere (MOVED: safe, counted in the tally); no cargo; everything in flight gone (the raiders,
+    foes, bullets, mines, the laser's beams, particles, popups, the debris and the wrecks), the
+    laser's cooldown, the seen flags, the motherships' hits, flashes and whites; a death in progress
+    cut to its last frame (its shrapnel and pause skipped: the ship returns as the next level begins)."""
+    for r in g.raiders:
+        if r.state != FREE and r.carrying >= 0:
+            g.hd[r.carrying] = tuple(r.d)
+        r.state, r.target, r.carrying = FREE, -1, -1
+    for i, st in enumerate(g.humans):
+        if st not in (CARRIED, FALLING, TRACTOR, CARGO):
+            continue
+        if st == CARGO and ship is not None:
+            g.hd[i] = tuple(c >> 14 for c in ship.u)
+        g.humans[i] = MOVED
+        g.hr[i] = (terrain_at(g, world, g.hd[i]) if world is not None else g.hr[i] >> 4) * 16
+        g.hv[i] = g.hdrop[i] = 0
+        g.hk[i] = (0, 0, 0)
+    g.cargo = -1
+    for rows, n in ((g.beams, BEAM_WORDS), (g.particles, PARTICLE_WORDS), (g.popups, POPUP_WORDS),
+                    (g.shots, SHOT_WORDS), (g.foes, FOE_WORDS), (g.mines, MINE_WORDS), (g.wsegs, WRECK_WORDS)):
+        for row in rows:
+            row[:] = [0] * n
+    g.debris = g.cool = 0
+    g.seen = [0] * len(g.seen)
+    for lst in (g.hp, g.flash, g.white, g.wreck):
+        lst[:] = [0] * len(lst)
+    if g.dead > 1:
+        g.dead = 1
 
 
 def tally_frame(g: Game, world: World) -> None:
@@ -755,7 +799,8 @@ def planet_lost_frame(g: Game, world: World, ship) -> None:
     debris on its way, game.debris counting the frames since from 1, Planetoid's ship-destroyed sound; the ship's band open to space), then the
     battle (each mothership present SPACE_HP hits from destruction, its escorts to come; the
     raiders about now escorts); each mothership present with raiders left launching an escort
-    when due (at most MAX_ESCORTS about); none left: won (victory)."""
+    when due (at most MAX_ESCORTS about); then won (WON: every mothership destroyed: hit_mothership,
+    won), the wreck watched WON_FRAMES, then the victory."""
     g.phase_t += 1
     if g.debris:
         g.debris += 1
@@ -778,6 +823,9 @@ def planet_lost_frame(g: Game, world: World, ship) -> None:
             for r in g.raiders:
                 if r.state != FREE:
                     become_escort(g, r)
+    elif g.phase == WON:
+        if g.phase_t >= WON_FRAMES:
+            victory(g, world, ship)
     else:
         for m in range(len(g.present)):
             if g.flash[m] > 0:
@@ -790,22 +838,34 @@ def planet_lost_frame(g: Game, world: World, ship) -> None:
                 spawn(g, world, m)
                 g.left[m] -= 1
                 g.spawn[m] = ESC_EVERY
-        if not any(g.present):
-            victory(g, ship)
+        if not any(g.present):                      # (hit_mothership's last: won already)
+            won(g)
 
 
-def victory(g: Game, ship) -> None:
-    """Every mothership destroyed: a new planetoid for the next level (the prototype's newPlanet,
+def won(g: Game) -> None:
+    """The last mothership destroyed (the prototype's 'won'): every escort blown up (its burst, no
+    score) and gone, every bullet gone, no flashes; the wreck watched WON_FRAMES (the ship still
+    flying in the shell, the ring still turning) before the victory."""
+    for r in g.raiders:
+        if r.state != FREE:
+            explode(g, [c * 16 for c in position(r)], *ESCORT_BURST)
+            r.state, r.target, r.carrying = FREE, -1, -1
+    for b in g.shots:
+        b[:] = [0] * SHOT_WORDS
+    g.flash = [0] * len(g.flash)
+    g.phase, g.phase_t = WON, 0
+
+
+def victory(g: Game, world: World | None, ship) -> None:
+    """The wreck watched: a new planetoid for the next level (the prototype's newPlanet,
     colourShift: the next colour, its humans restored after the tally, which has none to count);
-    the raiders gone; no mothership flashing; the ship hyperspaced home (hyperspace), and
-    invulnerable again for its first moments there."""
+    the tally, on a clean slate; the ship hyperspaced home (hyperspace), a death in progress
+    forgotten there, and invulnerable again for its first moments."""
     g.gone, g.new_planet = 0, 1
     g.shift += 1
-    for r in g.raiders:
-        r.state, r.target, r.carrying = FREE, -1, -1
-    g.flash = [0] * len(g.flash)
-    start_tally(g)
+    start_tally(g, world, ship)
     g.invuln = INVULN_FRAMES
+    g.dead = 0
     if ship is not None:
         hyperspace(ship)
 
@@ -830,17 +890,66 @@ def hyperspace(ship) -> None:
 
 def hit_mothership(g: Game, m: int, p) -> None:
     """Mothership m hit at its apex by the laser, at p (world units): white for MS_FLASH frames, a
-    hit's burst there and Planetoid's hit sound; its last: gone, its great burst, SCORE_MOTHERSHIP, the ship-destroyed
-    sound (the prototype's fireLaser)."""
+    hit's burst there and Planetoid's hit sound; its last: gone, its wreck (wreck_mothership), and,
+    the last of all, won (the escorts' bursts before the hit's); its great burst, SCORE_MOTHERSHIP,
+    the ship-destroyed sound (the prototype's fireLaser)."""
     g.hp[m] -= 1
     g.flash[m] = MS_FLASH
     g.sounds |= 1 << SND_HIT
-    explode(g, [c * 16 for c in p], *MS_HIT_BURST)
     if g.hp[m] <= 0:
         g.present[m] = 0
         g.score += SCORE_MOTHERSHIP
         g.sounds |= 1 << SND_SHIP | 1 << SND_EXPLODE
+        wreck_mothership(g, m)
+        if not any(g.present):                      # (the escorts' bursts first: the bursts after
+            won(g)                                  # take every particle left)
+    explode(g, [c * 16 for c in p], *MS_HIT_BURST)
+    if g.hp[m] <= 0:
         explode(g, [c * 16 for c in g.ms_dock[m]], *MS_DEATH_BURST)
+
+
+def wreck_mothership(g: Game, m: int) -> None:
+    """Mothership m's wreck (the prototype's wreckMothership): each of its octahedron's edges
+    (motherships_ref.EDGES) a segment, its middle and half (halved: (b - a) >> 1) where it was;
+    flying out from the centre (along the sum of its ends' offsets from it, WRECK_OUT making it
+    unit) at WRECK_SPEED (at random); its own axis (one of WRECK_AXES at random) and spin
+    (WRECK_SPIN, either way); its half about the axis precomputed for Rodrigues' turn,
+    a + p cos + q sin: a = (k . h) k, p = h - a, q = k x h."""
+    from .motherships_ref import EDGES
+    w = g.ms_geom[m]
+    c = w[50:53]
+    for e, (a, b, *_) in enumerate(EDGES):
+        va, vb = w[3 * a:3 * a + 3], w[3 * b:3 * b + 3]
+        h0 = [(y - x) >> 1 for x, y in zip(va, vb)]
+        mid = [x + h for x, h in zip(va, h0)]
+        unit = [m16(x + y - 2 * z, WRECK_OUT) >> 11 for x, y, z in zip(va, vb, c)]
+        spd = rand_range(g, *WRECK_SPEED)
+        v16 = [m16(x, spd) >> 14 for x in unit]
+        k = WRECK_AXES[rand(g) >> 26]
+        spin = rand_range(g, *WRECK_SPIN)
+        if rand(g) >> 31:
+            spin = -spin
+        kh = dot28(k, h0) >> 14
+        ax = [m16(kh, x) >> 14 for x in k]
+        p = [x - y for x, y in zip(h0, ax)]
+        q = [(m16(k[1], h0[2]) - m16(k[2], h0[1])) >> 14, (m16(k[2], h0[0]) - m16(k[0], h0[2])) >> 14,
+             (m16(k[0], h0[1]) - m16(k[1], h0[0])) >> 14]
+        g.wsegs[WRECK_EDGES * m + e][:] = [*(x * 16 for x in mid), *v16, *ax, *p, *q, spin]
+    g.wreck[m] = 1
+
+
+def wreck_frame(g: Game) -> None:
+    """Each wreck a frame on: older (gone past WRECK_FRAMES), its segments' middles a step out."""
+    for m in range(len(g.wreck)):
+        if not g.wreck[m]:
+            continue
+        g.wreck[m] += 1
+        if g.wreck[m] > WRECK_FRAMES:
+            g.wreck[m] = 0
+            continue
+        for sg in g.wsegs[WRECK_EDGES * m:WRECK_EDGES * (m + 1)]:
+            for k in range(3):
+                sg[k] += sg[k + 3]
 
 
 def lift_frame(g: Game, ship) -> None:
@@ -975,6 +1084,7 @@ def game_frame(g: Game, world: World, ship=None, ground: int = 0, keys: int = 0)
             p[1] += p[4]
             p[2] += p[5]
             p[6] -= 1
+    wreck_frame(g)
     g.shown = int(flying(g) and (g.invuln == 0 or g.frame & 2 == 0) or g.dead > SHRAP_START)
     g.white = [int(g.flash[m] > 0 or g.phase == SPACE and g.hp[m] <= FRANTIC and g.frame & 1 == 1)
                for m in range(len(g.white))]
@@ -1824,7 +1934,9 @@ BLOCK["HP"] = section(BLOCK["MSGEOM"] + 4 * GEOM_WORDS * NSHIPS)
 BLOCK["FOOT"] = section(BLOCK["HP"] + 4 * NSHIPS)
 BLOCK["FLASH"] = section(BLOCK["FOOT"] + 4 * NSHIPS)
 BLOCK["WHITE"] = section(BLOCK["FLASH"] + 4 * NSHIPS)
-BLOCK_BYTES = BLOCK["WHITE"] + 4 * NSHIPS
+BLOCK["WRECK"] = section(BLOCK["WHITE"] + 4 * NSHIPS)
+BLOCK["WSEGS"] = section(BLOCK["WRECK"] + 4 * NSHIPS)
+BLOCK_BYTES = BLOCK["WSEGS"] + 4 * WRECK_WORDS * WRECK_EDGES * NSHIPS
 # (the level's scalars are only loaded and stored, at offsets: the rest are added too)
 _SCALARS = _LEVEL_WORDS
 assert all(arm_immediate(v) for k, v in BLOCK.items() if k not in _SCALARS)
@@ -1889,6 +2001,11 @@ def block_words(g: Game) -> list[int]:
     out += g.flash
     out += [0] * (BLOCK["WHITE"] // 4 - len(out))
     out += g.white
+    out += [0] * (BLOCK["WRECK"] // 4 - len(out))
+    out += g.wreck
+    out += [0] * (BLOCK["WSEGS"] // 4 - len(out))
+    for sg in g.wsegs:
+        out += sg
     return out
 
 
@@ -1944,6 +2061,9 @@ def game_from_words(words: list[int]) -> Game:
     g.foot = list(words[at("FOOT"):at("FOOT") + NSHIPS])
     g.flash = list(words[at("FLASH"):at("FLASH") + NSHIPS])
     g.white = list(words[at("WHITE"):at("WHITE") + NSHIPS])
+    g.wreck = list(words[at("WRECK"):at("WRECK") + NSHIPS])
+    k = at("WSEGS")
+    g.wsegs = [list(words[k + WRECK_WORDS * j:k + WRECK_WORDS * (j + 1)]) for j in range(WRECK_EDGES * NSHIPS)]
     return g
 
 
@@ -2014,7 +2134,10 @@ def write_asm_tables(dirpath, world: World) -> None:
                   FL_BANK=_F().BLOCK["BANK"], FL_CAM_CLIMB=_F().BLOCK["CAM_CLIMB"], FL_RATE=_F().BLOCK["RATE"],
                   MS_RADIUS=_MS().MS_RADIUS, MS_HALF=_MS().MS_HALF,
                   FACE_K=_MS().FACE_K, NEAR_POLE=_MS().NEAR_POLE,
-                  BEAM_SPIN=BEAM_SPIN, BEAM_OFF=BEAM_OFF,
+                  BEAM_SPIN=BEAM_SPIN, BEAM_OFF=BEAM_OFF, WON=WON, WON_FRAMES=WON_FRAMES,
+                  WRECK_FRAMES=WRECK_FRAMES, WRECK_SPEED_LO=WRECK_SPEED[0], WRECK_SPEED_HI=WRECK_SPEED[1],
+                  WRECK_SPIN_LO=WRECK_SPIN[0], WRECK_SPIN_HI=WRECK_SPIN[1], WRECK_BYTES=4 * WRECK_WORDS,
+                  WRECK_EDGES=WRECK_EDGES, WRECK_SHIP_BYTES=4 * WRECK_WORDS * WRECK_EDGES, WRECK_OUT=WRECK_OUT,
                   **{f"G_{k}": v for k, v in BLOCK.items()}, G_BYTES=BLOCK_BYTES)
     equates = lines + [f"        .equ    {k}, {v}" for k, v in consts.items()]
     lines += ['        .include "game-equates.s"']
@@ -2027,6 +2150,11 @@ def write_asm_tables(dirpath, world: World) -> None:
     lines.append("g_faces:                                @ each face's vertices (motherships_ref.FACES)")
     lines.append("        .byte   " + q([v for f in _MS().FACES for v in f]))
     lines.append("        .align  2")
+    lines.append("g_wedges:                               @ the wreck's edges: their vertices' offsets (motherships_ref.EDGES)")
+    lines.append("        .byte   " + q([12 * v for a, b, *_ in _MS().EDGES for v in (a, b)]))
+    lines.append("        .align  2")
+    lines.append("g_waxes:                                @ WRECK_AXES: a wreck's segments' axes (1.14)")
+    lines += [f"        .word   {q(k)}" for k in WRECK_AXES]
     lines.append("g_spread:                               @ STATION_SPREAD: n present (0-3), by turn (3 words)")
     lines += [f"        .word   {q(row)}" for row in STATION_SPREAD]
     lines.append("g_esc_first:                            @ ESC_FIRST: n present (0-3), by turn (3 words)")

@@ -17,8 +17,10 @@ space_entry:
 space_done:
         mov     r0, r0
 ms_entry:
-        stmfd   r13!, {r8}              @ the motherships, then their beams
+        stmfd   r13!, {r8}              @ the motherships, their wrecks, then their beams
         bl      mothership_lines
+        ldmia   r13, {r8}
+        bl      wreck_lines
         ldmfd   r13!, {r8}
         bl      beam_lines
 ms_done:

@@ -845,10 +845,145 @@ def scenario_battle(rad, w):
 scenario_battle.frames = 700
 
 
+def wrecks_setup(w):
+    """battle_setup with all three motherships on the ship's beam (0.20, 0.30 and 0.46 R along it),
+    one hit each from destruction, two escorts about: three wrecks at once as the laser is held."""
+    import math
+    from phgame import flight_ref as F
+    g, s = battle_setup(w, left=(0, 0, 0))
+    u = [c / (1 << 28) for c in s.u]
+    h = [c / (1 << 28) for c in s.h]
+    sn, cs = math.sin(math.radians(12)), math.cos(math.radians(12))
+    a = s.alt / GR.A16
+    p = [a * uc + 0.2 * (cs * hc - sn * uc) for uc, hc in zip(u, h)]
+    n = math.sqrt(sum(c * c for c in p))
+    GR.place_ship(g, 2, tuple(round(c / n * (1 << 14)) for c in p))
+    g.present, g.hp = [1, 1, 1], [1, 1, 1]
+    for k in (0, 3):
+        r = g.raiders[k]
+        r.state, r.d, r.alt, r.ground = GR.ESCORT, ahead_dir(s, 0.15, 0.1 * (k - 1)), s.alt, GR.GONE_GROUND * 16
+        r.wander, r.target = (k * 9000, 300, 1800), 0
+    g.shots[0][:] = [16 * c for c in GR.ship_point(s)] + [0, 0, 0, 30]
+    return g, s
+
+
+def scenario_wrecks(rad, w):
+    """Three motherships destroyed within a few frames (wrecks_setup): three wrecks breaking up at
+    once, the escorts blown up, their bullet gone; the wreck watched, then the tally (a clean slate)
+    and level 3 on a new planetoid."""
+    g, s = wrecks_setup(w)
+    g.invuln = 1000
+    return g, s, lambda f: GR.KEY_FIRE if f < 12 else 0
+
+
+scenario_wrecks.frames = 160
+
+
+def clean_setup(rad, w):
+    """Level 2 departing, a frame from its tally, with a little of everything live: a human
+    falling from high, one aboard, one in the tractor beam, one carried by a raider (a level 2
+    raider left over), a bullet, a mine, a baiter, particles, a popup, a laser beam in flight, the
+    laser cooling, every raider and foe seen."""
+    from phgame import flight_ref as F
+    g = GR.new_game(w)
+    GR.start_level(g, w, 2)
+    s = F.Ship.start(alt=1.25)
+    g.phase, g.phase_t, g.left, g.present = GR.DEPART, GR.WARP_FRAMES - 3, [0, 0, 0], [0, 0, 0]
+    g.humans[0], g.hdrop[0], g.hv[0] = GR.FALLING, g.hr[0] + round(0.5 * GR.A16), 40
+    g.hr[0] = g.hdrop[0]
+    g.humans[1], g.cargo = GR.CARGO, 1
+    g.humans[2], g.hk[2] = GR.TRACTOR, (10, 20, -600)
+    g.humans[3] = GR.CARRIED
+    r = g.raiders[2]
+    r.state, r.d, r.alt, r.carrying = GR.ABDUCT, ahead_dir(s, 0.4), round(1.5 * GR.A16), 3
+    r.ground = w.radius(r.d) * 16
+    g.shots[1][:] = [16 * c for c in GR.ship_point(s)] + [5, 5, 5, 30]
+    g.mines[2][:] = [*(c + 2000 for c in GR.ship_point(s)), 50]
+    GR.launch_foe(g, GR.BAITER, ahead_dir(s, 0.3), s.alt)
+    GR.explode(g, [16 * c for c in GR.ship_point(s)], *GR.WARP_BURST)
+    GR.popup(g, 5, GR.P500)
+    g.beams[0][:] = [*GR.ship_point(s), *F.hi(s.h), GR.LASER_LEN, 0, 0, 1]
+    g.cool, g.seen = 2, [1] * GR.NSEEN
+    return g, s
+
+
+def scenario_clean(rad, w):
+    """A level's end with a little of everything live (clean_setup): its tally on a clean slate,
+    and level 3 beginning clean; the ship hovering."""
+    g, s = clean_setup(rad, w)
+    return g, s, lambda f: 0
+
+
+scenario_clean.frames = 120
+
+
+def test_a_clean_slate_between_levels():
+    """Between levels a clean slate (the prototype's levelReset): at the tally's start each human
+    falling, aboard, in the tractor beam or carried is set down on the ground where it is (aboard:
+    beneath the ship; carried: beneath its raider), counted as safe; no cargo; nothing in flight
+    (raiders, foes, bullets, mines, beams, particles, popups, debris, wrecks), the laser cool, no
+    raider or foe seen, no mothership hit, flashing or white; a death in progress cut short (the
+    ship returns as the level begins). So for a level's end and for a victory in space; and the
+    next level starts so."""
+    from phgame import flight_ref as F
+    from phgame.radial_ref import radius
+    rad, w = world()
+
+    def clean(g):
+        assert g.cargo == -1 and all(r.state == GR.FREE for r in g.raiders)
+        assert not any(f[0] for f in g.foes) and not any(b[6] for b in g.shots) and not any(m[3] for m in g.mines)
+        assert not any(b[9] for b in g.beams) and not any(p[6] for p in g.particles)
+        assert not any(p[4] for p in g.popups) and not g.debris and g.wreck == [0, 0, 0]
+        assert all(sg == [0] * GR.WRECK_WORDS for sg in g.wsegs) and g.seen == [0] * GR.NSEEN
+        assert g.hp == g.flash == g.white == [0, 0, 0] and g.cool == 0
+        assert not any(st in (GR.FALLING, GR.CARRIED, GR.TRACTOR, GR.CARGO) for st in g.humans)
+
+    def play(g, s, frames, keys=lambda f: 0, until=None):
+        ground = radius(rad, F.hi(s.u))
+        for f in range(frames):
+            if GR.ship_flies(g):
+                for _ in range(2):
+                    ground = F.tick(s, keys(f), lambda d: radius(rad, d))
+            before = g.phase
+            GR.game_frame(g, w, s, ground, keys(f))
+            if until and until(before, g):
+                return
+    # a level's end
+    g, s = clean_setup(rad, w)
+    carrier_d = g.raiders[2].d
+    play(g, s, 2)
+    g.dead, lives = 30, g.lives                         # (dying as the level ends)
+    play(g, s, 10, until=lambda before, g: g.phase == GR.TALLY)
+    assert g.phase == GR.TALLY and g.phase_t == 0
+    clean(g)
+    assert [g.humans[i] for i in range(4)] == [GR.MOVED] * 4
+    assert g.hd[1] == F.hi(s.u) and angle(g.hd[3], carrier_d) < 0.02    # (beneath it, as it flew on)
+    assert all(g.hr[i] == w.radius(g.hd[i]) * 16 and g.hv[i] == g.hdrop[i] == 0 for i in range(4))
+    assert g.hk[2] == (0, 0, 0) and g.men == GR.NHUMANS and g.dead == 1
+    play(g, s, 80, until=lambda before, g: g.phase == GR.ARRIVE)
+    assert g.level == 3 and g.phase == GR.ARRIVE
+    clean(g)
+    play(g, s, 1)
+    assert g.dead == 0 and g.lives == lives and g.invuln == GR.INVULN_FRAMES and s.alt >= GR.RESPAWN_ALT
+    assert g.humans[:4] == [GR.MOVED] * 4
+    # a victory in space: escorts, a bullet, wrecks breaking up, the ship dying
+    g, s = wrecks_setup(w)
+    g.invuln = 1000
+    play(g, s, 12, keys=lambda f: GR.KEY_FIRE)
+    assert g.phase == GR.WON and all(g.wreck) and g.debris
+    g.dead = 20
+    play(g, s, 60, until=lambda before, g: g.phase == GR.TALLY)
+    assert g.phase == GR.TALLY and g.dead == 0 and s.alt == round(F.START_ALT * GR.A16) and not s.space
+    clean(g)
+    play(g, s, 80, until=lambda before, g: g.phase == GR.ARRIVE)
+    assert g.level == 3 and g.phase == GR.ARRIVE and g.humans == [GR.GROUND] * GR.NHUMANS
+    clean(g)
+
+
 def shot_events(g: GR.Game, w, before: list, score: int, dead: int) -> set:
     """What the frame did to the bullets (before: their slots before it): ("shot", level, by
     a raider seen), ("foe shot", by a foe seen), ("hit",), ("expired",), ("terrain",),
-    ("far",)."""
+    ("far",), ("cleared",: everything in flight gone)."""
     out = set()
     for b0, b1 in zip(before, g.shots):
         if b0[6] == 0 and b1[6] > 0:
@@ -862,7 +997,9 @@ def shot_events(g: GR.Game, w, before: list, score: int, dead: int) -> set:
             assert b1[6] == GR.SHOT_LIFE - 1 and g.sounds & 1 << GR.SND_FIRE
         elif b0[6] > 0 and b1[6] == 0:
             p = [c >> 4 for c in b1[0:3]]
-            if g.dead == GR.DEAD_FRAMES and not dead and g.score >= score + GR.SCORE_SHOT:
+            if b1 == [0] * GR.SHOT_WORDS:
+                out.add(("cleared",))
+            elif g.dead == GR.DEAD_FRAMES and not dead and g.score >= score + GR.SCORE_SHOT:
                 out.add(("hit",))
             elif any(abs(c) >= GR.SHOT_FAR for c in p):
                 out.add(("far",))
@@ -877,7 +1014,7 @@ def shot_events(g: GR.Game, w, before: list, score: int, dead: int) -> set:
 @pytest.mark.parametrize("scenario", [scenario_play, scenario_collide, scenario_rescue, scenario_shoot,
                                       scenario_levels, scenario_restore, scenario_fire, scenario_flak,
                                       scenario_bombers, scenario_pods, scenario_baiters, scenario_planet_lost,
-                                      scenario_battle])
+                                      scenario_battle, scenario_wrecks, scenario_clean])
 def test_scenarios(scenario):
     """The scenarios do what they are for, in the reference."""
     from phgame import flight_ref as F
@@ -911,7 +1048,7 @@ def test_scenarios(scenario):
             seen.add(("mine hit",))
         seen |= {("ms hit", m, g.hp[m]) for m in range(3) if g.hp[m] < hp[m]}
         seen |= {("escort", r.state == GR.ESCORT) for r in g.raiders if r.state != GR.FREE}
-        seen |= {("white", any(g.white))}
+        seen |= {("white", any(g.white)), ("wrecks", sum(1 for k in g.wreck if k))}
         seen |= {("space", s.space, s.alt >= F.SPACE_TOP)} | {("lift", s.lift > GR.LIFT * 9 // 10)}
         assert all(m[3] <= GR.MINE_LIFE for m in g.mines) and sum(f[0] == GR.BAITER for f in g.foes) <= 3
     fired = {e for e in seen if e[0] == "shot"}
@@ -945,6 +1082,13 @@ def test_scenarios(scenario):
         assert all(abs(a - b) < 64 for a, b in zip(s.u + s.h, home.u + home.h))
         assert not s.space and ("white", True) in seen
         assert dict(GR.palette(g))[GR.TERRAIN] == GR.GREEN_C
+    elif scenario is scenario_wrecks:
+        assert {("level", 2, GR.WON), ("level", 2, GR.TALLY), ("level", 3, GR.ATTACK), ("wrecks", 3),
+                ("cleared",)} <= seen, seen
+        assert g.shift == 1 and not g.gone
+    elif scenario is scenario_clean:
+        assert {("level", 2, GR.TALLY), ("level", 3, GR.ATTACK)} <= seen and g.level == 3
+        assert g.humans[:4] == [GR.MOVED] * 4
     elif scenario is scenario_restore:
         assert {("level", 4, GR.TALLY), ("level", 5, GR.ATTACK), ("reward", True)} <= seen
         assert g.level == 5 and g.lives == 4 and any(r.state != GR.FREE for r in g.raiders)
@@ -966,7 +1110,7 @@ def test_scenarios(scenario):
 @pytest.mark.parametrize("scenario", [None, scenario_play, scenario_collide, scenario_rescue, scenario_shoot,
                                       scenario_levels, scenario_restore, scenario_fire, scenario_flak,
                                       scenario_bombers, scenario_pods, scenario_baiters, scenario_planet_lost,
-                                      scenario_battle])
+                                      scenario_battle, scenario_wrecks, scenario_clean])
 def test_arm_matches_the_reference(tmp_path, capsys, scenario):
     """The ARM's game frame and the reference's, frame by frame: their blocks, and the ship's
     fields a return sets. (No scenario: the game without a ship.)"""
@@ -1009,6 +1153,8 @@ def test_arm_matches_the_reference(tmp_path, capsys, scenario):
                 bench.poke(block_address + GR.BLOCK["SEEN"], struct.pack(f"<{GR.NSEEN}i", *g.seen))
             t = bench.run(b, "game_entry", "game_done", timeout=30, r1=blob_address, r2=flight_address if s else 0,
                           r11=squares, r12=block_address, r13=stack)
+            if os.environ.get("PH_TIMES") and t.ticks * 50e-6 > float(os.environ["PH_TIMES"]):
+                print("frame", f, g.phase, g.phase_t, round(t.ticks * 50e-6, 2))
             GR.game_frame(g, w, s, ground, keys(f - 1) if s else 0)
             worst = max(worst, t.ticks)
             if f <= 1000 or f % 50 == 0:

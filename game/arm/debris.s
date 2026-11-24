@@ -14,6 +14,10 @@
 @ (the terrain's colour), as many as leave room for the palette's lines and
 @ the sounds in the frame's 254 (the marker taken back if none). Corrupts
 @ R0-R9, R12.
+@
+@ wreck_lines: the same, the motherships' wrecks (debris_ref.wreck_lines):
+@ their yellow segments after a yellow marker, then their green after a green
+@ (each marker taken back if none), unhidden. Corrupts R0-R9, R12.
 
         .include "debris-tables.s"
         .include "game-equates.s"        @ (the game's block, its sines)
@@ -53,9 +57,14 @@
         .equ    DV_CX, 140
         .equ    DV_CY, 144
         .equ    DV_CZ, 148
+        .equ    DV_FAR, 152             @ (d_segment: how far a middle may be, the reach,
+        .equ    DV_REACH, 156           @ -> the routine for the half;
+        .equ    DV_HALF, 160
+        .equ    DV_WSEG, 164            @ the wreck: -> its segment, its age)
+        .equ    DV_AGE, 168
 
         .text
-        .global space_render, beam_lines, debris_lines
+        .global space_render, beam_lines, debris_lines, wreck_lines
 
         .macro  qmul rd, ra, rb, t1, t2
         add     \t1, \ra, \rb
@@ -363,6 +372,10 @@ debris_lines:
         str     r0, [r9, #DV_SEG]
         ldr     r0, =NSEGS
         str     r0, [r9, #DV_LEFT]
+        ldr     r0, =DEBRIS_FAR
+        str     r0, [r9, #DV_FAR]
+        ldr     r0, =d_half
+        str     r0, [r9, #DV_HALF]
         b       dl_first
 dl_seg:
         ldr     r9, =dv
@@ -379,6 +392,34 @@ dl_first:
         ble     dl_done
         bl      d_mid                   @ its middle (DV_MID)
         ldr     r9, =dv
+        ldr     r0, [r9, #DV_SEG]       @ its reach
+        ldr     r0, [r0, #SG_REACH]
+        str     r0, [r9, #DV_REACH]
+        bl      d_segment
+        ldr     r9, =dv
+        ldr     r1, [r9, #DV_ROOM]
+        sub     r1, r1, r0
+        str     r1, [r9, #DV_ROOM]
+        b       dl_seg
+dl_done:
+        ldr     r9, =dv                 @ none: the marker taken back
+        ldr     r0, [r9, #DV_MARK]
+        ldr     r1, [r10, #CTX_LPTR]
+        cmp     r0, r1
+        subeq   r0, r0, #4
+        streq   r0, [r10, #CTX_LPTR]
+        bl      d_count
+        ldmfd   r13!, {pc}
+        .ltorg
+
+@ DV_MID = a segment's middle (world), DV_EYE the eye and basis (camera rows),
+@ DV_REACH its reach, DV_FAR how far (a coordinate) its middle may be from
+@ the eye, DV_HALF -> a routine putting its half (world) at DV_MID + 12: its
+@ line onto the frame's, unless culled or clipped away (debris_ref.
+@ segment_line). -> R0 = 1 if a line, else 0. Corrupts R0-R9, R12.
+d_segment:
+        stmfd   r13!, {r14}
+        ldr     r9, =dv
         add     r0, r9, #DV_MID         @ less the eye: near enough?
         ldmia   r0, {r4, r5, r6}
         add     r0, r9, #DV_EYE
@@ -386,15 +427,14 @@ dl_first:
         sub     r4, r4, r0
         sub     r5, r5, r1
         sub     r6, r6, r2
-        ldr     r0, =DEBRIS_FAR
+        ldr     r0, [r9, #DV_FAR]
         .irp    rc, r4, r5, r6
         cmp     \rc, r0
-        bgt     dl_seg
+        bgt     ds_no
         cmn     \rc, r0
-        blt     dl_seg
+        blt     ds_no
         .endr
-        ldr     r12, [r9, #DV_SEG]      @ its reach
-        ldr     r12, [r12, #SG_REACH]
+        ldr     r12, [r9, #DV_REACH]    @ its reach
         add     r0, r9, #DV_EYE + 36    @ its depth: in front of the near plane, nearly?
         ldmia   r0, {r0, r1, r2}
         qmul    r7, r0, r4, r3, r8
@@ -406,7 +446,7 @@ dl_first:
         ldr     r0, [r10, #CTX_ZNEAR]
         add     r1, r7, r12
         cmp     r1, r0
-        blt     dl_seg
+        blt     ds_no
         ldr     r0, =CULL_K             @ the cull: its reach times the planes' normals
         qmul    r12, r12, r0, r1, r3
         str     r7, [r9, #DV_CZ]
@@ -425,11 +465,11 @@ dl_first:
         add     r1, r1, r7, lsl #8      @ 1280 cz
         add     r2, r1, r0
         cmn     r2, r12
-        blt     dl_seg
+        blt     ds_no
         sub     r2, r1, r0
         sub     r2, r2, r7
         cmn     r2, r12
-        blt     dl_seg
+        blt     ds_no
         add     r0, r9, #DV_EYE + 24    @ cy: within the top and bottom?
         ldmia   r0, {r0, r1, r2}
         qmul    r3, r0, r4, r8, r14
@@ -444,12 +484,14 @@ dl_first:
         mov     r1, r7, lsl #11         @ 2048 cz
         sub     r2, r1, r0
         cmn     r2, r12
-        blt     dl_seg
+        blt     ds_no
         add     r2, r1, r0
         sub     r2, r2, r7
         cmn     r2, r12
-        blt     dl_seg
-        bl      d_half                  @ its half (DV_MID + 12), in camera space
+        blt     ds_no
+        ldr     r0, [r9, #DV_HALF]      @ its half (DV_MID + 12), in camera space
+        mov     r14, pc
+        mov     pc, r0
         ldr     r9, =dv
         add     r0, r9, #DV_MID + 12
         ldmia   r0, {r4, r5, r6}
@@ -481,19 +523,8 @@ dl_first:
         add     r9, r10, #CTX_B
         stmia   r9, {r0, r7, r8}
         bl      d_line
-        ldr     r9, =dv
-        ldr     r1, [r9, #DV_ROOM]
-        sub     r1, r1, r0
-        str     r1, [r9, #DV_ROOM]
-        b       dl_seg
-dl_done:
-        ldr     r9, =dv                 @ none: the marker taken back
-        ldr     r0, [r9, #DV_MARK]
-        ldr     r1, [r10, #CTX_LPTR]
-        cmp     r0, r1
-        subeq   r0, r0, #4
-        streq   r0, [r10, #CTX_LPTR]
-        bl      d_count
+        ldmfd   r13!, {pc}
+ds_no:  mov     r0, #0
         ldmfd   r13!, {pc}
         .ltorg
 
@@ -588,6 +619,7 @@ d_half:
         ldr     r7, [r9, #DV_E]
         qmul    r0, r1, r7, r2, r3
         mov     r0, r0, asr #12
+d_turn:                                 @ (R0 = the angle, R9 -> dv, R12 -> SG_A, SG_P, SG_Q)
 2:      mov     r0, r0, lsl #16         @ a + (p cos + q sin) >> 14
         mov     r0, r0, lsr #16
         stmfd   r13!, {r0}
@@ -615,5 +647,115 @@ d_half:
         ldmfd   r13!, {pc}
         .ltorg
 
+@ A wreck's half (DV_WSEG -> its segment, DV_AGE its age): turned about its
+@ axis by its spin times its age, at DV_MID + 12 (debris_ref.wreck_half).
+@ Corrupts R0-R9, R12.
+        .equ    W_SPIN, 60              @ a wreck's segment (game_ref.WRECK_WORDS): its
+        .equ    W_ABC, 24               @ half's a, p, q at 24, 36, 48 (a debris segment's 48, 60, 72)
+w_half:
+        stmfd   r13!, {r14}
+        ldr     r9, =dv
+        ldr     r12, [r9, #DV_WSEG]
+        ldr     r0, [r12, #W_SPIN]
+        ldr     r1, [r9, #DV_AGE]
+        qmul    r0, r0, r1, r2, r3
+        sub     r12, r12, #SG_A - W_ABC
+        b       d_turn
+
+wreck_lines:
+        stmfd   r13!, {r14}
+        ldr     r9, =dv
+        str     r8, [r9, #DV_GAME]
+        add     r0, r10, #CTX_EYE       @ the eye and basis as they are
+        add     r1, r9, #DV_EYE
+        ldmia   r0!, {r2-r7}
+        stmia   r1!, {r2-r7}
+        ldmia   r0, {r2-r7}
+        stmia   r1, {r2-r7}
+        ldr     r0, =WRECK_FAR
+        str     r0, [r9, #DV_FAR]
+        ldr     r0, =WRECK_REACH
+        str     r0, [r9, #DV_REACH]
+        ldr     r0, =w_half
+        str     r0, [r9, #DV_HALF]
+        mov     r0, #0                  @ the pass: yellow, then green
+        str     r0, [r9, #DV_K]
+wl_pass:
+        ldr     r9, =dv
+        ldr     r0, [r9, #DV_K]
+        cmp     r0, #2
+        bhs     wl_done
+        cmp     r0, #0
+        moveq   r0, #YELLOW_C
+        movne   r0, #GREEN_C
+        bl      d_marker
+        ldr     r9, =dv
+        ldr     r0, [r10, #CTX_LPTR]
+        str     r0, [r9, #DV_MARK]
+        mov     r0, #0
+        str     r0, [r9, #DV_M]
+wl_ship:
+        ldr     r9, =dv                 @ each mothership's wreck, if any
+        ldr     r0, [r9, #DV_M]
+        cmp     r0, #NSHIPS
+        bhs     wl_end
+        ldr     r8, [r9, #DV_GAME]
+        add     r1, r8, #G_WRECK
+        ldr     r1, [r1, r0, lsl #2]
+        subs    r1, r1, #1
+        blt     wl_nship
+        str     r1, [r9, #DV_AGE]
+        ldr     r1, =WRECK_SHIP_BYTES
+        qmul    r2, r0, r1, r3, r4
+        add     r2, r2, r8
+        add     r2, r2, #G_WSEGS
+        ldr     r0, [r9, #DV_K]         @ the pass's edges: the first YELLOW_EDGES, or the rest
+        cmp     r0, #0
+        moveq   r1, #WRECK_YELLOW
+        movne   r1, #WRECK_EDGES - WRECK_YELLOW
+        addne   r2, r2, #WRECK_YELLOW * WRECK_BYTES
+        str     r2, [r9, #DV_WSEG]
+        str     r1, [r9, #DV_LEFT]
+wl_seg:
+        ldr     r9, =dv
+        ldr     r0, [r9, #DV_LEFT]
+        subs    r0, r0, #1
+        blt     wl_nship
+        str     r0, [r9, #DV_LEFT]
+        ldr     r12, [r9, #DV_WSEG]     @ its middle: its sixteenths >> 4
+        ldmia   r12, {r0, r1, r2}
+        mov     r0, r0, asr #4
+        mov     r1, r1, asr #4
+        mov     r2, r2, asr #4
+        add     r3, r9, #DV_MID
+        stmia   r3, {r0, r1, r2}
+        bl      d_segment
+        ldr     r9, =dv
+        ldr     r0, [r9, #DV_WSEG]
+        add     r0, r0, #WRECK_BYTES
+        str     r0, [r9, #DV_WSEG]
+        b       wl_seg
+wl_nship:
+        ldr     r9, =dv
+        ldr     r0, [r9, #DV_M]
+        add     r0, r0, #1
+        str     r0, [r9, #DV_M]
+        b       wl_ship
+wl_end:
+        ldr     r9, =dv                 @ none: the marker taken back
+        ldr     r0, [r9, #DV_MARK]
+        ldr     r1, [r10, #CTX_LPTR]
+        cmp     r0, r1
+        subeq   r0, r0, #4
+        streq   r0, [r10, #CTX_LPTR]
+        ldr     r0, [r9, #DV_K]
+        add     r0, r0, #1
+        str     r0, [r9, #DV_K]
+        b       wl_pass
+wl_done:
+        bl      d_count
+        ldmfd   r13!, {pc}
+        .ltorg
+
         .align  2
-dv:     .space  152
+dv:     .space  172

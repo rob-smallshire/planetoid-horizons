@@ -498,7 +498,9 @@ def frame_lines(g, rad, pose: dict, ships: list, game, ship, ground: int, boxes:
     yellow, green, white = MS.frame_lines(g, pose, [MS.from_geom(w) for w in game.ms_geom], skyline, game.present,
                                           game.white)
     cross = cross_lines(g, rad, pose, ship, ground, boxes) if GR.flying(game) and not game.gone else []
-    groups = ([(MS.YELLOW, yellow), (MS.GREEN, green), (MS.WHITE, white), DR.beam_lines(g, pose, game), (GR.CYAN, cross),
+    wy, wg = DR.wreck_lines(g, pose, game)
+    groups = ([(MS.YELLOW, yellow), (MS.GREEN, green), (MS.WHITE, white), (MS.YELLOW, wy), (MS.GREEN, wg),
+               DR.beam_lines(g, pose, game), (GR.CYAN, cross),
                laser_lines(g, pose, game), (GR.CYAN, tractor_lines(g, pose, game, ship))]
               + particle_lines(g, pose, game)
               + bracket_lines(g, rad, pose, game, ship, sprites or HR.SP.game_sprites(), boxes))

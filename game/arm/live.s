@@ -153,7 +153,9 @@ frame:
 rendered:
         .ifdef  FLY
         bl      mothership_lines        @ the motherships' lines, after the terrain's,
-        ldr     r8, =game_block         @ and their great beams
+        ldr     r8, =game_block         @ their wrecks, and their great beams
+        bl      wreck_lines
+        ldr     r8, =game_block
         bl      beam_lines
         ldr     r9, =sprites            @ the sprites: the humans in sight, far to near,
         mov     r0, #0                  @ then the ship
