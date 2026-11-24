@@ -97,6 +97,14 @@ Run the tests with:
     cd game
     BEEBIUM_AES_SERVER=~/Code/beebium-aes/build/src/server/beebium-server uv run pytest
 
+The suite runs in parallel (pytest-xdist, `-n auto --dist loadgroup` in pyproject.toml;
+`-n0` for serial): each emulator test launches its own Beebium server. The play discs are
+built once a session (tests/conftest.py), and the tests that need a game share one quick-disc
+machine, Shift-Break'd and loaded once (`xdist_group("quick")`, so on one worker): each gets
+a fresh game from Escape and SPACE (the game's quit and start) rather than a cold boot. Use
+`quick_play` (the machine at its MODE 7 screens) or `new_game` (a fresh game running) for a
+new test of the game, and cold-boot only to test booting or loading itself.
+
 Without `BEEBIUM_AES_SERVER` the emulator tests skip, and the linter and
 build tests still run. Beebium resolves a relative path given alongside
 `--preset` (such as `--floppy`) against the preset's directory, so the
@@ -111,14 +119,14 @@ Gotek and pressing Shift-Break. The test suite boots each disc the same way
 in Beebium.
 
 The play discs load behind a title screen. `!BOOT` is `*RUN LOADER`
-(`host/loader.asm`, at &2D00): MODE 1 with every colour black, `*LOAD TITLE`
+(`host/loader.asm`, at &2D00; HFRAME at &1600): MODE 1 with every colour black, `*LOAD TITLE`
 (the picture, `phgame.title`, to &3000), the palette set, then its table of
 commands, each through OSCLI, filling the bar on the right before each in
 proportion to the bytes loaded: `*SRLOAD` the sprites, `*RUN HFRAME`,
 `*LOAD PLAY00` to `PLAY18` (the packed ARM program in parts, each to its
 own address in the ARM's memory), and, with the bar full, `*RUN PLAY19`,
 which starts the ARM. The picture stays while the ARM unpacks the program
-(about 6 s), until the game selects MODE 2.
+(about 6 s), until the host's MODE 7 keys screen (host/session.asm).
 
 | Disc | Checks | Expected screen |
 |---|---|---|
@@ -129,7 +137,7 @@ which starts the ARM. The picture stays while the ARM unpacks the program
 | `live-orbit-aes.adl` | `live-aes` looping for ever: a demo | the live orbit until Break |
 | `fly-aes.adl` | the ship's flight and the chase camera worked out on the ARM, every frame rendered from them | the ship and the humans (sprites, from sideways RAM) and the terrain as the prototype's demo flies it at 1.36 R, 250 frames, then `FRAMES=&00FA CS=&nnnn`. Beebium gives CS=&0813 (2067 cs, 12.09 fps: the ARM overruns 80 ms on some frames at this height) |
 | `fly-demo-aes.adl` | `fly-aes` for ever: a demo | flying until Break |
-| `play-aes.adl` | the game: the host reads the keys and sends them to the ARM | the title screen, its bar filling as the game loads (about a minute), then the game as you fly it: L fires, H shows and hides the scanner and HUD; Z/X bank, K/M climb/descend, Space thrust, C reverse. No collisions yet. Break to stop |
+| `play-aes.adl` | the game: the host reads the keys and sends them to the ARM | the title screen, its bar filling as the game loads (about a minute); then the MODE 7 keys screen and the Hall of Fame in turn every 8 s; SPACE starts the game, as you fly it: L fires, H shows and hides the scanner and HUD; Z/X bank, K/M climb/descend, Space thrust, C reverse. Three lives lost: GAME OVER for 2 s, then the Hall of Fame (type a name for a score above 1000, Return), and SPACE plays again. Break to stop (the Hall of Fame is lost) |
 | `play-quick-aes.adl` | `play-aes` with quick levels (a raider a mothership) | as `play-aes`; Z X H (H pressed while Z and X are held, attacking) loses the planet |
 | `stream-aes.adl` | host code runs from `*RUN` of an `&FFFF2000` file; raw R1 stream, ARM to host, 16 KB; the real host's speed | `HOST EOR=D2 CS=&0012`, `ARM  EOR=D2`, `Finished after ...`. The two EORs must match; CS is the time in hex centiseconds (18 in Beebium) |
 

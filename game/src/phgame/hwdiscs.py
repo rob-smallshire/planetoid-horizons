@@ -158,11 +158,13 @@ def play_aes(out_dirpath: Path = HW_DIRPATH, loops: int = 0, quick: bool = False
 
     It boots to the title screen (LOADER, TITLE): the bar down its right fills as the
     sprites, HFRAME and the program's parts (PLAY00 on) load; the last part's *RUN starts
-    the ARM, which unpacks the program and then takes the screen (MODE 2)."""
+    the ARM, which unpacks the program. Then Planetoid's MODE 7 screens (host/session.asm):
+    the keys and the Hall of Fame in turn until SPACE, the game (MODE 2), and at its end the
+    Hall of Fame (a name entered for a score in it), and SPACE plays again."""
     from .live import build_live
     h = hostbuild.build(GAME_DIRPATH / "host" / "hframe.asm", out_dirpath / "host", "hframe.bin")
     a = build_live(out_dirpath / ("arm-play-quick" if quick else "arm-play"), loops=loops, name="play", fly=True,
-                   demo=False, quick=quick)
+                   demo=False, quick=quick, session=loops == 0)
     a = packed_program(a, out_dirpath / ("arm-play-quick" if quick else "arm-play") / "packed")
     parts = program_parts(a)
     sprites = sprite_files()

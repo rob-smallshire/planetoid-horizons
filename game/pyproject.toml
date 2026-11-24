@@ -14,6 +14,7 @@ dev = [
     "numpy>=2.5.5",
     "pillow>=13.0.0",
     "pytest>=8",
+    "pytest-xdist>=3.8.0",
 ]
 
 [build-system]
@@ -25,4 +26,7 @@ packages = ["src/phgame"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# In parallel, a worker a core (each emulator test runs its own Beebium server); the tests on
+# the shared quick-disc machine (xdist_group "quick", conftest.py) on one worker. -n0: serial.
+addopts = "-n auto --dist loadgroup"
 markers = ["emulator: needs a Beebium server with the AES plugin (BEEBIUM_AES_SERVER)"]

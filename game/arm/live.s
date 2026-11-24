@@ -9,6 +9,17 @@
 @ ever), CTX_BYTES and CTX_LINES (phgame.armgeom.CTX). With FLY, the frames
 @ follow the ship (flight.s) instead of the recorded orbit's poses, flown by
 @ the keys the host sends through R2, or with DEMO by demo_keys.
+@
+@ With SESSION (the play discs' game, LOOPS 0), games without end, between the
+@ host's MODE 7 screens (host/session.asm): at the start the program keeps a copy
+@ of itself as loaded (start to _end) at SNAPSHOT, and sends MAGIC_GAME rather
+@ than MODE 2 and MAGIC; then it waits for GO (&FF) through R2, any other byte
+@ there (a key left over) ignored, and plays. GAME OVER up for OVER_FRAMES, it
+@ sends a line count of &FF and the score (three bytes, low first, at most
+@ 999999), puts its copy back over itself (every table, block and variable as
+@ loaded: a new game, as new_game and Ship.start make it), starts afresh and
+@ waits for GO again. Escape (QUIT through R2, as keys) ends a game at once, its
+@ score nothing, as Planetoid's quit.
 
         .equ    TUBE, 0x1000000
         .equ    R1STATUS, 0x00
@@ -16,14 +27,46 @@
         .equ    R2STATUS, 0x08
         .equ    R2DATA, 0x0C
         .equ    MAGIC, 0xFE
+        .equ    MAGIC_GAME, 0xFD        @ (SESSION) the host's session.asm
+        .equ    GO, 0xFF                @ (SESSION) the host's word to play, through R2
+        .equ    QUIT, 0x0F              @ (SESSION) the host's keys byte for Escape (Z X K M alone: never sent
+                                        @ for keys; nor GO)
+        .equ    OVER_FRAMES, 25         @ (SESSION) GAME OVER up 2 s (Planetoid's 100 frames at 50 Hz)
         .equ    POSE_BYTES, 48          @ eye (3 words), then the basis (9): CTX + 4 onwards
 
         .text
         .global start, geom_blob, pump, frame, rendered, dirtied, drained
 start:
         ldr     r13, =STACK_TOP
+        .ifdef  SESSION
+        ldr     r0, =start              @ a copy of the program as loaded, for each new game
+        ldr     r1, =SNAPSHOT
+        bl      copy_program
+        .endif
         ldr     r11, =SQUARES
         bl      init_squares
+        bl      fresh
+        mov     r12, #TUBE
+        .ifdef  SESSION
+        mov     r0, #MAGIC_GAME         @ the host's session: its screens, then GO
+        bl      put
+        b       session_go
+        .else
+        ldr     r4, =vdu_setup          @ MODE 2, cursor off, then take R1
+        mov     r5, #vdu_setup_end - vdu_setup
+3:      ldrb    r0, [r4], #1
+        bl      put
+        subs    r5, r5, #1
+        bne     3b
+        mov     r0, #MAGIC
+        bl      put
+        mov     r8, #LOOPS
+        b       orbit
+        .endif
+
+@ The program's state as it starts: the caches' stamps clear, the context, and (FLY) the
+@ blocks' pointers to one another. Corrupts R0-R9, R12.
+fresh:
         ldr     r0, =WORK               @ the caches' stamps start clear
         ldr     r1, =WORK_END
         mov     r2, #0
@@ -61,16 +104,60 @@ start:
         ldr     r1, =ms_white
         str     r0, [r1]
         .endif
-        mov     r12, #TUBE
-        adr     r4, vdu_setup           @ MODE 2, cursor off, then take R1
-        mov     r5, #vdu_setup_end - vdu_setup
-3:      ldrb    r0, [r4], #1
-        bl      put
-        subs    r5, r5, #1
-        bne     3b
-        mov     r0, #MAGIC
-        bl      put
+        mov     pc, r14
+
+        .ifdef  SESSION
+session_go:                             @ GO from the host (R12 = TUBE): a game
+        ldrb    r0, [r12, #R2STATUS]
+        tst     r0, #0x80
+        beq     session_go
+        ldrb    r0, [r12, #R2DATA]
+        cmp     r0, #GO
+        bne     session_go
         mov     r8, #LOOPS
+        b       orbit
+
+quit:                                   @ Escape (QUIT from the host, at a frame's start, the
+        ldr     r0, =game_block         @ last frame all sent): as Planetoid's, the game ends at
+        mov     r1, #0                  @ once, its score nothing
+        str     r1, [r0, #G_SCORE]
+game_over:                              @ GAME OVER shown OVER_FRAMES: the end, and the score
+        mov     r12, #TUBE
+        mov     r0, #0xFF
+        bl      put
+        ldr     r2, =game_block
+        ldr     r2, [r2, #G_SCORE]
+        ldr     r3, =999999
+        cmp     r2, r3
+        movhi   r2, r3
+        and     r0, r2, #0xFF
+        bl      put
+        mov     r0, r2, lsr #8
+        and     r0, r0, #0xFF
+        bl      put
+        mov     r0, r2, lsr #16
+        bl      put
+        ldr     r0, =SNAPSHOT           @ the program as it was loaded, back (this code
+        ldr     r1, =start              @ the same), and afresh
+        bl      copy_program
+        ldr     r13, =STACK_TOP
+        bl      fresh
+        mov     r12, #TUBE
+        b       session_go
+
+@ The program, start to _end (in 32-byte blocks), from R0 to R1. Corrupts R0-R10.
+copy_program:
+        ldr     r2, =_end
+        ldr     r3, =start
+        sub     r2, r2, r3
+1:      ldmia   r0!, {r3-r10}
+        stmia   r1!, {r3-r10}
+        subs    r2, r2, #32
+        bgt     1b
+        mov     pc, r14
+over_frames:
+        .word   0                       @ frames GAME OVER has been up
+        .endif
 orbit:
         mov     r7, #0                  @ the pose
 frame:
@@ -85,8 +172,17 @@ frame:
         mov     r0, #TUBE               @ the host's keys, if it has sent new ones
         ldrb    r1, [r0, #R2STATUS]
         tst     r1, #0x80
+        .ifdef  SESSION
+        beq     2f
+        ldrb    r1, [r0, #R2DATA]
+        cmp     r1, #QUIT               @ Escape: the game abandoned
+        beq     quit
+        str     r1, [r12, #FL_KEYS]
+2:
+        .else
         ldrneb  r1, [r0, #R2DATA]
         strne   r1, [r12, #FL_KEYS]
+        .endif
         .endif
         ldr     r0, =game_block         @ only while the ship flies (not dead, lives left),
         ldr     r1, [r0, #G_DEAD]       @ and not in the tally (the world frozen)
@@ -282,6 +378,19 @@ dirtied:
         cmp     r1, r2
         blo     4b
 drained:
+        .ifdef  SESSION
+        ldr     r0, =game_block         @ GAME OVER up (no lives, the last death over)
+        ldr     r1, [r0, #G_LIVES]      @ OVER_FRAMES: the game's end
+        ldr     r2, [r0, #G_DEAD]
+        orrs    r1, r1, r2
+        bne     1f
+        ldr     r1, over_frames
+        add     r1, r1, #1
+        str     r1, over_frames
+        cmp     r1, #OVER_FRAMES
+        bhs     game_over
+1:
+        .endif
         add     r7, r7, #1
         cmp     r7, #NPOSES
         blo     frame

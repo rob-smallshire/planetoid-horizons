@@ -112,46 +112,26 @@ def test_flying(tmp_path):
     assert got == want
 
 
-def test_keys_fly_the_ship(tmp_path):
+@pytest.mark.xdist_group("quick")
+def test_keys_fly_the_ship(new_game):
     """The host reads the keys each frame and sends them through R2; the ARM flies by them:
     Z with Space banks left and speeds up; then Space alone levels out; then nothing, a hover."""
-    import struct
     from phgame import flight_ref as F
-    from phgame.emu import Machine
-    from phgame.hwdiscs import play_aes
-    from phgame.live import build_live
-    disc_filepath = play_aes(tmp_path)
-    block = build_live(tmp_path / "again", loops=0, name="play", fly=True, demo=False).symbols["flight_block"]
-    with Machine(disc_filepath) as m:
-        def ship():
-            with m.aes() as aes:
-                w = struct.unpack(f"<{F.BLOCK_BYTES // 4}i", bytes(aes.memory.region("ram").peek.read(block, F.BLOCK_BYTES)))
-            m.bbc.debugger.ensure_running()
-            return F.ship_from_words(list(w))
-
-        def frames():
-            f = m.host_peek(0x71, 2)
-            return f[0] | f[1] << 8
-
-        m.boot()
-        m.shift_break()
-        assert m.run_until(lambda: frames() > 5, 120)
-        assert ship().speed == 0
-        m.bbc.keyboard.key_down("z")
-        m.bbc.keyboard.key_down(" ")
-        n = frames()
-        m.run_until(lambda: frames() > n + 30, 60)
-        s = ship()
-        assert s.bank > 0.9 * F.ONE and s.speed > 0.5 * F.MAX_SPEED, (s.bank, s.speed)
-        m.bbc.keyboard.key_up("z")
-        n = frames()
-        m.run_until(lambda: frames() > n + 30, 60)
-        s = ship()
-        assert abs(s.bank) < 0.1 * F.ONE and s.speed == F.MAX_SPEED, (s.bank, s.speed)
-        m.bbc.keyboard.key_up(" ")
-        n = frames()
-        m.run_until(lambda: frames() > n + 60, 60)
-        assert ship().speed < 0.05 * F.MAX_SPEED
+    p, kb = new_game, new_game.m.bbc.keyboard
+    assert p.until_frames(5, 10)
+    assert p.ship().speed == 0
+    kb.key_down("z")
+    kb.key_down(" ")
+    p.until_frames(30)
+    s = p.ship()
+    assert s.bank > 0.9 * F.ONE and s.speed > 0.5 * F.MAX_SPEED, (s.bank, s.speed)
+    kb.key_up("z")
+    p.until_frames(30)
+    s = p.ship()
+    assert abs(s.bank) < 0.1 * F.ONE and s.speed == F.MAX_SPEED, (s.bank, s.speed)
+    kb.key_up(" ")
+    p.until_frames(60)
+    assert p.ship().speed < 0.05 * F.MAX_SPEED
 
 
 def test_tally_screen(tmp_path):
@@ -507,44 +487,23 @@ def test_the_ring_drawn(tmp_path):
     assert {116, 117} <= {n for _, _, n in sprites}
 
 
-def test_the_quick_key_loses_the_planet(tmp_path):
+@pytest.mark.xdist_group("quick")
+def test_the_quick_key_loses_the_planet(new_game):
     """On the quick disc, H pressed while Z and X are held (the motherships attacking) loses every
     human: the beams, then the break-up and the battle in space."""
-    import struct
     from phgame import game_ref as GR
-    from phgame.emu import Machine
-    from phgame.hwdiscs import play_quick_aes
-    from phgame.live import build_live
-    disc_filepath = play_quick_aes(tmp_path)
-    block = build_live(tmp_path / "again", loops=0, name="play", fly=True, demo=False, quick=True).symbols["game_block"]
-    with Machine(disc_filepath) as m:
-        def game():
-            with m.aes() as aes:
-                w = struct.unpack(f"<{GR.BLOCK_BYTES // 4}i",
-                                  bytes(aes.memory.region("ram").peek.read(block, GR.BLOCK_BYTES)))
-            m.bbc.debugger.ensure_running()
-            return GR.game_from_words(list(w))
-
-        def frames():
-            f = m.host_peek(0x71, 2)
-            return f[0] | f[1] << 8
-
-        m.boot()
-        m.shift_break()
-        assert m.run_until(lambda: frames() > GR.WARP_FRAMES + 5, 120)
-        assert game().phase == GR.ATTACK
-        m.bbc.keyboard.key_down("z")
-        m.bbc.keyboard.key_down("x")
-        n = frames()
-        m.run_until(lambda: frames() > n + 3, 60)
-        m.bbc.keyboard.key_down("h")
-        n = frames()
-        m.run_until(lambda: frames() > n + 5, 60)
-        for k in "zxh":
-            m.bbc.keyboard.key_up(k)
-        g = game()
-        assert g.phase == GR.BEAMS and all(h == GR.LOST for h in g.humans) and g.hud == 1, (g.phase, g.hud)
-        n = frames()
-        m.run_until(lambda: frames() > n + GR.BEAM_FRAMES + GR.SHATTER_FRAMES + 5, 120)
-        g = game()
-        assert g.phase == GR.SPACE and g.gone and g.left[0] >= 3, (g.phase, g.left)
+    p, kb = new_game, new_game.m.bbc.keyboard
+    assert p.until(lambda: p.frames() > GR.WARP_FRAMES + 5, 120)
+    assert p.game().phase == GR.ATTACK
+    kb.key_down("z")
+    kb.key_down("x")
+    p.until_frames(3)
+    kb.key_down("h")
+    p.until_frames(5)
+    for k in "zxh":
+        kb.key_up(k)
+    g = p.game()
+    assert g.phase == GR.BEAMS and all(h == GR.LOST for h in g.humans) and g.hud == 1, (g.phase, g.hud)
+    p.until_frames(GR.BEAM_FRAMES + GR.SHATTER_FRAMES + 5, 120)
+    g = p.game()
+    assert g.phase == GR.SPACE and g.gone and g.left[0] >= 3, (g.phase, g.left)

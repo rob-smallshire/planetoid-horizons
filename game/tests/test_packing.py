@@ -23,7 +23,7 @@ def test_compression_undoes():
 
 def test_the_live_program_packs(tmp_path):
     from phgame.live import build_live
-    a = build_live(tmp_path, loops=0, name="play", fly=True, demo=False)
+    a = build_live(tmp_path, loops=0, name="play", fly=True, demo=False, session=True)
     packed = P.pack_image(a.data)
     assert P.unshuffle(P.decompress(packed))[:len(a.data)] == a.data
     assert len(packed) < len(a.data) // 3, (len(packed), len(a.data))

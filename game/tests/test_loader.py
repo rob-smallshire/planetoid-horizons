@@ -3,7 +3,7 @@
 The disc: !BOOT runs LOADER; the ARM program is in parts that tile it exactly, each loaded
 to its place, the last *RUN at the program's entry. In Beebium: booting shows the title
 (screen memory is TITLE but for the bar's inside), the bar fills from the bottom, never
-emptying, and is full before the ARM takes the screen; then the game runs.
+emptying, and is full before the keys screen (MODE 7); then SPACE, and the game runs.
 """
 
 import os
@@ -16,13 +16,6 @@ from phgame.title import BAR, BAR_FILL_BYTES, BAR_FILL_ROWS, mode1_bytes, render
 ADFS_DIRECTORY_ENTRIES = 47     # an old-map ADFS directory's room
 
 
-@pytest.fixture(scope="module")
-def play_disc(tmp_path_factory):
-    from phgame.hwdiscs import play_aes
-    dirpath = tmp_path_factory.mktemp("play")
-    return dirpath, play_aes(dirpath)
-
-
 def catalogue(disc_filepath):
     with ADFS.from_file(str(disc_filepath), read_only=True) as adfs:
         return adfs.boot_option, {e.name: (e.stat(), e.read_bytes()) for e in adfs.root}
@@ -32,8 +25,9 @@ def test_the_parts_tile_the_program(play_disc):
     from phgame.hwdiscs import GAME_DIRPATH, PROGRAM_PARTS
     from phgame.live import build_live
     from phgame.packing import packed_program
-    dirpath, disc_filepath = play_disc
-    a = packed_program(build_live(dirpath / "again", loops=0, name="play", fly=True, demo=False),
+    disc_filepath = play_disc.filepath                  # (conftest: built once a session)
+    dirpath = disc_filepath.parent
+    a = packed_program(build_live(dirpath / "again", loops=0, name="play", fly=True, demo=False, session=True),
                        dirpath / "again" / "packed")
     boot_option, files = catalogue(disc_filepath)
     assert boot_option == 3
@@ -90,12 +84,14 @@ def outside_the_bar(screen: bytes) -> bytes:
 @pytest.mark.emulator
 @pytest.mark.skipif(not os.environ.get("BEEBIUM_AES_SERVER"), reason="BEEBIUM_AES_SERVER not set")
 def test_the_title_while_the_game_loads(play_disc, capsys):
-    """Shift-Break: the title, the bar filling, still there while the ARM unpacks; then MODE 2
-    and the game's frames. Prints the load time, boot to the game's first frame."""
+    """Shift-Break: the title, the bar filling, still there while the ARM unpacks; then the
+    session's keys screen (MODE 7), and on SPACE the game's frames. Prints the load time, boot
+    to the keys screen."""
     from phgame import hostbuild
     from phgame.emu import Machine
     from phgame.hwdiscs import GAME_DIRPATH
-    dirpath, disc_filepath = play_disc
+    disc_filepath = play_disc.filepath                  # (conftest: built once a session)
+    dirpath = disc_filepath.parent
     l = hostbuild.build(GAME_DIRPATH / "host" / "loader.asm", dirpath / "l2", "loader.bin",
                         defines={"FILL_START": 0, "HFRAME_END": 0})
     h = hostbuild.build(GAME_DIRPATH / "host" / "hframe.asm", dirpath / "h2", "hframe.bin")
@@ -112,7 +108,7 @@ def test_the_title_while_the_game_loads(play_disc, capsys):
         palette = list(m.bbc.video_ula.state.palette)
         m.bbc.debugger.ensure_running()
         filled, samples = 0, 0
-        while m.host_peek(0x355, 1)[0] == 1:                           # MODE 1 until the game's MODE 2
+        while m.host_peek(0x355, 1)[0] == 1:                           # MODE 1 until the keys' MODE 7
             screen = m.host_peek(0x3000, 0x5000)
             assert outside_the_bar(screen) == want
             rows = bar_rows(screen)
@@ -122,11 +118,14 @@ def test_the_title_while_the_game_loads(play_disc, capsys):
             filled, samples = n, samples + 1
             m.run_until(lambda: False, 0.1)
             assert (m.bbc.debugger.cycle_count - c0) / hz < 150
-        t_mode2 = (m.bbc.debugger.cycle_count - c0) / hz
+        t_mode7 = (m.bbc.debugger.cycle_count - c0) / hz
+        assert m.host_peek(0x355, 1)[0] == 7                         # the session's keys screen
         assert filled == BAR_FILL_ROWS                               # full while the ARM unpacked
+        m.run_until(lambda: False, 0.2)                              # (SPACE seen up first)
+        m.bbc.keyboard.key_down(" ")                                 # SPACE: the game
         m.bbc.debugger.run_to(h.symbols["sprites_drawn"], timeout=600)   # the game's first frame
-        t_frame = (m.bbc.debugger.cycle_count - c0) / hz
         m.bbc.debugger.ensure_running()
+        m.bbc.keyboard.key_up(" ")
         f0 = m.host_peek(0x71, 2)
         m.run_until(lambda: False, 2.0)
         f1 = m.host_peek(0x71, 2)
@@ -137,5 +136,5 @@ def test_the_title_while_the_game_loads(play_disc, capsys):
     assert mode1(loading) == {0: 0, 1: 0, 2: 0, 3: 0}, loading
     assert mode1(palette) == {0: 0, 1: 1, 2: 3, 3: 2}, palette
     with capsys.disabled():
-        print(f"\nplay disc: the title at {t_title:.1f} s, the bar full and MODE 2 at {t_mode2:.1f} s, "
-              f"the first frame at {t_frame:.1f} s ({samples} samples)")
+        print(f"\nplay disc: the title at {t_title:.1f} s, the bar full and the keys screen at {t_mode7:.1f} s "
+              f"({samples} samples)")

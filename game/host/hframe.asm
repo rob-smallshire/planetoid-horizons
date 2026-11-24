@@ -2,7 +2,9 @@
 \ shadow RAM, drawing line lists streamed raw from the ARM.
 \
 \ *RUN at install: hooks WRCHV (as hstream.asm). On MAGIC, it takes R1 and
-\ runs frames until the ARM sends a line count of &FF:
+\ runs frames until the ARM sends a line count of &FF; on MAGIC_GAME (the play
+\ discs' game), it runs the game's session instead (session.asm): Planetoid's
+\ MODE 7 screens, and the games' frames between them, never returning.
 \
 \   per frame: n (0-254), then n lines of x0 y0 x1 y1 (MODE 2 pixels),
 \   then S (0-8), then S sprites of left, top, number (sprite.asm),
@@ -25,6 +27,7 @@
 \ prints the frame count and the time (OS clock, hex centiseconds).
 
 MAGIC     = &FE
+MAGIC_GAME = &FD        \ the game: session.asm
 VSYNC_COUNT = &0240     \ the MOS decrements it at each vsync
 FRAME_VSYNCS = 4        \ a frame every 4 vsyncs: 12.5 fps, steady
 WRCHV     = &020E
@@ -36,6 +39,9 @@ ACCCON    = &FE34
 ULA_PALETTE = &FE21
 OSWORD    = &FFF1
 OSBYTE    = &FFF4
+INKEY_SPACE = 256 - 99  \ (OSBYTE 129's negative INKEY codes)
+INKEY_ESCAPE = 256 - 113
+QUIT      = &0F         \ (the session) the keys byte for Escape: live.s's QUIT
 
 LINE_ZP     = &80
 LINE_SCREEN = &3000
@@ -63,7 +69,7 @@ f_i       = &73         \ the next line to draw
 r_count   = &78         \ the frame's runs (FULL_CLEAR: all)
 c_ptr     = &7D         \ 2 bytes: the next byte to clear
 
-ORG &2000
+ORG &1600               \ (just above the buffers: room for the session's screens)
 .install
         LDA WRCHV+1 : CMP #HI(wrch) : BNE hook           \ already hooked? (a second *RUN)
         LDA WRCHV : CMP #LO(wrch) : BEQ hooked
@@ -78,13 +84,22 @@ ORG &2000
 INCLUDE "line2.asm"
 INCLUDE "sprite.asm"
 INCLUDE "sound.asm"
+INCLUDE "session.asm"
 
 .wrch
         CMP #MAGIC : BEQ frames
+        CMP #MAGIC_GAME : BNE wrch_on
+        JMP session
+.wrch_on
         JMP (oldwrch)
 
 .frames
         PHA : TXA : PHA : TYA : PHA
+        JSR frames_init
+        JSR frame
+        JMP finish
+
+.frames_init                                             \ ready to draw frames: from the first
         JSR define_envelopes                             \ Planetoid's, for its sounds
         LDA #0 : STA f_frames : STA f_frames+1
         LDA #(TERRAIN * 16) OR (1 EOR 7) : STA ULA_PALETTE    \ the terrain red until the ARM says
@@ -92,11 +107,12 @@ INCLUDE "sound.asm"
         LDA #1 : LDX #LO(t0) : LDY #HI(t0) : JSR OSWORD
         LDA ACCCON : AND #&FA : ORA #&04 : STA ACCCON   \ show main, draw shadow
         LDA VSYNC_COUNT : STA vs_last
-.frame
+        RTS
+
+.frame                                                   \ frames, until a line count of &FF
         BIT R1STATUS : BPL frame
         LDA R1DATA
-.frame_got
-        CMP #&FF : BNE frame_more : JMP finish
+        CMP #&FF : BNE frame_more : RTS
 .frame_more
         STA f_count
         JSR read_frame
@@ -206,7 +222,19 @@ INCLUDE "sound.asm"
         LDA #129 : LDX key_codes,Y : LDY #&FF : JSR OSBYTE   \ X = &FF: the key is down
         CPX #&FF : ROL k_mask
         LDY k_i : DEY : BPL sk1
-        BIT R2STATUS : BVC sk2
+        LDA space_lock : BEQ sk3                         \ the SPACE that started a game: not
+        LDA k_mask : AND #&10 : BNE sk4                  \ thrust until it has been let go
+        STA space_lock
+        BEQ sk3
+.sk4    LDA k_mask : AND #&EF : STA k_mask
+.sk3    LDA k_mask : CMP #QUIT : BEQ sk6                 \ keys never QUIT nor GO (live.s: both
+        CMP #GO : BNE sk7                                \ reserved): Z dropped (Z with X: no bank)
+.sk6    AND #&FE : STA k_mask
+.sk7    LDA quit_on : BEQ sk8                            \ (the session) Escape: QUIT
+        LDA #129 : LDX #INKEY_ESCAPE : LDY #&FF : JSR OSBYTE
+        CPX #&FF : BNE sk8
+        LDA #QUIT : STA k_mask
+.sk8    BIT R2STATUS : BVC sk2
         LDA k_mask : STA R2DATA
 .sk2    RTS
 .key_codes                      \ bit 0 up: Z X K M Space C L H (negative INKEY codes)
@@ -216,6 +244,8 @@ INCLUDE "sound.asm"
 .rot_l  EQUB 0                  \ (the logical colour being set, << 4)
 .k_i    EQUB 0
 .k_mask EQUB 0
+.space_lock EQUB 0              \ (session.asm: set as SPACE starts a game)
+.quit_on    EQUB 0              \ (session.asm: set, Escape quits a game)
 
 .read_frame                     \ f_count lines from R1 into lx0 ly0 lx1 ly1
         LDY f_count : BEQ rf_done
@@ -304,5 +334,6 @@ INCLUDE "sound.asm"
 .oldwrch SKIP 2      \ past the saved image, so a second *RUN (which reloads it) keeps it
 .bufs_end
 ASSERT bufs_end <= LINE_SCREEN
+ASSERT sn + MAX_SPRITES <= install
 
 SAVE install, end

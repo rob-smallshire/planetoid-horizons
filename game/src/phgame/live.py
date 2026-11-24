@@ -19,6 +19,8 @@ GAME_DIRPATH = Path(__file__).resolve().parents[2]
 GEOMETRY_FILEPATH = GAME_DIRPATH / "data" / "planetoid-1.geometry.json"
 LOAD_ADDRESS = 0x8000
 LAYOUT = Layout(ctx=0xC0000, stack_top=0xBFF00, work=0xC1000, geom=0xA000, squares=0x200000)
+SNAPSHOT = 0x2C0000             # (session) the program's copy as loaded, for each new game: where
+SNAPSHOT_END = 0x380000         # the packed program was unpacked (packing.SCRATCH), free after
 
 
 FLY_START_ALT = START_ALT  # R (1.36): the demo route clears every mountain by 0.045 R; the game's start
@@ -37,12 +39,15 @@ def arm_dirpath() -> Path:
 
 def build_live(out_dirpath: Path, loops: int = 1, name: str = "live", extra_defines: dict | None = None,
                fly: bool = False, demo: bool = True, start_alt: float = FLY_START_ALT, quick: bool = False,
-               game=None, ship=None) -> ArmBinary:
+               game=None, ship=None, session: bool = False) -> ArmBinary:
     """The ARM program, rendering the orbit's poses ``loops`` times (0: for ever); with
     ``fly``, as many frames following the ship, flown by demo_keys (``demo``) or by the
     keys the host sends; the game as game_ref.new_game starts it (or ``game``, for the
     tests), its levels quick (``quick``: a raider a mothership, and Z X H the planet lost, for
-    trying them out); the ship as flight_ref.Ship.start puts it at start_alt (or ``ship``)."""
+    trying them out); the ship as flight_ref.Ship.start puts it at start_alt (or ``ship``).
+    ``session`` (the play discs: fly, not demo, loops 0): games without end, each started
+    by the host's GO after its MODE 7 screens (host/session.asm), each ended by GAME OVER,
+    the program made afresh from its copy at SNAPSHOT (arm/live.s)."""
     g = Geometry.load(GEOMETRY_FILEPATH)
     places = LAYOUT.place(g)
     data_dirpath = out_dirpath / f"{name}-data"
@@ -87,6 +92,9 @@ def build_live(out_dirpath: Path, loops: int = 1, name: str = "live", extra_defi
                          "KEY_THRUST": F.KEY_THRUST, "KEY_LEFT": F.KEY_LEFT, "KEY_RIGHT": F.KEY_RIGHT}
         if demo:
             extra_defines["DEMO"] = 1
+        if session:
+            assert loops == 0 and not demo
+            extra_defines.update(SESSION=1, SNAPSHOT=SNAPSHOT, G_SCORE=GR.BLOCK["SCORE"])
     defines = dict(GEOM=LAYOUT.geom, CTX=LAYOUT.ctx, STACK_TOP=LAYOUT.stack_top, SQUARES=LAYOUT.squares,
                    WORK=LAYOUT.work, WORK_END=(places["end"] + 31) & ~31, NPOSES=len(g.poses), LOOPS=loops,
                    CTX_LINES=CTX["LINES"], CTX_BYTES=CTX_BYTES, **(extra_defines or {}))
@@ -95,4 +103,7 @@ def build_live(out_dirpath: Path, loops: int = 1, name: str = "live", extra_defi
               LOAD_ADDRESS, include_dirpaths=[data_dirpath], defines=defines)
     assert b.symbols["geom_blob"] == LAYOUT.geom
     assert LOAD_ADDRESS + len(b.data) <= LAYOUT.stack_top - 0x1000, hex(LOAD_ADDRESS + len(b.data))
+    if session:
+        assert b.symbols["_end"] == LOAD_ADDRESS + len(b.data)
+        assert SNAPSHOT + len(b.data) + 32 <= SNAPSHOT_END, hex(len(b.data))
     return b

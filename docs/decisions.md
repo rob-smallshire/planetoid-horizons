@@ -2,6 +2,90 @@
 
 A log of decisions taken, newest first, with the evidence behind them.
 
+## 2026-11-24: Planetoid's screens between games, and games without end
+
+The play discs now go, as Acornsoft Planetoid did, from the title to MODE 7 screens and back:
+the keys screen once the program is unpacked; the keys and the Hall of Fame in turn every 8 s
+until SPACE; the game; at game over, after GAME OVER for 2 s, the Hall of Fame (a name
+entered for a score in it), and SPACE plays again (gameplay.md, "Between games"). The
+prototype has none of this (BBC presentation). There was no Enter restart in the game to
+remove: the world ran on under GAME OVER until Break.
+
+* **The protocol.** The play program (live.s with SESSION: build_live(session=True), the
+  play discs only) sends MAGIC_GAME (&FD) through OSWRCH instead of MODE 2 and MAGIC (&FE),
+  and hframe's hook enters session.asm, which never returns. The host sends GO (&FF) through
+  R2 when SPACE starts a game; the ARM waits for it, ignoring any other byte there (a key
+  byte left over: only all eight game keys held at once would read as GO). At game over the
+  ARM sends a line count of &FF, the one value a frame never has (lines 0-254), then the
+  score, three bytes, binary, low first, capped at 999999; the host turns it into Planetoid's
+  BCD. The other discs (MAGIC, &FF ends the run, &FF back on R2) are unchanged: the line
+  count already had its only free value taken, so the end's meaning comes from which magic
+  began the run, not from a new byte after it. A pseudo-line was rejected: the 254-line cap
+  can cut the frame's tail.
+* **When.** The ARM ends the game after GAME OVER has shown OVER_FRAMES (25: 2 s, Planetoid's
+  100 frames at 50 Hz), counted after each frame is sent, with no lives and the last death
+  over (the condition for GAME OVER in hud.s), in live.s: game.s and its reference are
+  untouched, so the game stays bit for bit with game_ref.
+* **A new game is a fresh load.** At start the program copies itself, start to _end (686 KB),
+  to SNAPSHOT (&2C0000, where the packer unpacked it: free afterwards, and asserted to fit);
+  at game over it copies that back over itself (the copying code is the same bytes), clears
+  the caches and context as at start (fresh), and waits for GO. Every block, table and
+  variable is then as loaded: game_ref.new_game, Ship.start, both buffers' clears full, the
+  frame stamps. Resetting the blocks one by one would have to find every variable kept
+  between frames across a dozen files; the copy cannot miss one. It costs about 0.1 s,
+  unseen behind the Hall of Fame. The quarter-squares table is built once. Every game starts
+  with the same seed, as a fresh load did.
+* **Modes.** At game over the host shows and writes main memory (ACCCON D and X clear: the
+  game's flips left either), flushes every buffer (keys and sounds) and selects MODE 7
+  through the MOS, so it works whatever the configured shadow state. SPACE selects MODE 2 and
+  the cursor off (the ARM did this before); frames_init then sets the terrain red, the
+  envelopes and the drawing to shadow, as for the first game; the per-frame PALETTE lines set
+  the level's colours. The first two frames clear each buffer whole (the copied clears).
+* **SPACE is thrust.** A press counts in the attract only after SPACE has been seen up (so
+  one held from the game, or the one that started it, cannot skip a screen), and the host
+  clears the thrust bit in the keys it sends until SPACE has been let go after starting a
+  game (space_lock). The keyboard buffer is flushed as a game starts and before the name is
+  typed. Escape is made an ordinary key (*FX229,1) for the session, so it cannot reach the
+  ARM's Executive or end the name entry.
+* **Escape quits**, as Planetoid's pause_quit did: the game ends at once, its score nothing
+  (so never in the Hall of Fame), to the Hall of Fame and the attract. The host's send_keys,
+  in the session only, sends QUIT (&0F: Z X K M alone) for it as the keys byte; the ARM, at a
+  frame's start (the last frame all sent), zeroes the score and ends the game as at game
+  over: the program back as loaded. No game key byte is ever QUIT or GO: Z is dropped from
+  either (Z with X banks neither way). It is also the tests' reset: one quick-disc machine,
+  loaded once, gives each test a fresh game (Escape, SPACE; tests/conftest.py), which
+  test_session checks is the loaded program, byte for byte. Listed on the keys screen.
+* **The Hall of Fame** is Planetoid's: 8 entries of 24 bytes (BCD score, low first; the name,
+  CR ended), the defaults its DefHigh eight times ("Acornsoft", 1000), a score going in above
+  the first entry it beats strictly, the rest down one; the name by OSWORD 0 at column 18 of
+  its row, 20 characters at most, &20-&7E; ranks at column 3, the score at 7, " ... ", the
+  name; "Congratulations" and "Today's Greatest" double height, cyan; the prompts cyan and
+  flashing (&86 &88, as its string4 and string6), "Press the SPACE BAR to play again" on row
+  23. The banner, its &81 &9D &83 &8D, reads "Planetoid Horizons Hall of Fame". Kept in
+  HFRAME's memory only: until Break. (Saving it to the disc is undecided.)
+* **The keys screen** follows Planetoid's own (from the user's copy): the banner "Planetoid
+  Horizons", "KEYS:" at column 5, the keys yellow, right-aligned to column 16, " - " and the
+  action in capitals, grouped (up and down, bank, thrust and reverse, fire, the scanner), the
+  credit "Rob Smallshire 2026" where Acornsoft's copyright was, "Press SPACE BAR to continue"
+  flashing. The keys are hframe's key_codes (Z X K M Space C L H); not the quick disc's Z X H.
+* **Memory.** HFRAME moves from &2000 to &1600, just above its buffers (&0E00-&15BF, asserted),
+  for room: with the session it is &1600-&2932, below LOADER at &2D00 (asserted as before).
+  The MODE 7 screen (&7C00-&7FFF) is inside the MODE 2 screen the frames redraw; nothing kept
+  lives there. The session's zero page is &6C-&6D (between the sprites' and the frame's).
+* **Tests** (tests/test_session.py, the quick disc in Beebium, one machine through the module):
+  the keys screen after loading, byte for byte (phgame.halloffame), its &88, the column of
+  " - "; nothing played until SPACE; the screens alternating every 8 s; SPACE starting the
+  game, held without thrust, pressed anew thrusting; game over (the test hook: lives and score
+  poked into the ARM's game block through the debugger: no disc carries it) reaching MODE 7
+  2.5 s later; "Congratulations", the name typed, "Today's Greatest"; SPACE again, a new game
+  (three lives, no score, level 1, the terrain red); a score equal to the last entry not
+  entered, and the attract again. The title test now ends at the keys screen, and the play
+  tests press SPACE (emu.Machine.play).
+* **Only on the machine**: OSWORD 0 echoes the control keys it does not store, as Planetoid's
+  did (a Ctrl key can disturb the screen while the name is typed); Caps Lock decides the
+  name's case; the snapshot assumes nothing else uses &2C0000-&37FFFF after the unpack (the
+  Executive keeps to the top 512 KB, as the packer already relies on).
+
 ## 2026-11-24: a title screen and a progress bar while the play discs load
 
 The play discs (play-aes, play-quick-aes) boot to the title picture (phgame.title) and fill a

@@ -86,6 +86,19 @@ class Machine:
         self.bbc.debugger.ensure_running()
         self.bbc.keyboard.shift_break()
 
+    def play(self, seconds: float = 150.0) -> None:
+        """After Shift-Break on a play disc: the title (MODE 1), then the session's keys screen
+        (MODE 7, host/session.asm); SPACE, held until the game's MODE 2."""
+        mode = lambda: self.host_peek(0x355, 1)[0]    # noqa: E731 (the MOS's MODE)
+        if not (self.run_until(lambda: mode() == 1, 30) and self.run_until(lambda: mode() == 7, seconds)):
+            raise TimeoutError(f"no keys screen (MODE {mode()})")
+        self.settle(0.2)                              # (SPACE seen up first: a press, not one held)
+        self.bbc.keyboard.key_down(" ")
+        ok = self.run_until(lambda: mode() == 2, 5)
+        self.bbc.keyboard.key_up(" ")
+        if not ok:
+            raise TimeoutError("SPACE did not start the game")
+
     def type(self, text: str) -> None:
         self.bbc.keyboard.type(text)
 

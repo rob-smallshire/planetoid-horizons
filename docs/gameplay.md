@@ -362,7 +362,8 @@ debris_ref):
 * **Score**: six yellow digits, top left. Below: lives (white marks), humans
   remaining (H and two digits, green), a speed bar (cyan, magenta in
   reverse), and ASSIST when the assist is on.
-* Messages: PAUSED, GAME OVER (Enter restarts), PLANET LOST (no humans
+* Messages: PAUSED, GAME OVER (the prototype: Enter restarts; the game: the Hall of Fame
+  after 2 s, see "Between games"), PLANET LOST (no humans
   left, until the battle in space); in space DESTROY THE MOTHERSHIPS and
   TRACTOR FIELD (the game: as sprites, no lines).
 
@@ -380,8 +381,33 @@ debris_ref):
 | S | the prototype, for testing: straight to space |
 | A | terrain assist on/off |
 | D | drop line on/off |
-| P | pause |
-| Enter | restart |
+| P | pause (the prototype) |
+| Escape | the game: quit, at once, the score nothing (Planetoid's), to the Hall of Fame |
+| Enter | restart (the prototype; the game has its screens between games instead) |
+
+The game's keys screen lists only the game's own keys (Z X K M Space C L H, the host's
+`key_codes`, and Escape): not the prototype's, nor the quick disc's Z X H.
+
+## Between games (the game only)
+
+Acornsoft Planetoid's MODE 7 screens (host/session.asm; decisions.md, "Planetoid's screens
+between games"). The browser prototype has none.
+
+* **Loaded**: the title gives way to the **keys screen**, laid out as Planetoid's own: the
+  banner (Planetoid's: yellow, double height, on red) "Planetoid Horizons"; "KEYS:"; each key,
+  yellow, right-aligned to column 16, " - " and its action in capitals, in groups (K UP, M
+  DOWN; Z BANK LEFT, X BANK RIGHT; SPACE THRUST, C REVERSE; L FIRE; H SCANNER ON/OFF, ESCAPE QUIT); the
+  credit "Rob Smallshire 2026"; "Press SPACE BAR to continue", flashing.
+* **Attract**: the keys screen and the **Hall of Fame** in turn, 8 s each, until SPACE (a
+  press: SPACE held over from before counts only once let go).
+* **SPACE** starts a game (MODE 2): level 1, three lives, no score. Held on, it is not
+  thrust until let go; keys typed meanwhile are forgotten.
+* **Game over**: GAME OVER for 2 s (the world running on), then the Hall of Fame: eight
+  entries, at first eight of Planetoid's own ("Acornsoft", 1000). A score beating an entry
+  (strictly) goes in above it, the last falling off: "Congratulations", "Please enter your
+  name" (up to 20 characters, Return to finish); then "Today's Greatest" and "Press the SPACE
+  BAR to play again" (before the first game, "... to play"), flashing; then the attract again.
+* The Hall of Fame is kept in memory only: it lasts until Break, not on the disc.
 
 ## Scoring
 
@@ -420,5 +446,4 @@ blue each frame), fixed where it appeared, for 3.2 s (at most three at once).
 
 ## Not yet in the prototype
 
-Larger planetoids, sound, and the game's start and attract screens (levels:
-progression.md).
+Larger planetoids, sound, and the game's screens between games (levels: progression.md).
