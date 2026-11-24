@@ -21,6 +21,8 @@ from pathlib import Path
 
 import numpy as np
 
+from ._version import __version__
+
 GAME_DIRPATH = Path(__file__).resolve().parents[2]
 DATA_DIRPATH = GAME_DIRPATH / "data"
 OUT_DIRPATH = GAME_DIRPATH / "build" / "title"
@@ -40,7 +42,7 @@ TITLE_SX, TITLE_SY = 6.2, 3.9                 # the title's letters: pixels a un
 TITLE_VP = (160, 150)                         # the extrusion's vanishing point
 TITLE_DEPTH = 0.045                           # the extrusion: its share of the way to the vanishing point
 CREDITS = "ROB SMALLSHIRE"
-VERSION = "2026.1"                            # YYYY.N: the year, then the release within it
+VERSION = __version__                         # YYYY.N (_version.py, kept by bump-my-version)
 CREDITS_TOP = 244
 CREDITS_SCALE = (2, 2)
 BAR = (306, 70, 313, 236)                     # the progress bar's box: x0, y0, x1, y1 (inclusive), kept clear
