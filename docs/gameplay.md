@@ -382,7 +382,7 @@ debris_ref):
 | A | terrain assist on/off |
 | D | drop line on/off |
 | P | pause (the prototype) |
-| Escape | the game: quit, at once, the score nothing (Planetoid's), to the Hall of Fame |
+| Escape | the game: abandon the game, at once, the score nothing (Planetoid's), to the Hall of Fame |
 | Enter | restart (the prototype; the game has its screens between games instead) |
 
 The game's keys screen lists only the game's own keys (Z X K M Space C L H, the host's
@@ -396,7 +396,7 @@ between games"). The browser prototype has none.
 * **Loaded**: the title gives way to the **keys screen**, laid out as Planetoid's own: the
   banner (Planetoid's: yellow, double height, on red) "Planetoid Horizons"; "KEYS:"; each key,
   yellow, right-aligned to column 16, " - " and its action in capitals, in groups (K UP, M
-  DOWN; Z BANK LEFT, X BANK RIGHT; SPACE THRUST, C REVERSE; L FIRE; H SCANNER ON/OFF, ESCAPE QUIT); the
+  DOWN; Z BANK LEFT, X BANK RIGHT; SPACE THRUST, C REVERSE; L FIRE; H SCANNER ON/OFF, ESCAPE ABANDON GAME); the
   credit "Rob Smallshire 2026"; "Press SPACE BAR to continue", flashing.
 * **Attract**: the keys screen and the **Hall of Fame** in turn, 8 s each, until SPACE (a
   press: SPACE held over from before counts only once let go).

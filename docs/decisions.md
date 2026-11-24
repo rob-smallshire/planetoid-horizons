@@ -54,7 +54,8 @@ remove: the world ran on under GAME OVER until Break.
   over: the program back as loaded. No game key byte is ever QUIT or GO: Z is dropped from
   either (Z with X banks neither way). It is also the tests' reset: one quick-disc machine,
   loaded once, gives each test a fresh game (Escape, SPACE; tests/conftest.py), which
-  test_session checks is the loaded program, byte for byte. Listed on the keys screen.
+  test_session checks is the loaded program, byte for byte. Listed on the keys screen as
+  ABANDON GAME (it ends the game, not the program).
 * **The Hall of Fame** is Planetoid's: 8 entries of 24 bytes (BCD score, low first; the name,
   CR ended), the defaults its DefHigh eight times ("Acornsoft", 1000), a score going in above
   the first entry it beats strictly, the rest down one; the name by OSWORD 0 at column 18 of

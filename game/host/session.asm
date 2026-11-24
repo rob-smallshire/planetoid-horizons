@@ -225,7 +225,7 @@ ASSERT P% - hof = HOF_ENTRIES * HOF_BYTES
         EQUB 31, 8, 13, &83 : EQUS "       C", &87, "- REVERSE"
         EQUB 31, 8, 15, &83 : EQUS "       L", &87, "- FIRE"
         EQUB 31, 8, 17, &83 : EQUS "       H", &87, "- SCANNER ON/OFF"
-        EQUB 31, 8, 18, &83 : EQUS "  ESCAPE", &87, "- QUIT"
+        EQUB 31, 8, 18, &83 : EQUS "  ESCAPE", &87, "- ABANDON GAME"
         EQUB 31, 4, 20, &82 : EQUS "Rob Smallshire 2026"
         EQUB 31, 4, 23, &86, &88 : EQUS "Press SPACE BAR to continue"
         EQUB &FF

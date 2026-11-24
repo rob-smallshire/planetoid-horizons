@@ -22,7 +22,7 @@ DOUBLE, FLASH = 0x8D, 0x88
 
 KEYS = [(6, "K", "UP"), (7, "M", "DOWN"), (9, "Z", "BANK LEFT"), (10, "X", "BANK RIGHT"),
         (12, "SPACE", "THRUST"), (13, "C", "REVERSE"), (15, "L", "FIRE"), (17, "H", "SCANNER ON/OFF"),
-        (18, "ESCAPE", "QUIT")]
+        (18, "ESCAPE", "ABANDON GAME")]
 CREDIT = "Rob Smallshire 2026"
 
 
