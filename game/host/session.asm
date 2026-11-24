@@ -202,12 +202,15 @@ p_ptr     = &6C                 \ 2 bytes: the string being printed
 .name_blk   EQUW 0              \ OSWORD 0: the name's place,
             EQUB NAME_MAX, &20, &7E                     \ its length at most, the characters' range
 
-.hof                            \ the Hall of Fame: Planetoid's DefHigh, eight times
-FOR i, 1, HOF_ENTRIES
-        EQUB &00, &10, &00                              \ 1000 (BCD, low first)
-        EQUS "Acornsoft", 13
-        EQUB 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
-NEXT
+.hof                            \ the Hall of Fame at first: ranks, Defender (Williams') at the top
+        EQUB &00, &50, &02 : EQUS "Defender", 13 : FOR i, 1, 12 : EQUB 0 : NEXT   \ 25000
+        EQUB &00, &00, &02 : EQUS "Guardian", 13 : FOR i, 1, 12 : EQUB 0 : NEXT   \ 20000
+        EQUB &00, &50, &01 : EQUS "Protector", 13 : FOR i, 1, 11 : EQUB 0 : NEXT   \ 15000
+        EQUB &00, &00, &01 : EQUS "Warden", 13 : FOR i, 1, 14 : EQUB 0 : NEXT   \ 10000
+        EQUB &00, &75, &00 : EQUS "Sentinel", 13 : FOR i, 1, 12 : EQUB 0 : NEXT   \ 7500
+        EQUB &00, &50, &00 : EQUS "Ranger", 13 : FOR i, 1, 14 : EQUB 0 : NEXT   \ 5000
+        EQUB &00, &25, &00 : EQUS "Patrol", 13 : FOR i, 1, 14 : EQUB 0 : NEXT   \ 2500
+        EQUB &00, &10, &00 : EQUS "Rookie", 13 : FOR i, 1, 14 : EQUB 0 : NEXT   \ 1000
 ASSERT P% - hof = HOF_ENTRIES * HOF_BYTES
 
 \ The screens (40 x 25, Teletext). The banner as Planetoid's: red background, yellow,

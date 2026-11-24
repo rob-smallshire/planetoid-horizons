@@ -57,7 +57,9 @@ remove: the world ran on under GAME OVER until Break.
   test_session checks is the loaded program, byte for byte. Listed on the keys screen as
   ABANDON GAME (it ends the game, not the program).
 * **The Hall of Fame** is Planetoid's: 8 entries of 24 bytes (BCD score, low first; the name,
-  CR ended), the defaults its DefHigh eight times ("Acornsoft", 1000), a score going in above
+  CR ended), at first not its DefHigh eight times ("Acornsoft", 1000) but
+  ranks (the user's): Defender (for Williams' Defender) 25000, Guardian 20000, Protector 15000,
+  Warden 10000, Sentinel 7500, Ranger 5000, Patrol 2500, Rookie 1000, a score going in above
   the first entry it beats strictly, the rest down one; the name by OSWORD 0 at column 18 of
   its row, 20 characters at most, &20-&7E; ranks at column 3, the score at 7, " ... ", the
   name; "Congratulations" and "Today's Greatest" double height, cyan; the prompts cyan and

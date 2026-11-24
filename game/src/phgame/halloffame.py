@@ -11,7 +11,8 @@ from __future__ import annotations
 COLS, ROWS = 40, 25
 MODE7_SCREEN = 0x7C00
 ENTRIES = 8
-DEFAULT = [(1000, "Acornsoft")] * ENTRIES       # Planetoid's DefHigh, eight times
+DEFAULT = [(25000, "Defender"), (20000, "Guardian"), (15000, "Protector"), (10000, "Warden"),
+           (7500, "Sentinel"), (5000, "Ranger"), (2500, "Patrol"), (1000, "Rookie")]   # ranks, at first
 NAME_MAX = 20
 HOF_TOP = 6                                     # the table's first row; two rows an entry
 NAME_COL = 18

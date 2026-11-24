@@ -403,7 +403,8 @@ between games"). The browser prototype has none.
 * **SPACE** starts a game (MODE 2): level 1, three lives, no score. Held on, it is not
   thrust until let go; keys typed meanwhile are forgotten.
 * **Game over**: GAME OVER for 2 s (the world running on), then the Hall of Fame: eight
-  entries, at first eight of Planetoid's own ("Acornsoft", 1000). A score beating an entry
+  entries, at first ranks: Defender 25000 (for Williams' Defender), Guardian 20000, Protector 15000,
+  Warden 10000, Sentinel 7500, Ranger 5000, Patrol 2500, Rookie 1000. A score beating an entry
   (strictly) goes in above it, the last falling off: "Congratulations", "Please enter your
   name" (up to 20 characters, Return to finish); then "Today's Greatest" and "Press the SPACE
   BAR to play again" (before the first game, "... to play"), flashing; then the attract again.
