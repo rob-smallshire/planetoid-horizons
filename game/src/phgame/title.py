@@ -10,7 +10,7 @@ MODE 1: 320 x 256, four colours. Logical 0 black (space), 1 red (the planetoid),
 2 yellow, 3 green (the humans, raiders and motherships); the loader sets logical 3
 to green (VDU 19,3,2;0;). A pixel is about 1.067 times as wide as it is high.
 
-    uv run python -m phgame.title          # writes build/title/TITLE and title.png
+    uv run python -m phgame.title          # writes build/title/TITLE, title.png and title-bar.png
 """
 
 from __future__ import annotations
@@ -45,7 +45,12 @@ CREDITS = "ROB SMALLSHIRE"
 VERSION = __version__                         # YYYY.N (_version.py, kept by bump-my-version)
 CREDITS_TOP = 244
 CREDITS_SCALE = (2, 2)
-BAR = (306, 70, 313, 236)                     # the progress bar's box: x0, y0, x1, y1 (inclusive), kept clear
+BAR = (302, 70, 313, 236)                     # the progress bar's box: x0, y0, x1, y1 (inclusive), kept clear:
+                                              # a red outline, a black pixel inside it, and the fill
+BAR_FILL_BYTES = (BAR[0] + 2) // 4, (BAR[2] - 2) // 4   # the fill's bytes across, first and last: whole (4 pixels)
+assert (BAR[0] + 2) % 4 == 0 and (BAR[2] - 1) % 4 == 0
+BAR_FILL_ROWS = BAR[3] - BAR[1] - 3           # the fill's rows, up from y1 - 2 to y0 + 2
+assert BAR_FILL_ROWS < 255                    # (a byte in the loader's table; &FF ends it)
 SCENE = (0, 64, 300, 240)                     # the picture's box: x0, y0, x1, y1
 
 # The game's 3 x 5 glyphs (the prototype's FONT), and a Z for HORIZONS
@@ -404,12 +409,18 @@ def render(credits: str = CREDITS, version: str = VERSION, show_bar: float | Non
     cw = (4 * len(credits) - 1) * sx                        # the version at the right, under the bar
     draw_text(img, credits, CREDITS_TOP, CREDITS_SCALE, GREEN, left=(SCENE[0] + SCENE[2] - cw) // 2)
     draw_text(img, version, CREDITS_TOP, CREDITS_SCALE, GREEN, left=BAR[2] + 2 - (4 * len(version) - 1) * sx)
-    if show_bar is not None:                                # a preview of the loader's bar
-        img[by0, bx0:bx1 + 1] = img[by1, bx0:bx1 + 1] = RED
-        img[by0:by1 + 1, bx0] = img[by0:by1 + 1, bx1] = RED
-        fill = int((by1 - by0 - 3) * show_bar)
-        img[by1 - 1 - fill:by1 - 1, bx0 + 2:bx1 - 1] = YELLOW
+    img[by0, bx0:bx1 + 1] = img[by1, bx0:bx1 + 1] = RED      # the bar's outline (the loader fills it)
+    img[by0:by1 + 1, bx0] = img[by0:by1 + 1, bx1] = RED
+    if show_bar is not None:                                # a preview of the loader's fill
+        fill_bar(img, int(BAR_FILL_ROWS * show_bar))
     return img
+
+
+def fill_bar(img: np.ndarray, rows: int) -> None:
+    """The bar filled as the loader fills it: rows yellow, up from its bottom, whole bytes."""
+    _, _, _, by1 = BAR
+    xb0, xb1 = BAR_FILL_BYTES
+    img[by1 - 1 - rows:by1 - 1, 4 * xb0:4 * xb1 + 4] = YELLOW
 
 
 def mode1_bytes(img: np.ndarray) -> bytes:
