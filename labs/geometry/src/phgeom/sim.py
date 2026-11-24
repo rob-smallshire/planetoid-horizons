@@ -256,6 +256,22 @@ def rotsprite(art: tuple, height: int, theta_deg: float, pixel_aspect: float) ->
     return out
 
 
+# Acornsoft Planetoid's bomber (e00.asm imgBomber, MODE 2 pixels in its logical colours: 1-3
+# its rotating ones, d magenta), in its three size steps (half, its own, double: the
+# prototype's PSTEPS), leaning by rotsprite; the keys kept, for the game to colour as
+# Planetoid's. Upright it is the game's own plain scaling (sprites.foe_step_image): none here.
+BOMBER_ART = (".ddddd", "11111d", "12221d", "12321d", "12321d", "12221d", "11111.", "11111.")
+FOE_STEPS = (0.5, 1, 2)
+
+
+def foe_set() -> dict:
+    """The leaning foes: per kind, per size step, per rotation (ROTATIONS_DEG) its rows of
+    logical colour keys, the upright None."""
+    a = MODES["mode2"].pixel_aspect
+    return {"bomber": [[None if d == 0 else rotsprite(BOMBER_ART, round(len(BOMBER_ART) * k), d, a)
+                        for d in ROTATIONS_DEG] for k in FOE_STEPS]}
+
+
 DESIGNS = {"mothership": _art(MOTHERSHIP_ART), "human": (_human, 1.0), "ship": (_ship, 2.3),
            "ship-up": (_ship_up, 2.0), "ship-down": (_ship_down, 2.4)}
 

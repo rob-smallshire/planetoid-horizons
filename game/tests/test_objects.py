@@ -114,7 +114,7 @@ def test_arm_matches_the_reference(tmp_path, capsys):
     blob = blob_words(rad)
     drawn = worst = effects = terrain_differs = popups = shrapnel = reticles = brackets = 0
     bullets = hidden_bullets = seen = foes_seen = mines = 0
-    steps = set()
+    steps, leaning = set(), 0
     from phgame.render_ref import render_frame
     with Machine() as m:
         m.boot()
@@ -181,7 +181,9 @@ def test_arm_matches_the_reference(tmp_path, capsys):
             assert got_seen == game.seen, (stamp, got_seen, game.seen)        # (frame_sprites sets them)
             seen += sum(game.seen[:GR.MAX_RAIDERS])
             foes_seen += sum(game.seen[GR.MAX_RAIDERS:])
-            steps |= {(k - SP.FOE_FIRST) for _, _, k in listed if SP.FOE_FIRST <= k < SP.FOE_FIRST + 12}
+            steps |= {SP.foe_of(k) for _, _, k in listed if SP.foe_of(k)}
+            leaning += sum(1 for _, _, k in listed if k > SP.BOMBER_FIRST and SP.foe_of(k)
+                           and (k - SP.BOMBER_FIRST - 1) % 5 != 2)
             if any(m[3] for m in game.mines):           # (the mines drawn: as bullets, the bullets left out)
                 alone = GR.game_from_words(GR.block_words(game))
                 alone.shots = [[0] * GR.SHOT_WORDS for _ in range(GR.MAX_SHOTS)]
@@ -211,7 +213,7 @@ def test_arm_matches_the_reference(tmp_path, capsys):
               f"at most {worst * 50e-6:.2f} ms a frame; terrain differs on {terrain_differs} frames; "
               f"{popups} score popups, {shrapnel} blocks of shrapnel, {reticles} reticles, about {brackets} brackets drawn; "
               f"{bullets} bullets drawn, {hidden_bullets} hidden; {seen} raiders seen; {foes_seen} foes seen, "
-              f"their sprites {sorted(steps)}; {mines} mines drawn")
+              f"their sprites {sorted(steps)}, {leaning} bombers leaning; {mines} mines drawn")
     assert popups > 0 and shrapnel > 0 and reticles > 0 and brackets > 0 and bullets > 0 and hidden_bullets > 0
-    assert seen > 0 and foes_seen > 0 and mines > 0
-    assert {s % 3 for s in steps} == {0, 1, 2} and {s // 3 for s in steps} == {0, 1, 2, 3}
+    assert seen > 0 and foes_seen > 0 and mines > 0 and leaning > 0
+    assert {s for _, s in steps} == {0, 1, 2} and {k for k, _ in steps} == {1, 2, 3, 4}

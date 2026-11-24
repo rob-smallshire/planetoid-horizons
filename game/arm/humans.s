@@ -868,8 +868,8 @@ o_shots:                                @ then the bullets: each its sprite, its
         bl      add_candidate
         b       1b
 
-o_foes:                                 @ then the foes: each its kind's sprite, upright,
-        ldr     r0, =ov                 @ centred, its size step by its depth
+o_foes:                                 @ then the foes: each its kind's sprite, upright
+        ldr     r0, =ov                 @ (the bomber leaning), centred, its step by its depth
         mov     r1, #0
         str     r1, [r0, #OV_HI]
 1:      ldr     r0, =ov
@@ -886,16 +886,17 @@ o_foes:                                 @ then the foes: each its kind's sprite,
         ldr     r3, [r12]               @ its kind (0: none)
         cmp     r3, #0
         beq     1b
-        sub     r3, r3, #1              @ its first step's sprite
-        add     r3, r3, r3, lsl #1
-        add     r3, r3, #FOE_FIRST
+        cmp     r3, #1                  @ its first step's sprite: the bomber's (kind 1)
+        moveq   r3, #BOMBER_FIRST
+        subne   r3, r3, #2              @ or the others' (kinds 2-4)
+        addne   r3, r3, r3, lsl #1
+        addne   r3, r3, #FOE_FIRST
         str     r3, [r0, #OV_STEP]
-        ldr     r1, [r12, #F_ALT]       @ its point: along d, alt >> 4
+        add     r1, r12, #F_D           @ its point: along d, alt >> 4
+        str     r1, [r0, #OV_DIR]
+        ldr     r1, [r12, #F_ALT]
         mov     r1, r1, asr #4
-        add     r0, r12, #F_D
-        ldr     r2, =ov + OV_P
-        bl      along
-        bl      point_at                @ on the screen? -> R7 = iz
+        bl      object_at               @ on the screen? -> R7 = iz
         bne     1b
         ldr     r0, =ov                 @ the raider's width there (16ths), as raider_step's
         ldr     r0, [r0, #OV_ZS]
@@ -908,15 +909,27 @@ o_foes:                                 @ then the foes: each its kind's sprite,
         mov     r0, r0, asr #6
         cmp     r0, #FOE_SMALLEST       @ (objects_ref.foe_step)
         blt     1b
+        mov     r3, #0                  @ its size step
+        cmp     r0, #FOE_HALF
+        addge   r3, r3, #1
+        cmp     r0, #FOE_ONE
+        addge   r3, r3, #1
         ldr     r1, =ov
         ldr     r2, [r1, #OV_STEP]
-        cmp     r0, #FOE_HALF
-        addge   r2, r2, #1
-        cmp     r0, #FOE_ONE
-        addge   r2, r2, #1
+        cmp     r2, #BOMBER_FIRST
+        bne     2f
+        subs    r3, r3, #1              @ the bomber: half size upright, else leaning as a
+        blt     4f                      @ raider (1 + (step - 1) * 5 + its rotation)
+        add     r3, r3, r3, lsl #2
+        add     r2, r2, #1
+        add     r2, r2, r3
         str     r2, [r1, #OV_STEP]
+        bl      object_sprite           @ rotated, placed
+        b       3f
+2:      add     r2, r2, r3
+4:      str     r2, [r1, #OV_STEP]
         bl      object_place            @ wholly, below the scanner?
-        bne     1b
+3:      bne     1b
         ldr     r0, =ov                 @ (its G_SEEN index + 1)
         ldr     r1, [r0, #OV_HI]
         add     r1, r1, #MAX_RAIDERS

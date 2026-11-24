@@ -2,6 +2,22 @@
 
 A log of decisions taken, newest first, with the evidence behind them.
 
+## 2026-11-24: bombers lean, in the game
+
+The bomber now leans with its local vertical as the raiders do (one of the five rotations,
+from its radial's tip: objects_ref.tip_rotation; none drawn when the tip is out of view, as a
+raider). Upright it keeps the plain scaling (half, Planetoid's, double): RotSprite enlarging
+it turned its one-pixel centre into an arrowhead and halving it lost the centre, the
+bomber being rectangles, with no diagonals to keep. Leaning, RotSprite (labs sim.foe_set,
+exported to data/sprites.json "foes") keeps its rings whole at Planetoid's size and double.
+
+At half size (3 x 4 pixels) the leans were one blob, and the host numbers sprite variants in
+a byte (128 sprites): the half size stays upright, so the bomber is 11 sprites (half
+upright, then each larger step's five), 127 in all. The bomber's sprites moved from the
+foes' block (now the pod's, swarmer's and baiter's) to after the battle's words
+(sprites.BOMBER_FIRST; sprites.foe_of decodes a foe's sprite). The prototype's bombers stay
+upright.
+
 ## 2026-11-24: the raider is Planetoid's lander, scaled and rotated by RotSprite
 
 The raider was our own 16 x 9 design, sampled to each size and lean. It is now Acornsoft

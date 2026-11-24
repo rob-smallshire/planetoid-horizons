@@ -234,6 +234,10 @@ mine unless it can be seen (as the raiders). Their speeds below are level
   flashing one: 12), upright, centred, in three size steps (half, Planetoid's,
   double) by k, the raider's width at their depth over 8 pixels: half under
   1/√2, double from √2, none under 1/4; hidden by the terrain as the others.
+  In the game (not the prototype) the bomber at Planetoid's size and double
+  leans as the raiders do (the five rotations, from its radial's tip),
+  RotSprite's leans (`sim.foe_set`) about its plain-scaled upright; at half
+  size it stays upright.
 * **Scanner**: bombers magenta, pods and swarmers red, baiters green.
 
 ## Motherships

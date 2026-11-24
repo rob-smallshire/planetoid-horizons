@@ -331,8 +331,8 @@ def test_foes_drawn(tmp_path):
     on_screen += [reticle] if reticle else []
     on_screen += OR.shrapnel_sprites(g, pose, game, sprites, len(on_screen))
     on_screen += OR.popup_sprites(g, pose, game, sprites, len(on_screen))
-    foes = [sp for sp in on_screen if SP.FOE_FIRST <= sp[2] < SP.FOE_FIRST + 4 * SP.FOE_STEPS]
-    assert sorted((n - SP.FOE_FIRST) // SP.FOE_STEPS for _, _, n in foes) == [0, 1], on_screen
+    foes = [sp for sp in on_screen if SP.foe_of(sp[2])]
+    assert sorted(SP.foe_of(n)[0] for _, _, n in foes) == [1, 2], on_screen
     disc_filepath = fly_aes(tmp_path, game=start)
     h2 = hostbuild.build(GAME_DIRPATH / "host" / "hframe.asm", tmp_path / "h2", "hframe.bin")
     with Machine(disc_filepath) as m:
@@ -356,7 +356,7 @@ def test_foes_drawn(tmp_path):
         sp = sprites[n]
         drawn = {got.get((left + i, top + j)) for j in range(sp.h) for i in range(sp.w) if sp.px[j][i]}
         drawn = {got[(left + i, top + j)] for j in range(sp.h) for i in range(sp.w) if sp.px[j][i]}
-        assert drawn == ({9, 10, 11, 5} if (n - SP.FOE_FIRST) // SP.FOE_STEPS == 0 else {1, 12}), (n, drawn)
+        assert drawn == ({9, 10, 11, 5} if SP.foe_of(n)[0] == 1 else {1, 12}), (n, drawn)
 
 
 def planet_lost_frame(tmp_path, start, ship, colours: set):
@@ -484,7 +484,8 @@ def test_the_ring_drawn(tmp_path):
     assert game.phase == GR.SPACE and game.debris == 251
     marker = lines.index((255, GR.TERRAIN, 0, 0))
     assert sum(1 for l in lines[marker:] if l[0] < 253) >= 10
-    assert {116, 117} <= {n for _, _, n in sprites}
+    from phgame.sprites import TEXT_FIRST
+    assert {TEXT_FIRST, TEXT_FIRST + 1} <= {n for _, _, n in sprites}
 
 
 @pytest.mark.xdist_group("quick")

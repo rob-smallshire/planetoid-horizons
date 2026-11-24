@@ -459,6 +459,7 @@ def write_asm_tables(dirpath, humans: list[Human], rad) -> None:
              f"        .equ    MAX_MINES, {GR.MAX_MINES}",
              f"        .equ    MINE_BYTES, {4 * GR.MINE_WORDS}",
              f"        .equ    FOE_FIRST, {SP.FOE_FIRST}",
+             f"        .equ    BOMBER_FIRST, {SP.BOMBER_FIRST}",
              f"        .equ    FOE_STEPS, {SP.FOE_STEPS}",
              f"        .equ    FOE_SMALLEST, {_objects().FOE_SMALLEST}",
              f"        .equ    FOE_HALF, {_objects().FOE_HALF}",

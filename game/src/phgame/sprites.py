@@ -55,6 +55,12 @@ def load(filepath: Path = SPRITES_FILEPATH) -> dict:
     return json.loads(Path(filepath).read_text())["sprites"]
 
 
+def load_foes(filepath: Path = SPRITES_FILEPATH) -> dict:
+    """The leaning foes labs makes by RotSprite (sim.foe_set): per kind, per size step, per
+    rotation its rows of Planetoid's colour keys, the upright None."""
+    return json.loads(Path(filepath).read_text())["foes"]
+
+
 def trimmed(entry: dict) -> Sprite:
     rows = [[c if isinstance(c, int) else int(c) for c in row] for row in entry["px"]]
     ys = [j for j, row in enumerate(rows) if any(row)]
@@ -109,14 +115,15 @@ def game_sprites(data: dict | None = None) -> list[Sprite]:
     their six size steps; the sixth's variants overflow the host's 256 bytes), the score
     popups' 2 (85, 86: 250, 500), the shrapnel's block (87: Planetoid's imgShrapnel, 2 x 4,
     in METAL), the aiming reticle (88), the tally's (89-102: tally_sprites), the raiders'
-    bullet (103: Planetoid's imgKugel; the mines' too), Planetoid's bomber, pod, swarmer and
-    baiter in three size steps each (104-115: foe_sprites), the battle in space's words (116-118:
-    DESTROY THE, MOTHERSHIPS, TRACTOR FIELD: text_sprites)."""
+    bullet (103: Planetoid's imgKugel; the mines' too), Planetoid's pod, swarmer and baiter in
+    three size steps each (104-112: foe_sprites), the battle in space's words (113-115: DESTROY
+    THE, MOTHERSHIPS, TRACTOR FIELD: text_sprites), Planetoid's bomber (116-126: bomber_sprites).
+    127 in all: the host numbers their variants (two each) in a byte."""
     data = data or load()
     return (ship_sprites(data) + [trimmed(data["human"][k][r]) for k in range(3) for r in range(ROTATIONS)]
             + [trimmed(data["raider"][k][r]) for k in range(5) for r in range(ROTATIONS)] + popup_sprites()
             + [Sprite(2, 4, 1, 2, [[METAL] * 2] * 4)] + [reticle()] + tally_sprites() + [bullet()]
-            + foe_sprites() + text_sprites())
+            + foe_sprites() + text_sprites() + bomber_sprites())
 
 
 # The prototype's HUD font (game.js FONT: 3 x 5, a pixel's gap between letters), for the words of the
@@ -185,17 +192,39 @@ def foe_step_image(rows: list[str], step: int) -> list[str]:
 
 
 def foe_sprites() -> list[Sprite]:
-    """The bomber (6 x 8), pod (6 x 8), swarmer (6 x 4) and baiter (10 x 4), each in its three
-    size steps (kind * 3 + step: half, Planetoid's, double), upright, trimmed, each anchored
-    where the prototype centres it (its untrimmed middle: x0 = round(x - w / 2))."""
-    out = []
-    for name in ("bomber", "pod", "swarmer", "baiter"):
-        for step in range(FOE_STEPS):
-            rows = foe_step_image(FOE_IMAGES[name], step)
-            w, h = len(rows[0]), len(rows)
-            out.append(trimmed({"w": w, "h": h, "ax": w // 2, "ay": h // 2,
-                                "px": [[FOE_COLOURS[int(c, 16)] if c != "." else 0 for c in row] for row in rows]}))
-    return out
+    """The pod (6 x 8), swarmer (6 x 4) and baiter (10 x 4), each in its three size steps
+    ((kind - 2) * 3 + step: half, Planetoid's, double), upright, trimmed, each anchored where
+    the prototype centres it (its untrimmed middle: x0 = round(x - w / 2)). The bomber's are
+    bomber_sprites."""
+    return [foe_sprite(foe_step_image(FOE_IMAGES[name], step))
+            for name in ("pod", "swarmer", "baiter") for step in range(FOE_STEPS)]
+
+
+def foe_sprite(rows: list[str]) -> Sprite:
+    """A foe's image (Planetoid's colour keys), trimmed, anchored at its untrimmed middle."""
+    w, h = len(rows[0]), len(rows)
+    return trimmed({"w": w, "h": h, "ax": w // 2, "ay": h // 2,
+                    "px": [[FOE_COLOURS[int(c, 16)] if c != "." else 0 for c in row] for row in rows]})
+
+
+def bomber_sprites(foes: dict | None = None) -> list[Sprite]:
+    """The bomber: half its size upright, then its own size and double, each in the five
+    rotations (1 + (step - 1) * 5 + rotation, as the raiders'): upright its plain scaling
+    (foe_step_image, as foe_sprites'), leaning RotSprite's (labs sim.foe_set, from
+    data/sprites.json). The half size does not lean: 3 x 4 pixels, its leans are one blob."""
+    leans = (foes or load_foes())["bomber"]
+    return [foe_sprite(foe_step_image(FOE_IMAGES["bomber"], 0))] + [
+        foe_sprite(foe_step_image(FOE_IMAGES["bomber"], step) if rows is None else rows)
+        for step in range(1, FOE_STEPS) for rows in leans[step]]
+
+
+def foe_of(n: int) -> tuple[int, int] | None:
+    """Sprite n's foe kind (game_ref's 1-4) and size step, or None."""
+    if FOE_FIRST <= n < FOE_FIRST + 3 * FOE_STEPS:
+        return 2 + (n - FOE_FIRST) // FOE_STEPS, (n - FOE_FIRST) % FOE_STEPS
+    if BOMBER_FIRST <= n < BOMBER_FIRST + 1 + 5 * (FOE_STEPS - 1):
+        return 1, 0 if n == BOMBER_FIRST else 1 + (n - BOMBER_FIRST - 1) // 5
+    return None
 
 
 BULLET_WHITE = 7
@@ -256,8 +285,9 @@ TALLY_FIRST = RETICLE_SPRITE + 1  # the tally's words (ATTACK WAVE, COMPLETED, B
 TALLY_DIGITS = TALLY_FIRST + 3  # its digits 0-9,
 TALLY_MAN = TALLY_DIGITS + 10   # its humanoid
 BULLET_SPRITE = TALLY_MAN + 1   # the raiders' bullet (and the mines)
-FOE_FIRST = BULLET_SPRITE + 1   # the bomber's, pod's, swarmer's, baiter's (game_ref's kinds 1-4), 3 steps each
-TEXT_FIRST = FOE_FIRST + 12     # DESTROY THE, MOTHERSHIPS, TRACTOR FIELD
+FOE_FIRST = BULLET_SPRITE + 1   # the pod's, swarmer's, baiter's (game_ref's kinds 2-4), 3 steps each
+TEXT_FIRST = FOE_FIRST + 9      # DESTROY THE, MOTHERSHIPS, TRACTOR FIELD
+BOMBER_FIRST = TEXT_FIRST + 3   # the bomber (kind 1): half size upright, then 1 + (step - 1) * 5 + rotation
 MAX_SPRITES = 64                # a frame's sprites, at most (live.s sprites, host/hframe.asm)
 
 

@@ -17,8 +17,9 @@ As the prototype (docs/gameplay.md):
   its top left at its point, hidden by the terrain as the raiders are.
 * Drawing the raiders tells the game which were seen (game_ref.Game.seen: drawn, so not
   hidden by the terrain, on the screen below the scanner): only those shoot, the next frame.
-* A foe is Planetoid's sprite for its kind (sprites.FOE_FIRST on), upright, centred on its
-  point, in one of three size steps (the prototype's drawPSprite): k, the raider's width at its
+* A foe is Planetoid's sprite for its kind (sprites.FOE_FIRST on; the bomber's
+  sprites.BOMBER_FIRST on), upright, centred on its point (but the bomber, but for its half
+  size, leans as a raider does, from its radial's tip: none if the tip is out of view), in one of three size steps (the prototype's drawPSprite): k, the raider's width at its
   depth (raider_step's target) over 8 pixels: half under 1/sqrt 2, Planetoid's own under
   sqrt 2, else double; none under 1/4 (foe_step). Hidden by the terrain as the raiders are;
   drawn, it was seen (game_ref.Game.seen, after the raiders'): only those
@@ -214,7 +215,15 @@ def object_candidates(g, pose: dict, game, sprites, zs: int) -> list:
         step = foe_step(ship_w, zs, iz)
         if step < 0:
             continue
-        n = HR.SP.FOE_FIRST + (f[0] - 1) * HR.SP.FOE_STEPS + step
+        if f[0] != GR.BOMBER:
+            n = HR.SP.FOE_FIRST + (f[0] - 2) * HR.SP.FOE_STEPS + step
+        elif step == 0:                     # the bomber: half size upright,
+            n = HR.SP.BOMBER_FIRST
+        else:                               # else leaning, as a raider: none if its tip is out of view
+            rot = tip_rotation(g, pose, f[1:4], f[7] >> 4, x16, y16)
+            if rot is None:
+                continue
+            n = HR.SP.BOMBER_FIRST + 1 + (step - 1) * 5 + rot
         place = HR.SP.place(sprites[n], (x16 + 8) >> 4, (y16 + 8) >> 4)
         if place is not None:
             out.append((iz, (place[0], place[1], n), p, x16, y16, GR.MAX_RAIDERS + j))
