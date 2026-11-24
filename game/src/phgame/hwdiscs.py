@@ -154,17 +154,77 @@ def play_aes(out_dirpath: Path = HW_DIRPATH, loops: int = 0, quick: bool = False
     prototype's keys); the levels without end. Stop with Break. quick: a raider a mothership,
     launched over 30 s, to see the levels' ends, tallies, colours and later enemies soon; and
     Z X H (H pressed while Z and X are held), attacking, loses every human at once: the
-    planet lost, its beams, the break-up and the battle in space."""
+    planet lost, its beams, the break-up and the battle in space.
+
+    It boots to the title screen (LOADER, TITLE): the bar down its right fills as the
+    sprites, HFRAME and the program's parts (PLAY00 on) load; the last part's *RUN starts
+    the ARM, which unpacks the program and then takes the screen (MODE 2)."""
     from .live import build_live
     h = hostbuild.build(GAME_DIRPATH / "host" / "hframe.asm", out_dirpath / "host", "hframe.bin")
     a = build_live(out_dirpath / ("arm-play-quick" if quick else "arm-play"), loops=loops, name="play", fly=True,
                    demo=False, quick=quick)
     a = packed_program(a, out_dirpath / ("arm-play-quick" if quick else "arm-play") / "packed")
+    parts = program_parts(a)
+    sprites = sprite_files()
+    hframe = DiscFile("HFRAME", h.data, h.io_load, h.io_load)
+    steps = ([(c.lstrip("*"), len(f.data)) for c, f in zip(sprite_loads(), sprites)]
+             + [("RUN HFRAME", len(hframe.data))]
+             + [(f"LOAD {p.name}", len(p.data)) for p in parts[:-1]]
+             + [(f"RUN {parts[-1].name}", len(parts[-1].data))])
     return make_adl(out_dirpath / filename,
-                    [boot_file(*sprite_loads(), "*RUN HFRAME", "*RUN PLAY"),
-                     DiscFile("HFRAME", h.data, h.io_load, h.io_load), *sprite_files(),
-                     DiscFile("PLAY", a.data, a.load_address, a.entry)],
+                    [boot_file("*RUN LOADER"), title_loader(out_dirpath, h, steps), title_file(),
+                     hframe, *sprites, *parts],
                     title="PLAY AES", boot_option=BOOT_EXEC)
+
+
+PROGRAM_PARTS = 20              # the ARM program's parts on the play discs, for the loader's bar
+PART_NAME = "PLAY{:02d}"
+
+
+def program_parts(a, parts: int = PROGRAM_PARTS, name: str = PART_NAME) -> list[DiscFile]:
+    """The ARM program (packed) cut into about ``parts`` parts, whole sectors each but the
+    last, each loaded to its place (the program's load address + its offset: a 32-bit
+    address in the parasite, so ADFS loads it over the Tube); the last part's exec address
+    is the program's entry, so *RUN of it starts the program, the rest's their own."""
+    data = a.data
+    step = -(-(-(-len(data) // parts)) // 256) * 256
+    out = []
+    for k, offset in enumerate(range(0, len(data), step)):
+        address = a.load_address + offset
+        out.append(DiscFile(name.format(k), data[offset:offset + step], address, address))
+    out[-1].exec_address = a.entry
+    return out
+
+
+def title_file() -> DiscFile:
+    """The title picture (phgame.title): a MODE 1 screen, loaded to &3000."""
+    from .title import mode1_bytes, render
+    return DiscFile("TITLE", mode1_bytes(render()), 0xFFFF3000, 0xFFFF3000)
+
+
+def title_loader(out_dirpath: Path, hframe: hostbuild.HostBinary, steps: list[tuple[str, int]]) -> DiscFile:
+    """LOADER (host/loader.asm), its table of steps appended: (a star command, the bytes it
+    loads). Before each command the bar is filled in proportion to the bytes the commands
+    before it load; before the last (which never returns: it starts the ARM), filled."""
+    from .title import BAR, BAR_FILL_BYTES, BAR_FILL_ROWS
+    xb0, xb1 = BAR_FILL_BYTES
+    assert xb1 == xb0 + 1                         # (loader.asm fills two bytes a row)
+    y = BAR[3] - 2                                # the bottom row of the fill
+    fill_start = 0x3000 + (y // 8) * 640 + xb0 * 8 + y % 8
+    l = hostbuild.build(GAME_DIRPATH / "host" / "loader.asm", out_dirpath / "host", "loader.bin",
+                        defines={"FILL_START": fill_start, "HFRAME_END": hframe.symbols["bufs_end"]})
+    total = sum(n for _, n in steps)
+    table, done = bytearray(), 0
+    for k, (command, n) in enumerate(steps):
+        rows = BAR_FILL_ROWS if k == len(steps) - 1 else round(BAR_FILL_ROWS * done / total)
+        table += bytes([rows]) + command.encode("ascii") + b"\r"
+        done += n
+    table.append(0xFF)
+    data = l.data + bytes(table)
+    assert l.load_address == l.symbols["table"] - len(l.data)
+    assert l.load_address + len(data) <= 0x3000, hex(l.load_address + len(data))   # below the screen
+    (out_dirpath / "host" / "loader-with-table.bin").write_bytes(data)
+    return DiscFile("LOADER", data, l.io_load, l.io_load)
 
 
 def sprite_names() -> list[tuple[str, int]]:

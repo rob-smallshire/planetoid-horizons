@@ -2,6 +2,50 @@
 
 A log of decisions taken, newest first, with the evidence behind them.
 
+## 2026-11-24: a title screen and a progress bar while the play discs load
+
+The play discs (play-aes, play-quick-aes) boot to the title picture (phgame.title) and fill a
+bar down its right as the game loads (host/loader.asm; phgame.hwdiscs.play_aes, title_loader,
+program_parts). !BOOT is only `*RUN LOADER`; the other discs are as they were.
+
+* **The picture draws the bar's outline** (one pixel, red), so the loader only fills it. The box
+  is now (302, 70)-(313, 236): outline, a black pixel, then a fill of whole MODE 1 bytes (pixels
+  304-311: bytes 76 and 77, &F0 each, four pixels of logical 2, yellow), 163 rows. A row up is
+  one byte back, or 633 at a character row's top, so the fill is a few instructions a row.
+* **LOADER at &2D00**, between HFRAME (&2000-&2C92 with its oldwrch; an ASSERT keeps it below)
+  and the screen at &3000: 541 bytes with its table. Nothing it runs loads there. It selects
+  MODE 1 with all four logical colours black and the cursor off, `*LOAD`s TITLE to &FFFF3000
+  (a bare 3000 would mean the ARM's memory, with a Tube), then sets 0-3 to black, red, yellow
+  and green. Its zero page is &8A-&8F, clear of HFRAME's frame count at &71, which the tests
+  read from boot.
+* **A table of star commands, run through OSCLI** and appended to the code by the build: the
+  sprites' `*SRLOAD`s, `*RUN HFRAME`, `*LOAD PLAY00` to PLAY18, `*RUN PLAY19`. Each entry starts with
+  the bar's rows to fill before it, in proportion to the bytes the commands before it load
+  (worked out at build time); before the last, all of them: its `*RUN` starts the ARM and never
+  comes back. The bar is left full while the ARM unpacks (6 s), until the game's MODE 2.
+* **The program in 20 parts** (PLAY00-PLAY19, 11,520 bytes, 45 sectors, each but the last),
+  each with its own 32-bit load address in the ARM's memory (the stub's &280000 plus its
+  offset), the last's exec address the program's entry; `*LOAD` with no address loads each to
+  its place over the Tube, as PLAY was. 28 files: room for 47 in the directory.
+* **`*SRLOAD` without Q, as before.** In Beebium, in MODE 1, `*SRLOAD ... Q` buffers the file in
+  PAGE to HIMEM (&0E00-&2FFF here: it would overwrite HFRAME's place and the loader, though
+  not the picture); without Q it touches no main memory. But it is slow: 22 s of the load
+  (16 KB and 10 KB at about 1.2 KB/s, against 8 KB/s for the parts). By bytes, the bar so
+  crawls for its first 10% and then runs evenly. Loading each sprite file in pieces into the
+  gap below the loader and copying them with OSWORD 66 would save most of those 22 s.
+* **Load time** (Beebium, Shift-Break to the game's first frame): 61.1 s, MODE 2 at 60.9 s;
+  with one PLAY file and no picture, MODE 2 came at 55.1 s. The picture takes 2.2 s to load
+  (shown at 5.5 s); opening 20 files rather than one about 3.6 s more.
+* **Tests** (tests/test_loader.py): the parts tile the program, each at its address, the last
+  run at the entry; the loader's table; in Beebium the palette black while the picture loads
+  and then the four colours, screen memory TITLE outside the bar's inside throughout, the bar
+  solid from the bottom and never going back, full at MODE 2, then the game's frames. The
+  existing play-disc tests (keys, the quick disc's Z X H) boot through it.
+* **Only in Beebium**: `*SRLOAD`'s use of memory (MOS 3.20's, and the emulated machine's ROMs
+  are the real ones); the real Gotek's and 1770's timing; whether the machine is configured
+  for shadow screens (MODE 1 then goes to shadow RAM and the picture, loaded to main RAM,
+  would not be seen: the game's own MODE 2 has the same dependence).
+
 ## 2026-11-24: the motherships' weak spots found by ear, in the game
 
 The prototype's of 0f894d9 (hitMothership's hull, its clunk, the bigger hit), bit for bit on the

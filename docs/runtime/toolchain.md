@@ -110,6 +110,16 @@ commands, so the only steps at the machine are selecting the image on the
 Gotek and pressing Shift-Break. The test suite boots each disc the same way
 in Beebium.
 
+The play discs load behind a title screen. `!BOOT` is `*RUN LOADER`
+(`host/loader.asm`, at &2D00): MODE 1 with every colour black, `*LOAD TITLE`
+(the picture, `phgame.title`, to &3000), the palette set, then its table of
+commands, each through OSCLI, filling the bar on the right before each in
+proportion to the bytes loaded: `*SRLOAD` the sprites, `*RUN HFRAME`,
+`*LOAD PLAY00` to `PLAY18` (the packed ARM program in parts, each to its
+own address in the ARM's memory), and, with the bar full, `*RUN PLAY19`,
+which starts the ARM. The picture stays while the ARM unpacks the program
+(about 6 s), until the game selects MODE 2.
+
 | Disc | Checks | Expected screen |
 |---|---|---|
 | `hello-aes.adl` | the Gotek reads our `.adl`; ADFS loads across the Tube into the ARM; `SWI &0` WriteC; `SWI &11` Exit | banner, `*RUN HELLO`, `Hello from the ARM1`, `Finished after 0.0x sec.`, `A*` |
@@ -119,7 +129,8 @@ in Beebium.
 | `live-orbit-aes.adl` | `live-aes` looping for ever: a demo | the live orbit until Break |
 | `fly-aes.adl` | the ship's flight and the chase camera worked out on the ARM, every frame rendered from them | the ship and the humans (sprites, from sideways RAM) and the terrain as the prototype's demo flies it at 1.36 R, 250 frames, then `FRAMES=&00FA CS=&nnnn`. Beebium gives CS=&0813 (2067 cs, 12.09 fps: the ARM overruns 80 ms on some frames at this height) |
 | `fly-demo-aes.adl` | `fly-aes` for ever: a demo | flying until Break |
-| `play-aes.adl` | the game: the host reads the keys and sends them to the ARM | the game as you fly it: L fires, H shows and hides the scanner and HUD; Z/X bank, K/M climb/descend, Space thrust, C reverse. No collisions yet. Break to stop |
+| `play-aes.adl` | the game: the host reads the keys and sends them to the ARM | the title screen, its bar filling as the game loads (about a minute), then the game as you fly it: L fires, H shows and hides the scanner and HUD; Z/X bank, K/M climb/descend, Space thrust, C reverse. No collisions yet. Break to stop |
+| `play-quick-aes.adl` | `play-aes` with quick levels (a raider a mothership) | as `play-aes`; Z X H (H pressed while Z and X are held, attacking) loses the planet |
 | `stream-aes.adl` | host code runs from `*RUN` of an `&FFFF2000` file; raw R1 stream, ARM to host, 16 KB; the real host's speed | `HOST EOR=D2 CS=&0012`, `ARM  EOR=D2`, `Finished after ...`. The two EORs must match; CS is the time in hex centiseconds (18 in Beebium) |
 
 ## ARM timing in the emulator
