@@ -120,20 +120,27 @@ When the last human is lost:
    planetoid's equatorial plane, its centre line at the tractor field's radius (3.0 R, well
    beyond the motherships' 1.9), 0.3 R thick; settled (4-7 s), the segments tumble slowly
    and the ring turns about its axis: something to see motion against.
-2. **A battle in free space.** No terrain; the flight band opens out to 1.0-3.0 R about the
-   planetoid's old centre, so the ship can fly above the motherships and into the ring. The motherships hold the ship in with a **tractor field**: the
-   band's edges, past which it is dragged back ("TRACTOR FIELD" flashing), so it cannot
-   escape to infinity. The flight model is unchanged (height above a centre); only
-   the band and the absence of terrain differ.
+2. **A battle in free space.** No terrain; the flight band becomes a **shell** about the
+   motherships' height, 1.5 of their diameters above and below it (1.54-2.26 R: the user,
+   2026-11-24), so that height is never a search: the targets are always near the middle of
+   the view, and the dipping beam reaches their weak spots from just above. The ship is
+   dragged up into the shell as the planetoid breaks (0.2 R/s); the escorts are confined to
+   it too. The shell's edges are the motherships' **tractor field** ("TRACTOR FIELD"
+   flashing). The ring lies beyond it, a backdrop. The flight model is unchanged (height
+   above a centre); only the band and the absence of terrain differ. The altimeter shows
+   the shell (ticks every 0.1 R, its edges long, the motherships' height magenta).
 3. **The motherships become targets**: their lowest points, the beams' emitters, their weak
-   spots, needing many hits (the prototype: 12, 2000 points each). Their remaining raiders
+   spots, needing many hits (the prototype: 12, 2000 points each). A hit there flashes the
+   mothership white (0.16 s); with 3 hits left (from the antepenultimate) it flashes
+   frantically, white every other frame. Their remaining raiders
    launch quickly and fight as escorts: swarming, not ramming, each circling the ship at its
    own distance (0.15-0.25 rad), direction and rate, at the height of its beam there, never
    nearer than 0.1 rad, shooting while seen (8/256 a tick, whatever the level). The first
    comes after 12 s of calm (time to take in the ring), then one every 7 s, at most 4 at once.
 4. **Winning** (every mothership destroyed) earns a new planetoid for the next level: the
    same geometry, the next colour, its humans arriving after the tally (which has none to
-   count). **Losing** costs lives as ever; the
+   count). The ship **hyperspaces** back to where a game starts (a cut behind the tally, not
+   a flight), at rest, briefly invulnerable. **Losing** costs lives as ever; the
    game ends when they run out.
 
 Without terrain to draw, the frame has time for more enemies on screen.
