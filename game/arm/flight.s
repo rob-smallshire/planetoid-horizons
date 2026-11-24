@@ -7,7 +7,8 @@
 @ ship, looked up after the move (radial.s) when FL_RADIAL points to the
 @ index; then soft landing, and the altitude's change, FL_RATE), R11 = the
 @ quarter-squares table. With FL_SPACE (the planetoid gone: the game sets
-@ it), the ceiling SPACE_MAX, the ground GONE_GROUND, the camera's clearance
+@ it), the band the shell SPACE_FLOOR-SPACE_TOP (below its floor, the least
+@ rising SPACE_PULL a tick), the ground GONE_GROUND, the camera's clearance
 @ from 1.0 R. Corrupts R0-R9.
 @
 @ camera_pose: R12 -> the flight block, R10 = the renderer's context: writes
@@ -107,17 +108,29 @@ flight_tick:
         str     r4, [r12, #FL_CLIMB]
         ldr     r0, [r12, #FL_ALT]
         str     r0, [r12, #FL_RATE]     @ (the old altitude, for the rate)
+        ldr     r1, [r12, #FL_SPACE]
+        cmp     r1, #0
+        bne     0f
         add     r0, r0, r4
         ldr     r1, =ALT_MIN
         cmp     r0, r1
         movlt   r0, r1
-        ldr     r1, [r12, #FL_SPACE]
-        cmp     r1, #0
-        ldreq   r1, =ALT_MAX
-        ldrne   r1, =SPACE_MAX
+        ldr     r1, =ALT_MAX
         cmp     r0, r1
         movgt   r0, r1
-        str     r0, [r12, #FL_ALT]
+        b       1f
+0:      ldr     r1, =SPACE_PULL         @ in space, the shell: at least min(its floor,
+        add     r1, r0, r1              @ the old altitude + SPACE_PULL), dragged up;
+        ldr     r2, =SPACE_FLOOR        @ at most its top
+        cmp     r1, r2
+        movgt   r1, r2
+        add     r0, r0, r4
+        ldr     r2, =SPACE_TOP
+        cmp     r0, r2
+        movgt   r0, r2
+        cmp     r0, r1
+        movlt   r0, r1
+1:      str     r0, [r12, #FL_ALT]
 @ turn: h about u (w = u x h, from the high halves)
         ldr     r0, [r12, #FL_U]
         ldr     r1, [r12, #FL_U + 4]

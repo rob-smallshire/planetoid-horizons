@@ -2,6 +2,45 @@
 
 A log of decisions taken, newest first, with the evidence behind them.
 
+## 2026-11-24: the battle in a shell, hit flashes and the hyperspace home, in the game
+
+The prototype's of 2026-11-24 (SPACE.floor, SPACE.top, SPACE.pull, the escorts' clamp, the
+altimeter's shell, SPACE.flash and SPACE.frantic, hyperspace), bit for bit on the ARM:
+
+* **The shell** is the game's own motherships' height and apex: MS_RADIUS -/+ 3 MS_HALF
+  (1.5 diameters), 1.5400-2.2600 R (flight_ref.SPACE_FLOOR, SPACE_TOP). The flight's space
+  band is max(min(floor, alt + SPACE_PULL), min(top, alt + climb)): below the floor the least
+  height rises 0.2 R/s (1049 sixteenths a tick), so a ship at 1.25 R at the break-up reaches
+  the floor 1.45 s later, before the battle begins. The band still opens at the break-up. The
+  old 1.0-3.0 R band is gone; the ring stays at 3.0 R (debris_ref's own RING_R), a backdrop.
+  Escorts are clamped to the shell after their climb (escort_moves). A ship respawning in
+  space returns at 1.25 R, as before, and is dragged up.
+* **The altimeter in space** reads SPACE_FLOOR - 0.02 to SPACE_TOP + 0.02 R over rows 28-4
+  (hud_ref.space_row: m16 of the height's sixteenths with a 2^-17 scale, within a row's
+  rounding of the float): ticks at 1.6-2.2 R, the floor and top long (rows 27 and 5), the
+  motherships' 1.9 R magenta (row 16, over its tick). The long ticks are drawn as 1.0 R's on
+  the planetoid's scale (x - 2 to x + 2 but the scale's own column); the prototype's skip the
+  x - 1 pixel, which looks unintended.
+* **Hit flashes**: the motherships are wireframe, so a flashing one has all twelve of its
+  edges drawn in white (logical 7), a third group after the others' yellow and green
+  (motherships_ref.frame_lines' white, motherships.s's third pass over ms_white): no sprites,
+  no palette (yellow and green are shared with the humans, raiders and HUD), one colour marker
+  more. 0.16 s is exactly 2 frames at 12.5 Hz (MS_FLASH): set at the hit (beams_frame), it
+  counts down at the start of the next frame's battle, so the frame of the hit and the next
+  are white. Frantic, hp <= 3 in space, is white on odd frames (frame & 1). The flags are the
+  game's (Game.white, G_WHITE: worked out at the end of its frame, as G_SHOWN), so the drawing
+  reads them; victory clears the flashes. (The game's motherships never blink, so there is no
+  "off" state to suppress.)
+* **Hyperspace home**: victory cuts the ship to where a game starts, flight_ref.Ship.start at
+  START_ALT (1.36 R, the play discs' start, live.FLY_START_ALT now the same constant): its u,
+  h, height, the camera's height and clearance (0.15 R) from a table (g_home); speed, bank,
+  climb, the camera's climb, the rate, the aim, landed, space and the camera's lift 0; 2 s
+  invulnerable (the old victory's, which counts from the tally's end). It replaces the cap at
+  1.65 R.
+* **Frame time**: the game frame through a battle won at most 7.85 ms (7.72 before), through
+  the planet lost 9.09 ms (9.03); the debris and palette at most 20.9 ms in the break-up. The
+  ring's far cull (2.25 R from the eye) stays (the user: in the shell it is not a problem).
+
 ## 2026-11-24: the planet lost in the game (progression stage 4)
 
 The prototype's planet lost (SPACE, COMPLEMENT, planetLost, updatePlanetLost, drawBeams,

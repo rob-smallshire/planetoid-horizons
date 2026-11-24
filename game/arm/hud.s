@@ -349,15 +349,21 @@ row_of:
         mov     pc, r14
 
 @ R0 = a height (A16) -> R0 = its altimeter row in space (hud_ref.space_row:
-@ 0.0-3.0 R, 1024 world units a row). Corrupts R1.
+@ the shell's scale, SPACE_LO-SPACE_HI). Corrupts R1-R3.
 space_row:
-        cmp     r0, #0
-        movlt   r0, #0
-        cmp     r0, #3 << 17
-        movgt   r0, #3 << 17
+        ldr     r1, =SPACE_LO
+        cmp     r0, r1
+        movlt   r0, r1
+        ldr     r1, =SPACE_HI
+        cmp     r0, r1
+        movgt   r0, r1
+        ldr     r1, =SPACE_LO
+        sub     r0, r0, r1
         mov     r0, r0, asr #4
-        add     r0, r0, #512
-        mov     r0, r0, asr #10
+        ldr     r1, =SPACE_K
+        qmul    r0, r0, r1, r2, r3
+        add     r0, r0, #1 << 16
+        mov     r0, r0, asr #17
         rsb     r0, r0, #ALT_BOT
         mov     pc, r14
 
@@ -701,7 +707,7 @@ tally_sprites:
 @ space_text_sprites: R9 -> the sprite list, R8 -> the game's block, R7 -> the
 @ flight block: the battle in space's words, as objects_ref.text_sprites:
 @ DESTROY THE MOTHERSHIPS for its first DESTROY_FRAMES, TRACTOR FIELD blinking
-@ at the band's edges; while the list has room. Corrupts R0-R3, R12.
+@ at the shell's edges; while the list has room. Corrupts R0-R3, R12.
 space_text_sprites:
         stmfd   r13!, {r14}
         ldr     r0, [r8, #G_PHASE]

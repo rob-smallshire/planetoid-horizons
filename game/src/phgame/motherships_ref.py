@@ -15,7 +15,9 @@ the eye), and the terrain in front of it. Each front edge is clipped and
 projected as the terrain's are, and its samples are visible where they are
 above the finished skyline (with the renderer's tolerance): those runs are
 its lines, yellow (the middle square and the upper edges) then green (the
-lower), after the terrain's, each colour after a colour marker (marked). (The ARM first skips a mothership whose bounding
+lower), after the terrain's, each colour after a colour marker (marked); a
+mothership flashing (hit at its weak spot, or frantic: game_ref.MS_FLASH,
+FRANTIC) has all its lines white, after the others'. (The ARM first skips a mothership whose bounding
 sphere is wholly outside a clip plane: none of its edges would survive.)
 """
 
@@ -29,7 +31,7 @@ from .render_ref import TOL, clip_camera, m16, project_point, samples
 S = 8192
 MS_RADIUS = round(1.9 * S)
 MS_HALF = round(0.12 * S)
-YELLOW, GREEN = 3, 2
+YELLOW, GREEN, WHITE = 3, 2, 7
 
 # vertices: 0 the top, 1 the bottom, 2-5 the middle's corners in turn
 # faces: 0-3 upper (top, m_i, m_i+1), 4-7 lower (bottom, m_i+1, m_i)
@@ -150,22 +152,25 @@ def far_away(pose: dict, p, margin: int = 0) -> bool:
     return bool(pose.get("far")) and any(abs(a - b) > FAR - margin for a, b in zip(p, pose["eye"]))
 
 
-def frame_lines(g, pose: dict, ships: list[Mothership], skyline: list[int], present=None) -> tuple[list, list]:
+def frame_lines(g, pose: dict, ships: list[Mothership], skyline: list[int], present=None,
+                white=None) -> tuple[list, list, list]:
     """The motherships' lines for a frame, given the terrain's finished skyline (Y16 a
-    column): (yellow lines, green lines), each (x0, y0, x1, y1) in pixels; only those present
-    (present: a flag each, game_ref's Game.present; None: all), and (the planetoid gone) not
-    far away (its centre within FAR less its half-height of the eye)."""
+    column): (yellow lines, green lines, white lines), each (x0, y0, x1, y1) in pixels; only
+    those present (present: a flag each, game_ref's Game.present; None: all), and (the planetoid
+    gone) not far away (its centre within FAR less its half-height of the eye). A mothership
+    white (white: a flag each, game_ref's Game.white: hit, or frantic) has all its edges in the
+    white lines, after the others' green."""
     shown = [(present is None or present[s]) and not far_away(pose, centre(ms), MS_HALF)
              for s, ms in enumerate(ships)]
     front = [fronts(ms, pose["eye"]) if shown[s] else [] for s, ms in enumerate(ships)]
     cam = [[to_camera(pose, v) for v in ms.verts] if shown[s] else [] for s, ms in enumerate(ships)]
-    out = {YELLOW: [], GREEN: []}
-    for colour in (YELLOW, GREEN):
+    out = {YELLOW: [], GREEN: [], WHITE: []}
+    for colour in (YELLOW, GREEN, WHITE):
         for s in range(len(ships)):
-            if not shown[s]:
+            if not shown[s] or bool(white and white[s]) != (colour == WHITE):
                 continue
             for a, b, fa, fb, c in EDGES:
-                if c != colour or not (front[s][fa] or front[s][fb]):
+                if c != colour and colour != WHITE or not (front[s][fa] or front[s][fb]):
                     continue
                 clipped = clip_camera(g, cam[s][a], cam[s][b])
                 if clipped is None:
@@ -180,7 +185,7 @@ def frame_lines(g, pose: dict, ships: list[Mothership], skyline: list[int], pres
                         run = None
                 if run is not None:
                     out[colour].append(line(run))
-    return out[YELLOW], out[GREEN]
+    return out[YELLOW], out[GREEN], out[WHITE]
 
 
 def centre(ms: Mothership) -> tuple:

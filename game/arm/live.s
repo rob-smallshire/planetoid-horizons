@@ -57,6 +57,9 @@ start:
         ldr     r0, =game_block + G_MSGEOM
         ldr     r1, =ms_geom
         str     r0, [r1]
+        ldr     r0, =game_block + G_WHITE @ white: those the game flashes
+        ldr     r1, =ms_white
+        str     r0, [r1]
         .endif
         mov     r12, #TUBE
         adr     r4, vdu_setup           @ MODE 2, cursor off, then take R1

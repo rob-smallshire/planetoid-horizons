@@ -483,9 +483,10 @@ def test_the_beams_drawn(tmp_path):
 
 
 def test_the_ring_drawn(tmp_path):
-    """The debris ring on the host: the battle in space, the ship flying the demo route at 2.5 R,
+    """The debris ring on the host: the battle in space, the ship flying the demo route at 2.2 R
+    (near the shell's top),
     the debris settled (250 frames after the break-up) and turning, in the planetoid's colour; the
-    altimeter's space scale; DESTROY THE MOTHERSHIPS; pixel for pixel."""
+    altimeter's space scale (the shell's); DESTROY THE MOTHERSHIPS; pixel for pixel."""
     from phgame import flight_ref as F
     from phgame import game_ref as GR
     from test_game import world
@@ -496,7 +497,8 @@ def test_the_ring_drawn(tmp_path):
         start.humans[i] = GR.LOST
     start.phase, start.phase_t, start.gone, start.debris = GR.SPACE, 20 - 250, 1, 1
     start.present, start.hp = [1, 0, 0], [GR.SPACE_HP, 0, 0]
-    ship = F.Ship.start(alt=2.5)
+    start.left = [0, 0, 0]        # (no escorts: seen on the ARM they shoot; the reference here sees none)
+    ship = F.Ship.start(alt=2.2)
     ship.space, ship.cam_clear = 1, ship.alt - GR.A16
     game, lines, sprites = planet_lost_frame(tmp_path, start, ship, {12, GR.TERRAIN})
     assert game.phase == GR.SPACE and game.debris == 251

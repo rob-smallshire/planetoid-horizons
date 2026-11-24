@@ -835,7 +835,7 @@ def scenario_battle(rad, w):
     """The battle in space: the ship hovering, the laser held, two motherships' apexes on its
     beam: hit after hit (each a burst), the nearer destroyed (2000), then the farther; their
     escorts about meanwhile; won: the tally (none to count), then level 3 on a new planetoid (its
-    humans back, the next colour), the ship back in the planetoid's band."""
+    humans back, the next colour), the ship hyperspaced home behind the tally."""
     from phgame import flight_ref as F
     g, s = battle_setup(w)
     g.invuln = GR.INVULN_FRAMES * 20                   # (the escorts' bullets: not yet)
@@ -911,7 +911,8 @@ def test_scenarios(scenario):
             seen.add(("mine hit",))
         seen |= {("ms hit", m, g.hp[m]) for m in range(3) if g.hp[m] < hp[m]}
         seen |= {("escort", r.state == GR.ESCORT) for r in g.raiders if r.state != GR.FREE}
-        seen |= {("space", s.space, s.alt >= F.SPACE_MAX)} | {("lift", s.lift > GR.LIFT * 9 // 10)}
+        seen |= {("white", any(g.white))}
+        seen |= {("space", s.space, s.alt >= F.SPACE_TOP)} | {("lift", s.lift > GR.LIFT * 9 // 10)}
         assert all(m[3] <= GR.MINE_LIFE for m in g.mines) and sum(f[0] == GR.BAITER for f in g.foes) <= 3
     fired = {e for e in seen if e[0] == "shot"}
     assert all(by_seen for _, by_seen in {e for e in seen if e[0] == "foe shot"})
@@ -939,7 +940,10 @@ def test_scenarios(scenario):
     elif scenario is scenario_battle:
         assert {("ms hit", 0, 0), ("ms hit", 1, 0), ("level", 2, GR.TALLY), ("level", 3, GR.ATTACK)} <= seen, seen
         assert g.level == 3 and g.shift == 1 and not g.gone and sum(h != GR.LOST for h in g.humans) >= 20
-        assert g.score >= 2 * GR.SCORE_MOTHERSHIP and s.alt <= F.ALT_MAX and not s.space
+        home = F.Ship.start(alt=F.START_ALT)                 # (hyperspaced home, then hovering)
+        assert g.score >= 2 * GR.SCORE_MOTHERSHIP and s.alt == home.alt      # (u, h: renormalised since)
+        assert all(abs(a - b) < 64 for a, b in zip(s.u + s.h, home.u + home.h))
+        assert not s.space and ("white", True) in seen
         assert dict(GR.palette(g))[GR.TERRAIN] == GR.GREEN_C
     elif scenario is scenario_restore:
         assert {("level", 4, GR.TALLY), ("level", 5, GR.ATTACK), ("reward", True)} <= seen
@@ -1013,10 +1017,8 @@ def test_arm_matches_the_reference(tmp_path, capsys, scenario):
                 assert got == want, (f, [(k, a, b) for k, (a, b) in enumerate(zip(got, want)) if a != b][:6])
             if s is not None:
                 fl = struct.unpack(f"<{F.BLOCK_BYTES // 4}i", bench.peek(flight_address, F.BLOCK_BYTES))
-                assert (fl[F.BLOCK["ALT"] // 4], fl[F.BLOCK["CAM_ALT"] // 4], fl[F.BLOCK["SPEED"] // 4],
-                        fl[F.BLOCK["CLIMB"] // 4], fl[F.BLOCK["CAM_CLEAR"] // 4], fl[F.BLOCK["SPACE"] // 4],
-                        fl[F.BLOCK["LIFT"] // 4]) == (s.alt, s.cam_alt, s.speed, s.climb, s.cam_clear, s.space,
-                                                     s.lift), f
+                got_ship = F.ship_from_words(list(fl))
+                assert got_ship == s, (f, got_ship, s)
         bench.close()
     with capsys.disabled():
         print(f"\nthe game's frame on the ARM ({scenario.__name__ if scenario else 'no ship'}): at most "

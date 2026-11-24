@@ -48,12 +48,15 @@ rates doubled a step), with these differences:
   great beams (BEAMS: from CLOSE_IN, the landscape flashing, Planetoid's mutant sound, the camera
   eased up to them: lift_frame, the ship's lift); then the planetoid breaks up (SHATTER: gone,
   nothing to hit or hide behind, terrain_at GONE_GROUND; its debris flying out to the ring,
-  debris_ref, counted by Game.debris; the ship's band open to 3.0 R, flight_ref's space), and
+  debris_ref, counted by Game.debris; the ship's band the shell about the motherships' height,
+  flight_ref's space, it and the escorts confined to it), and
   the battle in space (SPACE: each mothership SPACE_HP laser hits at its lower apex from
   destruction, hit_mothership; their raiders still to launch as escorts, ESC_FIRST after the
   calm, one every ESC_EVERY, at most MAX_ESCORTS, swarming about the ship, escort_moves, and
-  shooting while seen at ESC_ODDS). Every mothership destroyed: victory, the tally, then a new
-  planetoid (the next colour, Game.shift; its humans, Game.new_planet). For testing, on the
+  shooting while seen at ESC_ODDS); a mothership hit there white for MS_FLASH frames, and on odd
+  frames from FRANTIC hits left (Game.white). Every mothership destroyed: victory, the ship
+  hyperspaced home behind the tally (hyperspace), then a new planetoid (the next colour,
+  Game.shift; its humans, Game.new_planet). For testing, on the
   quick disc (World.quick), Z X H loses every human at once (lose_planet_now).
 * Raiders spawn from a mothership's lowest point (its green apex, motherships_ref), not
   jittered about its centre; and dock at the nearest present one.
@@ -290,7 +293,9 @@ ESC_KEEP = (round(math.cos(0.1) * (1 << 14)), round(math.sin(0.1) * (1 << 14)))
 ESC_CLIMB = round(0.2 * FRAME_DT * A16)      # climbing at most 0.2 R/s
 ESC_ODDS = round(8 / 256 * 50 / 6 * FRAME_DT * (1 << 32))    # shooting while seen, at any level
 DESTROY_FRAMES = round(4 / FRAME_DT)         # "DESTROY THE MOTHERSHIPS" for the first 4 s of the battle
-TRACTOR_EDGE = round(0.005 * A16)            # "TRACTOR FIELD" within this of the band's edges
+TRACTOR_EDGE = round(0.005 * A16)            # "TRACTOR FIELD" within this of the shell's edges
+MS_FLASH = round(0.16 / FRAME_DT)            # a mothership white for 2 frames when hit at its apex
+FRANTIC = 3                                  # and on odd frames from this many hits left
 
 # raider states
 FREE, SEEK, ABDUCT, PATROL, ESCORT = 0, 1, 2, 3, 4
@@ -377,7 +382,9 @@ class Game:
     ms_centre: list = field(default_factory=list)   # its centre (world units),
     ms_geom: list = field(default_factory=list)     # its octahedron (motherships_ref.geom_words),
     hp: list = field(default_factory=list)          # its hits left (in space),
-    foot: list = field(default_factory=list)        # the terrain's radius beneath it (its beam's foot)
+    foot: list = field(default_factory=list)        # the terrain's radius beneath it (its beam's foot),
+    flash: list = field(default_factory=list)       # frames it stays white, hit (counting down in space),
+    white: list = field(default_factory=list)       # drawn white this frame (1) or not (0)
 
 
 def xorshift(x: int) -> int:
@@ -539,7 +546,8 @@ def new_game(world: World, seed: int = 0x2545F491) -> Game:
              spawn=[0] * len(world.ms_dirs), left=[0] * len(world.ms_dirs), present=[0] * len(world.ms_dirs),
              seen=[0] * NSEEN, shots=[[0] * SHOT_WORDS for _ in range(MAX_SHOTS)],
              foes=[[0] * FOE_WORDS for _ in range(MAX_FOES)], mines=[[0] * MINE_WORDS for _ in range(MAX_MINES)],
-             hp=[0] * len(world.ms_dirs), foot=[0] * len(world.ms_dirs))
+             hp=[0] * len(world.ms_dirs), foot=[0] * len(world.ms_dirs), flash=[0] * len(world.ms_dirs),
+             white=[0] * len(world.ms_dirs))
     start_level(g, world, 1)
     return g
 
@@ -772,6 +780,9 @@ def planet_lost_frame(g: Game, world: World, ship) -> None:
                     become_escort(g, r)
     else:
         for m in range(len(g.present)):
+            if g.flash[m] > 0:
+                g.flash[m] -= 1
+        for m in range(len(g.present)):
             if not g.present[m] or g.left[m] <= 0:
                 continue
             g.spawn[m] -= 1
@@ -786,28 +797,43 @@ def planet_lost_frame(g: Game, world: World, ship) -> None:
 def victory(g: Game, ship) -> None:
     """Every mothership destroyed: a new planetoid for the next level (the prototype's newPlanet,
     colourShift: the next colour, its humans restored after the tally, which has none to count);
-    the raiders gone; the ship back within the planetoid's band (its camera's clearance too, at
-    most the band's), stopped climbing, and invulnerable again for its first moments there."""
+    the raiders gone; no mothership flashing; the ship hyperspaced home (hyperspace), and
+    invulnerable again for its first moments there."""
     g.gone, g.new_planet = 0, 1
     g.shift += 1
     for r in g.raiders:
         r.state, r.target, r.carrying = FREE, -1, -1
+    g.flash = [0] * len(g.flash)
     start_tally(g)
     g.invuln = INVULN_FRAMES
     if ship is not None:
-        from . import flight_ref as F
-        ship.alt = min(ship.alt, F.ALT_MAX)
-        ship.cam_alt = min(ship.cam_alt, F.ALT_MAX)
-        ship.cam_clear = min(ship.cam_clear, F.ALT_MAX - A16)
-        ship.climb = 0
-        ship.space = 0
+        hyperspace(ship)
+
+
+def home_ship():
+    """Where a game starts (flight_ref.Ship.start at START_ALT): the ship's place, heading,
+    height and camera."""
+    from . import flight_ref as F
+    return F.Ship.start(alt=F.START_ALT)
+
+
+def hyperspace(ship) -> None:
+    """The ship back where a game starts, above the new planetoid (the prototype's hyperspace: a
+    cut behind the tally, not a flight): its place, heading and height, its camera's height and
+    clearance as at the start; at rest (speed, bank, climb, aim, the camera's climb and the rate
+    0), not landed, out of space, the camera's lift 0."""
+    home = home_ship()
+    ship.u, ship.h, ship.alt, ship.cam_alt, ship.cam_clear = home.u, home.h, home.alt, home.cam_alt, home.cam_clear
+    ship.speed = ship.bank = ship.climb = ship.cam_climb = ship.rate = ship.aim = 0
+    ship.landed = ship.space = ship.lift = 0
 
 
 def hit_mothership(g: Game, m: int, p) -> None:
-    """Mothership m hit at its apex by the laser, at p (world units): a hit's burst there and
-    Planetoid's hit sound; its last: gone, its great burst, SCORE_MOTHERSHIP, the ship-destroyed
+    """Mothership m hit at its apex by the laser, at p (world units): white for MS_FLASH frames, a
+    hit's burst there and Planetoid's hit sound; its last: gone, its great burst, SCORE_MOTHERSHIP, the ship-destroyed
     sound (the prototype's fireLaser)."""
     g.hp[m] -= 1
+    g.flash[m] = MS_FLASH
     g.sounds |= 1 << SND_HIT
     explode(g, [c * 16 for c in p], *MS_HIT_BURST)
     if g.hp[m] <= 0:
@@ -950,6 +976,8 @@ def game_frame(g: Game, world: World, ship=None, ground: int = 0, keys: int = 0)
             p[2] += p[5]
             p[6] -= 1
     g.shown = int(flying(g) and (g.invuln == 0 or g.frame & 2 == 0) or g.dead > SHRAP_START)
+    g.white = [int(g.flash[m] > 0 or g.phase == SPACE and g.hp[m] <= FRANTIC and g.frame & 1 == 1)
+               for m in range(len(g.white))]
     extra_lives(g)
 
 
@@ -1429,7 +1457,7 @@ def escort_moves(g: Game, r: Raider, ship) -> None:
     speed and ESC_CATCH a frame), settling towards its place (the gap's ESC_SETTLE a frame, plus the
     ship's speed: the gap the chord, as a baiter's); never nearer than ESC_KEEP; at the height of
     the ship's beam at its distance (at most BAIT_REACH), give or take its dz, climbing at most
-    ESC_CLIMB."""
+    ESC_CLIMB, within the shell (flight_ref.SPACE_FLOOR-SPACE_TOP)."""
     phi, omega, rng = r.wander
     phi = (phi + omega) & 0xFFFF
     r.wander = (phi, omega, rng)
@@ -1458,6 +1486,8 @@ def escort_moves(g: Game, r: Raider, ship) -> None:
     reach = BAIT_REACH if any(abs(c) > BAIT_REACH for c in rel) else min(isqrt(dot28(rel, rel)), BAIT_REACH)
     bp = [a + (m16(c, reach) >> 14) for a, c in zip(start, bdir)]
     r.alt = clamp_step(isqrt(dot28(bp, bp)) * 16 + r.target, r.alt, ESC_CLIMB)
+    from . import flight_ref as F
+    r.alt = max(F.SPACE_FLOOR, min(F.SPACE_TOP, r.alt))   # confined to the shell, as the ship
 
 
 def towards_into(d: list, t, step) -> None:
@@ -1792,7 +1822,9 @@ BLOCK["SHIPS"] = section(BLOCK["MINES"] + 4 * MINE_WORDS * MAX_MINES)
 BLOCK["MSGEOM"] = section(BLOCK["SHIPS"] + 4 * SHIP_WORDS * NSHIPS)
 BLOCK["HP"] = section(BLOCK["MSGEOM"] + 4 * GEOM_WORDS * NSHIPS)
 BLOCK["FOOT"] = section(BLOCK["HP"] + 4 * NSHIPS)
-BLOCK_BYTES = BLOCK["FOOT"] + 4 * NSHIPS
+BLOCK["FLASH"] = section(BLOCK["FOOT"] + 4 * NSHIPS)
+BLOCK["WHITE"] = section(BLOCK["FLASH"] + 4 * NSHIPS)
+BLOCK_BYTES = BLOCK["WHITE"] + 4 * NSHIPS
 # (the level's scalars are only loaded and stored, at offsets: the rest are added too)
 _SCALARS = _LEVEL_WORDS
 assert all(arm_immediate(v) for k, v in BLOCK.items() if k not in _SCALARS)
@@ -1853,6 +1885,10 @@ def block_words(g: Game) -> list[int]:
     out += g.hp
     out += [0] * (BLOCK["FOOT"] // 4 - len(out))
     out += g.foot
+    out += [0] * (BLOCK["FLASH"] // 4 - len(out))
+    out += g.flash
+    out += [0] * (BLOCK["WHITE"] // 4 - len(out))
+    out += g.white
     return out
 
 
@@ -1906,6 +1942,8 @@ def game_from_words(words: list[int]) -> Game:
         g.ms_geom.append(list(words[at("MSGEOM") + GEOM_WORDS * m:at("MSGEOM") + GEOM_WORDS * (m + 1)]))
     g.hp = list(words[at("HP"):at("HP") + NSHIPS])
     g.foot = list(words[at("FOOT"):at("FOOT") + NSHIPS])
+    g.flash = list(words[at("FLASH"):at("FLASH") + NSHIPS])
+    g.white = list(words[at("WHITE"):at("WHITE") + NSHIPS])
     return g
 
 
@@ -1972,7 +2010,9 @@ def write_asm_tables(dirpath, world: World) -> None:
                   ESC_CLIMB=ESC_CLIMB, ESC_ODDS=ESC_ODDS, DEBRIS_WHITE=DEBRIS_WHITE, QUICK=int(world.quick),
                   KEY_BOTH=KEY_BOTH, SHIP_WORDS=SHIP_WORDS, GEOM_WORDS=GEOM_WORDS,
                   FL_SPACE=_F().BLOCK["SPACE"], FL_LIFT=_F().BLOCK["LIFT"], FL_RADIAL=_F().BLOCK["RADIAL"],
-                  PLANET_ALT_MAX=_F().ALT_MAX, MS_RADIUS=_MS().MS_RADIUS, MS_HALF=_MS().MS_HALF,
+                  MS_FLASH=MS_FLASH, FRANTIC=FRANTIC, SPACE_FLOOR=_F().SPACE_FLOOR, SPACE_TOP=_F().SPACE_TOP,
+                  FL_BANK=_F().BLOCK["BANK"], FL_CAM_CLIMB=_F().BLOCK["CAM_CLIMB"], FL_RATE=_F().BLOCK["RATE"],
+                  MS_RADIUS=_MS().MS_RADIUS, MS_HALF=_MS().MS_HALF,
                   FACE_K=_MS().FACE_K, NEAR_POLE=_MS().NEAR_POLE,
                   BEAM_SPIN=BEAM_SPIN, BEAM_OFF=BEAM_OFF,
                   **{f"G_{k}": v for k, v in BLOCK.items()}, G_BYTES=BLOCK_BYTES)
@@ -1995,6 +2035,10 @@ def write_asm_tables(dirpath, world: World) -> None:
     lines += [f"        .word   {q(plan_words(p))}" for p in world.plans]
     lines.append("g_starts:                               @ each human's start: direction (1.14), height (A16)")
     lines += [f"        .word   {q(h.d)}, {h.r * 16}" for h in world.humans]
+    home = home_ship()
+    lines.append("g_home:                                 @ the ship's start (hyperspace): u, h (1.28), alt,")
+    lines.append(f"        .word   {q(home.u)}, {q(home.h)}, {home.alt}, {home.cam_alt}, {home.cam_clear}"
+                 "  @ the camera's alt and clearance")
     lines.append("g_bob:")
     lines.append("        .word   " + q(BOB))
     lines.append("g_bursts:                               @ count, speed, colours (4 bytes, 0 past the last)")

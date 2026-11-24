@@ -45,6 +45,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
+from .motherships_ref import MS_HALF, MS_RADIUS
 from .render_ref import m16
 
 S = 8192          # world units per R
@@ -65,7 +66,15 @@ MAX_CLIMB = round(0.25 * S * SUB / TICK_HZ)        # alt units a tick
 MAX_DESCENT = round(0.18 * S * SUB / TICK_HZ)
 CEILING = 1.65
 ALT_MIN, ALT_MAX = S * SUB, round(CEILING * S * SUB)  # 1.0 R, the ceiling
-SPACE_MAX = round(3.0 * S * SUB)                   # the ceiling in space (the planetoid gone: Ship.space)
+# In space (the planetoid gone: Ship.space) the band is a shell about the motherships' height,
+# SHELL of their diameters (twice MS_HALF, centre to apex) above and below it (the prototype's
+# SPACE.floor, SPACE.top: 1.54-2.26 R); below its floor (the planetoid just gone), the ship's
+# least height rises SPACE_PULL a tick (0.2 R/s), dragging it up into the shell
+SHELL = 1.5
+SPACE_FLOOR = round((MS_RADIUS - SHELL * 2 * MS_HALF) * SUB)
+SPACE_TOP = round((MS_RADIUS + SHELL * 2 * MS_HALF) * SUB)
+SPACE_PULL = round(0.2 * S * SUB / TICK_HZ)
+START_ALT = 1.36                                   # R: the game's start (and where victory sends the ship)
 GONE_GROUND = S // 2                               # the ground then (the prototype's terrainR: 0.5 R)
 PITCH_MIN = -8191                                  # the pitch's least (sin_cos14's tables: -0.5 rad)
 SOFT_SPEED = round(0.05 * 65536)                   # rad/s, 2^-16: slower, touching down is landing
@@ -206,7 +215,7 @@ class Ship:
     rate: int = 0         # the altitude's change in the last tick (the camera pitches with it)
     landed: int = 0       # 1 while set down on the terrain (soft landing)
     aim: int = 0          # the beam's tilt, 1.14 of its most (eased: AIM_LAG)
-    space: int = 0        # the planetoid gone (the game sets it): the band 1.0-3.0 R, the ground
+    space: int = 0        # the planetoid gone (the game sets it): the shell's band, the ground
                           # GONE_GROUND, the camera's clearance from 1.0 R
     lift: int = 0         # the camera's tilt up (2^-14 rad; the game eases it: the prototype's G.lift)
 
@@ -238,7 +247,10 @@ def tick(s: Ship, keys: int, ground) -> int:
     climb_cmd = (MAX_CLIMB if keys & KEY_UP else 0) - (MAX_DESCENT if keys & KEY_DOWN else 0)
     s.climb = ease(s.climb, climb_cmd, EASE_CLIMB)
     alt0 = s.alt
-    s.alt = min(SPACE_MAX if s.space else ALT_MAX, max(ALT_MIN, s.alt + s.climb))
+    if s.space:                                          # the shell (below it: dragged up)
+        s.alt = max(min(SPACE_FLOOR, s.alt + SPACE_PULL), min(SPACE_TOP, s.alt + s.climb))
+    else:
+        s.alt = min(ALT_MAX, max(ALT_MIN, s.alt + s.climb))
     # turn about u, then advance along the great circle
     w = tuple(c << 14 for c in cross14(hi(s.u), hi(s.h)))  # u x h (its precision is the turn's)
     s.h = rotate28(s.h, w, m16(s.bank, TURN) >> 14)
@@ -356,7 +368,7 @@ def write_asm_tables(dirpath) -> None:
     """flight-tables.s for arm/flight.s: the constants and tables above, so the two agree."""
     from pathlib import Path
     consts = dict(MAX_SPEED=MAX_SPEED, ACCEL=ACCEL, DRAG=DRAG, SPEED_TO_ANGLE=SPEED_TO_ANGLE, TURN=TURN,
-                  SPACE_MAX=SPACE_MAX, GONE_GROUND=GONE_GROUND, PITCH_MIN=PITCH_MIN,
+                  SPACE_FLOOR=SPACE_FLOOR, SPACE_TOP=SPACE_TOP, SPACE_PULL=SPACE_PULL, GONE_GROUND=GONE_GROUND, PITCH_MIN=PITCH_MIN,
                   MAX_CLIMB=MAX_CLIMB, MAX_DESCENT=MAX_DESCENT, ALT_MIN=ALT_MIN, ALT_MAX=ALT_MAX,
                   EASE_BANK=EASE_BANK, EASE_CLIMB=EASE_CLIMB, EASE_CAM_ALT=EASE_CAM_ALT,
                   EASE_CAM_CLEAR=EASE_CAM_CLEAR, EASE_CAM_CLIMB=EASE_CAM_CLIMB, CLIMB_TO_PITCH=CLIMB_TO_PITCH,

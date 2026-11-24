@@ -275,6 +275,27 @@ h_next: add     r8, r8, #1
         cmp     r1, #SHRAP_START
         movgt   r0, #1
         str     r0, [r12, #G_SHOWN]
+        ldr     r3, [r12, #G_PHASE]     @ each mothership white: flashing, or in space with
+        ldr     r2, [r12, #G_FRAME]     @ FRANTIC hits left or fewer, on odd frames
+        cmp     r3, #SPACE
+        movne   r2, #0
+        and     r2, r2, #1
+        mov     r3, #0
+4:      add     r1, r12, #G_FLASH
+        ldr     r0, [r1, r3, lsl #2]
+        cmp     r0, #0
+        movgt   r0, #1
+        bgt     5f
+        add     r1, r12, #G_HP
+        ldr     r0, [r1, r3, lsl #2]
+        cmp     r0, #FRANTIC
+        movle   r0, r2
+        movgt   r0, #0
+5:      add     r1, r12, #G_WHITE
+        str     r0, [r1, r3, lsl #2]
+        add     r3, r3, #1
+        cmp     r3, #NSHIPS
+        blo     4b
         bl      extra_lives
         ldmfd   r13!, {r10, r12, pc}
         .ltorg
@@ -4026,6 +4047,14 @@ plf_shatter:
         ldmfd   r13!, {r9}
         ldmfd   r13!, {pc}
 plf_space:
+        add     r1, r12, #G_FLASH       @ the motherships' flashes count down
+        mov     r2, #NSHIPS
+0:      ldr     r0, [r1]
+        subs    r0, r0, #1
+        strge   r0, [r1]
+        add     r1, r1, #4
+        subs    r2, r2, #1
+        bne     0b
         mov     r9, #0                  @ each present with raiders left: an escort due?
 1:      add     r1, r12, #G_PRESENT
         ldr     r0, [r1, r9, lsl #2]
@@ -4061,8 +4090,8 @@ plf_space:
         ldmfd   r13!, {pc}
 
 @ Every mothership destroyed (game_ref.victory): a new planetoid next level,
-@ the raiders gone, the tally; the ship back in the planetoid's band,
-@ invulnerable. Corrupts R0-R3.
+@ the raiders gone, no flashes, the tally; the ship hyperspaced home
+@ (game_ref.hyperspace: g_home), invulnerable. Corrupts R0-R7.
 victory:
         stmfd   r13!, {r14}
         mov     r0, #0
@@ -4082,6 +4111,11 @@ victory:
         add     r1, r1, #RAIDER_BYTES
         subs    r2, r2, #1
         bne     1b
+        mov     r0, #0
+        add     r1, r12, #G_FLASH
+        str     r0, [r1]
+        str     r0, [r1, #4]
+        str     r0, [r1, #8]
         bl      start_tally
         mov     r0, #INVULN_FRAMES
         str     r0, [r12, #G_INVULN]
@@ -4089,23 +4123,23 @@ victory:
         ldr     r3, [r3, #GV_FLIGHT]
         cmp     r3, #0
         ldmeqfd r13!, {pc}
-        ldr     r1, =PLANET_ALT_MAX
-        ldr     r0, [r3, #FL_ALT]
-        cmp     r0, r1
-        movgt   r0, r1
-        str     r0, [r3, #FL_ALT]
-        ldr     r0, [r3, #FL_CAM_ALT]
-        cmp     r0, r1
-        movgt   r0, r1
-        str     r0, [r3, #FL_CAM_ALT]
-        sub     r1, r1, #1 << 17
-        ldr     r0, [r3, #FL_CAM_CLEAR]
-        cmp     r0, r1
-        movgt   r0, r1
-        str     r0, [r3, #FL_CAM_CLEAR]
-        mov     r0, #0
+        ldr     r0, =g_home             @ hyperspace: its place, heading and height
+        ldmia   r0!, {r1, r2, r4, r5, r6, r7}
+        stmia   r3, {r1, r2, r4, r5, r6, r7}    @ (FL_U, FL_H)
+        ldmia   r0, {r1, r2, r4}
+        str     r1, [r3, #FL_ALT]
+        str     r2, [r3, #FL_CAM_ALT]
+        str     r4, [r3, #FL_CAM_CLEAR]
+        mov     r0, #0                  @ at rest, out of space, the camera level
+        str     r0, [r3, #FL_SPEED]
+        str     r0, [r3, #FL_BANK]
         str     r0, [r3, #FL_CLIMB]
+        str     r0, [r3, #FL_CAM_CLIMB]
+        str     r0, [r3, #FL_RATE]
+        str     r0, [r3, #FL_LANDED]
+        str     r0, [r3, #FL_AIM]
         str     r0, [r3, #FL_SPACE]
+        str     r0, [r3, #FL_LIFT]
         ldmfd   r13!, {pc}
 
 @ The camera's tilt up to the beams (game_ref.lift_frame), R9 -> the flight
@@ -4327,6 +4361,14 @@ escort_moves:
         add     r0, r0, r1
         ldr     r1, =ESC_CLIMB
         bl      climb_to
+        ldr     r0, [r9, #R_ALT]        @ confined to the shell, as the ship
+        ldr     r1, =SPACE_TOP
+        cmp     r0, r1
+        movgt   r0, r1
+        ldr     r1, =SPACE_FLOOR
+        cmp     r0, r1
+        movlt   r0, r1
+        str     r0, [r9, #R_ALT]
         ldmfd   r13!, {pc}
 
 @ R0 = a mothership, R4 R5 R6 = where it is hit (world): hit at its apex
@@ -4337,6 +4379,9 @@ hit_mothership:
         add     r1, r12, #G_HP
         ldr     r0, [r1, r9, lsl #2]
         sub     r0, r0, #1
+        str     r0, [r1, r9, lsl #2]
+        mov     r0, #MS_FLASH           @ white a while
+        add     r1, r12, #G_FLASH
         str     r0, [r1, r9, lsl #2]
         sound   SND_HIT
         ldr     r0, =g_bursts + 7 * BURST_BYTES

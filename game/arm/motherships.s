@@ -3,8 +3,9 @@
 @ mothership_lines: R10 = the renderer's context after render_frame (its eye,
 @ basis, finished skyline and line list), R11 = the quarter-squares table.
 @ Appends the lines of the motherships present (ms_present -> a word each, 0:
-@ absent; at first, all present) to the frame's, yellow then green, each after
-@ a colour marker, and sets the list's count. Their octahedra at ms_geom (->
+@ absent; at first, all present) to the frame's, yellow then green, then those
+@ white (ms_white -> a word each, 1: white, game_ref's Game.white; at first,
+@ none) in white, each after a colour marker, and sets the list's count. Their octahedra at ms_geom (->
 @ ms_table at first; live.s: the game's, which moves them). With CTX_FAR (the
 @ planetoid gone), one farther than it (less its half-height) from the eye, a
 @ coordinate, is not drawn. Corrupts R0-R9, R12.
@@ -36,9 +37,10 @@
         .equ    MV_EDGE, 4
         .equ    MV_EEND, 8
         .equ    MV_PASS, 12
+        .equ    MV_WHITE, 16            @ the pass's motherships: white (1) or not (0)
 
         .text
-        .global mothership_lines, emit_marker, line_count, ms_present, ms_geom
+        .global mothership_lines, emit_marker, line_count, ms_present, ms_geom, ms_white
         .equ    MAX_LINES, 1024
 
         .macro  qmul rd, ra, rb, t1, t2
@@ -159,12 +161,21 @@ ms_out: ldmfd   r13!, {r8, r9, r12}     @ (out of view: no face a front face)
         stmia   r4, {r0, r1, r2, r3}
         b       4b
 ms_edges_now:
-        mov     r0, #3                  @ the yellow edges, then the green, each behind
-        mov     r1, #0                  @ a colour marker
+        ldr     r0, =mv                 @ the yellow edges, then the green, each behind
+        mov     r1, #0                  @ a colour marker, of those not white
+        str     r1, [r0, #MV_WHITE]
+        mov     r0, #3
         mov     r2, #YELLOW_EDGES
         bl      ms_group
         mov     r0, #2
         mov     r1, #YELLOW_EDGES
+        mov     r2, #NEDGES
+        bl      ms_group
+        ldr     r0, =mv                 @ then every edge of those white, in white
+        mov     r1, #1
+        str     r1, [r0, #MV_WHITE]
+        mov     r0, #7
+        mov     r1, #0
         mov     r2, #NEDGES
         bl      ms_group
         bl      line_count
@@ -224,6 +235,13 @@ ms_pass:
 p_ship: ldr     r2, =mv
         ldr     r0, [r2, #MV_PASS]
         str     r0, [r2, #MV_EDGE]
+        ldr     r0, =ms_white           @ (not of the pass's: none of its edges)
+        ldr     r0, [r0]
+        ldr     r1, [r2, #MV_SHIP]
+        ldr     r0, [r0, r1, lsl #2]
+        ldr     r1, [r2, #MV_WHITE]
+        cmp     r0, r1
+        bne     p_next
 p_edge: ldr     r2, =mv
         ldr     r0, [r2, #MV_EDGE]
         ldr     r1, [r2, #MV_EEND]
@@ -308,7 +326,7 @@ ms_cam:
 
         .ltorg
         .align  2
-mv:     .space  16
+mv:     .space  20
 ms_rec: .space  4 * 7                   @ a screen record: stamp, xa ya iza, xb yb izb
 ms_work:
         .space  WORK_BYTES * NSHIPS
@@ -318,4 +336,10 @@ ms_present:                             @ -> each mothership's presence (live.s:
         .word   ms_all
 ms_all: .rept   NSHIPS
         .word   1
+        .endr
+ms_white:                               @ -> each mothership's whiteness (live.s: the game's)
+        .word   ms_none
+ms_none:
+        .rept   NSHIPS
+        .word   0
         .endr

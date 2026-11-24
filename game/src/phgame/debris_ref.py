@@ -44,7 +44,7 @@ from . import game_ref as GR
 from .render_ref import m16, project_point
 
 S = 8192
-RING_R, RING_TUBE = 3.0, 0.3            # R: the ring's centre line (the space ceiling), its thickness
+RING_R, RING_TUBE = 3.0, 0.3            # R: the ring's centre line (beyond the shell: a backdrop), its thickness
 SETTLE = (4.0, 7.0)                     # s: a segment's flight out
 TUMBLE16 = round(0.3 * GR.FRAME_DT * 65536 / (2 * math.pi))   # settled, its tumble: 0.3 rad/s
 SEED = 0x9E3779B9

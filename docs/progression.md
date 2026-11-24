@@ -117,8 +117,8 @@ When the last human is lost:
    the landscape's (cyan on red, magenta on green, ...). The landscape flashes white; then
    it breaks up: a quarter of its edges, each tumbling from its place on the planetoid out
    to a precomputed slot (seeded, a table for the ARM) in a **debris ring**, a torus in the
-   planetoid's equatorial plane, its centre line at the tractor field's radius (3.0 R, well
-   beyond the motherships' 1.9), 0.3 R thick; settled (4-7 s), the segments tumble slowly
+   planetoid's equatorial plane, its centre line at 3.0 R (well beyond the motherships'
+   1.9 and the shell the ship flies in), 0.3 R thick; settled (4-7 s), the segments tumble slowly
    and the ring turns about its axis: something to see motion against.
 2. **A battle in free space.** No terrain; the flight band becomes a **shell** about the
    motherships' height, 1.5 of their diameters above and below it (1.54-2.26 R: the user,
@@ -195,7 +195,11 @@ game", "the other enemies in the game" and "the planet lost in the game").
     hit_mothership, victory), debris_ref (the beams' and the debris' lines), game.s and
     debris.s; the motherships' stations in the game's block, their octahedra rebuilt where
     they warp to; the debris every other of the prototype's 374 edges; the battle's words as
-    sprites (116-118). The quick disc's Z X H loses every human, for testing.*
+    sprites (116-118). The quick disc's Z X H loses every human, for testing. The shell
+    (flight_ref's SPACE_FLOOR, SPACE_TOP, SPACE_PULL; the escorts confined to it; hud_ref's
+    space scale), the hit flashes (game_ref's MS_FLASH, FRANTIC, Game.white: the mothership's
+    lines white) and the hyperspace home (game_ref.hyperspace) as the prototype's of
+    2026-11-24.*
 12. **Lives and extras**: an extra life every 10,000 points (*on the BBC, with Planetoid's
     reward sound*); later, perhaps, the smart bomb and hyperspace.
 

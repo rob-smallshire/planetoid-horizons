@@ -260,18 +260,26 @@ debris_ref):
   torus in its equatorial plane, 3.0 R about its axis, 0.3 R thick: each from its place to its
   slot (seeded: the same every time), turning about its own axis, settling in 4-7 s; then
   tumbling at 0.3 rad/s while the ring turns at 0.01 rad/s. White for 0.3 s, then the land's
-  colour. The flight band opens to 1.0-3.0 R; the camera's clearance is from 1.0 R.
-* **The battle in space.** The altimeter reads 0.0-3.0 R (ticks every 0.5 R, 1.0 R's long, the
-  motherships' height magenta; no terrain); DESTROY THE MOTHERSHIPS for 4 s; TRACTOR FIELD
-  blinking at the band's edges. The motherships are targets: 12 hits each at the lower apex
-  (within 0.05 R of the beam), 2000 points each, a great burst when destroyed. Their raiders
+  colour. The ring is a backdrop, beyond where the ship flies. The flight band becomes a
+  **shell** about the motherships' height, 1.5 of their diameters above and below it
+  (1.54-2.26 R; the game: from the motherships' 1.9 R and 0.12 R apex); a ship below it is
+  dragged up into it at 0.2 R/s (its least height rising); the camera's clearance is from 1.0 R.
+* **The battle in space.** The altimeter reads the shell, 0.02 R beyond it each way (ticks
+  every 0.1 R, the shell's floor and top long, the motherships' height magenta; no terrain);
+  DESTROY THE MOTHERSHIPS for 4 s; TRACTOR FIELD blinking within 0.005 R of the shell's edges.
+  The motherships are targets: 12 hits each at the lower apex (within 0.05 R of the beam),
+  2000 points each, a great burst when destroyed. A hit there flashes the mothership white
+  for 0.16 s (the game: 2 frames); with 3 hits or fewer left it is white every other frame
+  (frantic). Their raiders
   still to launch come as escorts after 12 s of calm, one every 7 s, at most 4 about: each
   circling the ship 0.15-0.25 rad away at 0.3-0.6 rad/s either way, keeping pace (the ship's
   speed + 0.25 rad/s, settling in 0.8 s), never nearer than 0.1 rad, at the height of the
-  ship's beam there (± 0.02 R), shooting while seen (8/256 a tick, at any level).
-* **Victory** (every mothership destroyed): the tally (no humans to count), then the next level
-  on a new planetoid: the terrain back, the next colour, its humans restored; the ship back
-  within the planetoid's band (1.65 R at most; the game: invulnerable for 2 s).
+  ship's beam there (± 0.02 R), within the shell, shooting while seen (8/256 a tick, at any
+  level).
+* **Victory** (every mothership destroyed): the ship **hyperspaces** home, a cut behind the
+  tally: where a game starts (its place, heading and height, the camera as at a new game), at
+  rest, invulnerable for 2 s; the tally (no humans to count), then the next level on a new
+  planetoid: the terrain back, the next colour, its humans restored.
 * Losing the last life: the game is over, as ever.
 
 ## Drawing

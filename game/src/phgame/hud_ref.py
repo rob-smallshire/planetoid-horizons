@@ -14,8 +14,9 @@ list (the host draws them with the terrain's, colour by colour after markers):
   a contact at p is at (-p . left, p . h) / (|p| + p . u) (tan(theta / 2) along its bearing);
 * the altimeter at column 134 (0.95-1.70 R over rows 28-4), its ticks, the terrain beneath
   the ship (red), the ship's marker (white; blinking red under 0.02 R of clearance); with the
-  planetoid gone, its space scale (0.0-3.0 R, a tick every 0.5 R, 1.0 R's long, the
-  motherships' height magenta: space_row), and no terrain or warning;
+  planetoid gone, its space scale (the shell the ship flies in, 0.02 R beyond it each way: a
+  tick every 0.1 R, the shell's floor and top long, the motherships' height magenta:
+  space_row), and no terrain or warning;
 * the score (six yellow digits), lives (white marks), humans left (H and two digits, green),
   the speed bar (cyan; magenta in reverse); GAME OVER, PLANET LOST (but in the battle in
   space, whose words are sprites: objects_ref.text_sprites).
@@ -110,15 +111,25 @@ def row_of(x16: int) -> int:
     return ALT_BOT - ((m16((x16 - Q95) >> 2, ALT_K) + (1 << 14)) >> 15)
 
 
-SPACE_TOP = 3 * A16             # in space the scale is 0.0-3.0 R (the prototype's): a row every 0.125 R
-SPACE_TICKS = 7                 # every 0.5 R from 0 (1.0 R's wider)
-MS_TICK = 19 * A16 // 10        # the motherships' height (1.9 R), in magenta
+def _space_scale():
+    from . import flight_ref as F
+    from .motherships_ref import MS_RADIUS
+    lo, hi = F.SPACE_FLOOR - round(0.02 * A16), F.SPACE_TOP + round(0.02 * A16)
+    first = math.ceil(F.SPACE_FLOOR * 10 / A16 - 1e-9)
+    ticks = [round(k / 10 * A16) for k in range(first, 100) if k / 10 * A16 <= F.SPACE_TOP + 0.001 * A16]
+    return lo, hi, ticks, [F.SPACE_FLOOR, F.SPACE_TOP], MS_RADIUS * 16
+
+
+# In space the scale is the shell's (the prototype's: SPACE.floor - 0.02 to SPACE.top + 0.02 R), a
+# tick every 0.1 R, its floor and top long, the motherships' height (MS_TICK) magenta
+SPACE_LO, SPACE_HI, SPACE_TICKS, SPACE_LONG, MS_TICK = _space_scale()
+SPACE_K = round((ALT_BOT - 4) * 16 * (1 << 17) / (SPACE_HI - SPACE_LO))  # rows = m16(x >> 4, SPACE_K) >> 17
 
 
 def space_row(x16: int) -> int:
-    """The altimeter's row in space: ALT_BOT at 0, 4 at SPACE_TOP (1024 world units a row)."""
-    x16 = min(max(x16, 0), SPACE_TOP)
-    return ALT_BOT - (((x16 >> 4) + 512) >> 10)
+    """The altimeter's row in space: ALT_BOT at SPACE_LO, 4 at SPACE_HI."""
+    x16 = min(max(x16, SPACE_LO), SPACE_HI)
+    return ALT_BOT - ((m16((x16 - SPACE_LO) >> 4, SPACE_K) + (1 << 16)) >> 17)
 
 
 def digits(n: int, k: int) -> str:
@@ -233,13 +244,13 @@ def static_lines(space: bool = False) -> list:
     """The HUD's blue lines that never change: the rule, the ellipse, the altimeter's scale
     and ticks (the first of hud_items, in order); in space, its space scale's."""
     out = [(0, RULE, 159, RULE)] + ELLIPSE + [(ALT_X, 4, ALT_X, ALT_BOT)]
-    for k in range(SPACE_TICKS if space else ALT_TICKS):
-        y = space_row(k * A16 // 2) if space else row_of(round((1.0 + 0.1 * k) * A16))
-        if space:
-            out.append((ALT_X - 2 if k == 2 else ALT_X - 1, y, ALT_X - 1, y))
-            if k == 2:
-                out.append((ALT_X + 1, y, ALT_X + 2, y))
-            continue
+    if space:
+        out += [(ALT_X - 1, y, ALT_X - 1, y) for y in map(space_row, SPACE_TICKS)]
+        for y in map(space_row, SPACE_LONG):
+            out += [(ALT_X - 2, y, ALT_X - 1, y), (ALT_X + 1, y, ALT_X + 2, y)]
+        return out
+    for k in range(ALT_TICKS):
+        y = row_of(round((1.0 + 0.1 * k) * A16))
         out.append((ALT_X - 2 if k == 0 else ALT_X - 1, y, ALT_X - 1, y))
         if k == 0:
             out.append((ALT_X + 1, y, ALT_X + 2, y))
@@ -263,6 +274,9 @@ def write_asm_tables(dirpath, ms_centres: list) -> None:
              f"        .equ    NSTATIC, {len(static_lines())}",
              f"        .equ    NSTATIC_SPACE, {len(static_lines(True))}",
              f"        .equ    MS_TICK_ROW, {space_row(MS_TICK)}",
+             f"        .equ    SPACE_LO, {SPACE_LO}",
+             f"        .equ    SPACE_HI, {SPACE_HI}",
+             f"        .equ    SPACE_K, {SPACE_K}",
              f"        .equ    ALT_X, {ALT_X}",
              f"        .equ    CX, {CX}",
              f"        .equ    CY, {CY}",
@@ -294,8 +308,8 @@ def write_asm_tables(dirpath, ms_centres: list) -> None:
         MAN_Y=OR.MAN_Y, MAN_DX=OR.MAN_DX, MAN_DY=OR.MAN_DY, MAN_ROW=OR.MAN_ROW, TALLY_DIGITS=SP.TALLY_DIGITS,
         TALLY_MAN=SP.TALLY_MAN, TEXT_FIRST=SP.TEXT_FIRST, TEXT0_X=SP.TEXT_AT[0][0], TEXT0_Y=SP.TEXT_AT[0][1],
         TEXT1_X=SP.TEXT_AT[1][0], TEXT1_Y=SP.TEXT_AT[1][1], TEXT2_X=SP.TEXT_AT[2][0], TEXT2_Y=SP.TEXT_AT[2][1],
-        DESTROY_FRAMES=GR.DESTROY_FRAMES, TRACTOR_HI=_flight().SPACE_MAX - GR.TRACTOR_EDGE,
-        TRACTOR_LO=_flight().ALT_MIN + GR.TRACTOR_EDGE, MAX_SPRITES=SP.MAX_SPRITES).items()]
+        DESTROY_FRAMES=GR.DESTROY_FRAMES, TRACTOR_HI=_flight().SPACE_TOP - GR.TRACTOR_EDGE,
+        TRACTOR_LO=_flight().SPACE_FLOOR + GR.TRACTOR_EDGE, MAX_SPRITES=SP.MAX_SPRITES).items()]
     lines.append("t_words:                                @ the tally's words: sprite, x, y (objects_ref.tally_sprites)")
     lines += [f"        .word   {SP.TALLY_FIRST + k}, {x}, {y}"
               for k, (x, y) in enumerate(zip(OR.TALLY_X, (OR.TALLY_ROW, OR.TALLY_ROW, OR.BONUS_ROW)))]

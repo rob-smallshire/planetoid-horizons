@@ -102,7 +102,7 @@ def test_arm_matches_the_reference(tmp_path, capsys):
             got = [tuple(raw[4 * i:4 * i + 4]) for i in range(n)]
             sk = []
             terrain = render_frame(g, pose, skyline=sk)
-            yellow, green = M.frame_lines(g, pose, ships, sk)
+            yellow, green, _ = M.frame_lines(g, pose, ships, sk)
             # the lines after the terrain's (on a few poses the ARM's terrain differs: see
             # docs/runtime/toolchain.md, "Known issue"; the terrain's own are test_arm_render's)
             assert got[n_terrain:] == M.marked([(M.YELLOW, yellow), (M.GREEN, green)]), stamp

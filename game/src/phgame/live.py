@@ -12,6 +12,7 @@ from pathlib import Path
 
 from .armbuild import ArmBinary, build
 from .armgeom import CTX, CTX_BYTES, Layout, context, geometry_blob, words
+from .flight_ref import START_ALT
 from .render_ref import Geometry
 
 GAME_DIRPATH = Path(__file__).resolve().parents[2]
@@ -20,7 +21,7 @@ LOAD_ADDRESS = 0x8000
 LAYOUT = Layout(ctx=0xC0000, stack_top=0xBFF00, work=0xC1000, geom=0xA000, squares=0x200000)
 
 
-FLY_START_ALT = 1.36  # R: the demo route clears every mountain by 0.045 R (nothing stops the ship yet)
+FLY_START_ALT = START_ALT  # R (1.36): the demo route clears every mountain by 0.045 R; the game's start
 
 
 def demo_keys(tick: int) -> int:
@@ -82,7 +83,7 @@ def build_live(out_dirpath: Path, loops: int = 1, name: str = "live", extra_defi
                          "G_SHOWN": GR.BLOCK["SHOWN"], "G_HUD": GR.BLOCK["HUD"], "CTX_TOP": CTX["TOP"], "HUD_TOP": HUD.TOP_Y16,
                          "G_PHASE": GR.BLOCK["PHASE"], "PHASE_TALLY": GR.TALLY, "G_PRESENT": GR.BLOCK["PRESENT"],
                          "CTX_LPTR": CTX["LPTR"], "CTX_FAR": CTX["FAR"], "G_GONE": GR.BLOCK["GONE"],
-                         "G_MSGEOM": GR.BLOCK["MSGEOM"], "MS_FAR": MS.FAR,
+                         "G_MSGEOM": GR.BLOCK["MSGEOM"], "G_WHITE": GR.BLOCK["WHITE"], "MS_FAR": MS.FAR,
                          "KEY_THRUST": F.KEY_THRUST, "KEY_LEFT": F.KEY_LEFT, "KEY_RIGHT": F.KEY_RIGHT}
         if demo:
             extra_defines["DEMO"] = 1

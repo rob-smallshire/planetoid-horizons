@@ -471,7 +471,7 @@ def bracket_lines(g, rad, pose: dict, game, ship, sprites, boxes) -> list:
 def frame_lines(g, rad, pose: dict, ships: list, game, ship, ground: int, boxes: Boxes | None = None,
                 cap: int | None = 254, sprites=None, segs=None) -> list:
     """All the frame's lines as sent (at most cap): the terrain's, the motherships' present
-    (yellow, green; their octahedra the game's, game.ms_geom: ships unused), their great beams
+    (yellow, green; white, flashing; their octahedra the game's, game.ms_geom: ships unused), their great beams
     (debris_ref.beam_lines), the ground cross (cyan, while the ship flies), the laser's beam, the
     tractor beam (cyan), the particles, each colour group after a colour marker; then the
     HUD's (hud_ref), while it shows, the terrain then clipped below it; then the palette's
@@ -495,9 +495,10 @@ def frame_lines(g, rad, pose: dict, ships: list, game, ship, ground: int, boxes:
         terrain, skyline = [], [Y_MAX] * 160
     else:
         terrain = render_frame(g, pose, skyline=skyline)
-    yellow, green = MS.frame_lines(g, pose, [MS.from_geom(w) for w in game.ms_geom], skyline, game.present)
+    yellow, green, white = MS.frame_lines(g, pose, [MS.from_geom(w) for w in game.ms_geom], skyline, game.present,
+                                          game.white)
     cross = cross_lines(g, rad, pose, ship, ground, boxes) if GR.flying(game) and not game.gone else []
-    groups = ([(MS.YELLOW, yellow), (MS.GREEN, green), DR.beam_lines(g, pose, game), (GR.CYAN, cross),
+    groups = ([(MS.YELLOW, yellow), (MS.GREEN, green), (MS.WHITE, white), DR.beam_lines(g, pose, game), (GR.CYAN, cross),
                laser_lines(g, pose, game), (GR.CYAN, tractor_lines(g, pose, game, ship))]
               + particle_lines(g, pose, game)
               + bracket_lines(g, rad, pose, game, ship, sprites or HR.SP.game_sprites(), boxes))
@@ -512,7 +513,7 @@ def frame_lines(g, rad, pose: dict, ships: list, game, ship, ground: int, boxes:
 
 def text_sprites(game, ship, drawn: int) -> list:
     """The battle in space's words, (left, top, n): DESTROY THE MOTHERSHIPS for its first
-    DESTROY_FRAMES; TRACTOR FIELD, blinking (frame bit 2), while the ship is at the band's edges
+    DESTROY_FRAMES; TRACTOR FIELD, blinking (frame bit 2), while the ship is at the shell's edges
     (within TRACTOR_EDGE); if the list (MAX_SPRITES) has room."""
     from . import flight_ref as F
     out = []
@@ -520,8 +521,8 @@ def text_sprites(game, ship, drawn: int) -> list:
         return out
     if game.phase_t < GR.DESTROY_FRAMES:
         out += [(*HR.SP.TEXT_AT[0], HR.SP.TEXT_FIRST), (*HR.SP.TEXT_AT[1], HR.SP.TEXT_FIRST + 1)]
-    if ship is not None and game.frame & 4 and (ship.alt >= F.SPACE_MAX - GR.TRACTOR_EDGE
-                                                 or ship.alt <= F.ALT_MIN + GR.TRACTOR_EDGE):
+    if ship is not None and game.frame & 4 and (ship.alt >= F.SPACE_TOP - GR.TRACTOR_EDGE
+                                                 or ship.alt <= F.SPACE_FLOOR + GR.TRACTOR_EDGE):
         out.append((*HR.SP.TEXT_AT[2], HR.SP.TEXT_FIRST + 2))
     return out[:max(0, HR.SP.MAX_SPRITES - drawn)]
 
