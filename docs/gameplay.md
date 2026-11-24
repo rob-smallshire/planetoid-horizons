@@ -166,8 +166,8 @@ shoot at it when it can see them.
   0.02 R height: abduct.
 * **Abduct**: carry the human to the nearest living mothership at 0.06 rad/s,
   climbing at 0.035 R/s, about 19 s from the ground: the window for a
-  rescue. Within 0.06 R of the mothership the human is lost and the raider
-  docks (it leaves play). With no mothership left, a carrier climbs to
+  rescue. Within 0.06 R of the mothership (the game: within 0.02 R of its lower
+  apex, so it is seen to reach it) the human is lost and the raider docks (it leaves play). With no mothership left, a carrier climbs to
   1.55 R and the human is lost there.
 * **Patrol**: with no humans left to take, drift slowly over the surface at
   cruise height.

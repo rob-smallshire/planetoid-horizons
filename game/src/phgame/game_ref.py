@@ -104,7 +104,8 @@ CLEAR = round(0.08 * A16)        # cruising height above the ground
 HOVER = round(0.02 * A16)        # above a human, to take it; a carried human hangs this far below
 NEAR_COS28 = round(math.cos(0.08) * (1 << 28))      # within 0.08 rad of its human: descend to it
 TAKE_COS28 = round(math.cos(0.012) * (1 << 28))     # within 0.012 rad and HOVER of the height: take it
-DOCK2 = round(0.06 * S) ** 2     # world units squared from the dock (the mothership's lowest point)
+DOCK2 = round(0.02 * S) ** 2     # world units squared from the dock (the mothership's lowest point): near enough
+                                 # to be seen to reach it (0.06 vanished short of it), past a frame's step (0.011)
 WANDER_CHANCE = 1 << 32 - 6      # a patrolling raider picks a new heading with chance 1 in 64 a frame
 GROUND_EVERY = 3                 # frames between a raider's ground lookups
 BOB = [round(0.006 * A16 * math.sin(0.24 * k)) for k in range(26)]  # 3 rad/s, a frame: 0.24 rad
