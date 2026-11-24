@@ -233,8 +233,8 @@ def rotsprite(art: tuple, height: int, theta_deg: float, pixel_aspect: float) ->
     rows += (rows - round(sh * k)) % 2
     n = ROTSPRITE_SAMPLES
 
-    def cell(gx):               # the column at gx, a point on a boundary taken outwards: mirror-symmetric
-        return int(gx) if gx < gw / 2 else gw - 1 - int(gw - gx)
+    def cell(g, size):          # the cell at g, a point on a boundary taken outwards: mirror-symmetric
+        return int(g) if g < size / 2 else size - 1 - int(size - g)
 
     out = []
     for j in range(rows):
@@ -247,8 +247,8 @@ def rotsprite(art: tuple, height: int, theta_deg: float, pixel_aspect: float) ->
                     xs, ys = c * x - s * y, s * x + c * y       # back into the upright art
                     gx = round((xs / (a * k) + sw / 2) * gw / sw, 9)     # (rounded: mirror points alike)
                     gy = round((sh / 2 - ys / k) * gh / sh, 9)
-                    if 0 <= gy < gh and 0 < gx < gw and big[int(gy)][cell(gx)] != ".":
-                        ch = big[int(gy)][cell(gx)]          # (ties to the samples nearer the middle:
+                    if 0 < gy < gh and 0 < gx < gw and big[cell(gy, gh)][cell(gx, gw)] != ".":
+                        ch = big[cell(gy, gh)][cell(gx, gw)]          # (ties to the samples nearer the middle:
                         r2 = ((u + 0.5) / n - 0.5) ** 2 + ((v + 0.5) / n - 0.5) ** 2   # symmetric)
                         count[ch] = count.get(ch, 0) + 1 + 1e-3 * (0.5 - r2)
             line += max(count, key=count.get) if sum(count.values()) >= ROTSPRITE_COVER * n * n else "."
