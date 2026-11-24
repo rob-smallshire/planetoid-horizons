@@ -2,6 +2,70 @@
 
 A log of decisions taken, newest first, with the evidence behind them.
 
+## 2026-11-24: the planet lost in the game (progression stage 4)
+
+The prototype's planet lost (SPACE, COMPLEMENT, planetLost, updatePlanetLost, drawBeams,
+hitMothership, RING, ringDebris, debrisSegment, ESCORT, the camera's lift, the space band and
+altimeter, the battle's words, the new planetoid), bit for bit on the ARM (game_ref's BEAMS,
+SHATTER and SPACE, debris_ref; game.s, debris.s), made overnight while the user slept: each
+choice below can be revisited.
+
+* **The motherships move.** Their stations (direction, dock, centre) and octahedra now live in
+  the game's block (G_SHIPS, G_MSGEOM), set from the world's at each level's start; as the
+  planet is lost those present are rebuilt, in integers, at their stations ahead of the ship
+  (motherships_ref.build_int, game.s ms_build: within two units of the float build's
+  vertices). The fixed stations keep their float-built tables, so the levels are as they were.
+  motherships.s draws from a pointer (ms_geom: the game's block on the disc).
+* **The beams** are unhidden lines, as the prototype's (they go behind hills at their feet);
+  BEAM_OFF of the middle's half-diagonal about the radial, turning 2 rad/s from the frame
+  count in the phase. The landscape flashes white on alternate frames (palette: no cost); the
+  camera's tilt (the ship's lift, eased by the game at 12.5 Hz) clamps the pitch at the
+  tables' -0.5 rad. Planetoid's mutant sound (16; the user's choice) every 8 frames while they
+  fire; its ship-destroyed sound (12) as the planetoid breaks up and as a mothership dies.
+* **The band opens at the break-up**, as the prototype's (its planetGone), not 3 s later as
+  the battle begins: the ship is free to climb as the debris flies. The flight reads its space
+  flag (FL_SPACE: the ceiling 3.0 R, the ground 0.5 R, the clearance from 1.0 R); the game
+  sets and clears it. Respawning in space resets the camera's clearance, and victory caps it,
+  to keep its easing's products in 16 bits.
+* **The debris**: the prototype's table (mulberry32, its seed, edge by edge), but every other
+  entry, 187 of its 374 (the ARM's time), each a precomputed record (debris-tables.s). The
+  ring's turn is applied to the whole flight (the camera turned the other way once a frame), so
+  a segment leaves its place up to 0.07 rad turned; the swing is d0 cos + w sin (w precomputed),
+  e smoothstep in 1.14 from a reciprocal; settled, exactly its slot. Drawn after the HUD (in the
+  terrain's colour, logical 13: white for its first 4 frames), as many as leave room for the
+  palette's lines and the sounds in the frame's 254, and at most 80 (DEBRIS_LINES): the debris
+  yields to everything else. Culled before its half is worked out: farther than 2.16 R from the
+  eye (a coordinate), or its sphere wholly outside a clip plane.
+* **Far away in space** (the ship up to 3 R, the motherships at 1.9 R where the planet died):
+  products must stay in 16 bits, so with the planetoid gone nothing farther than 2.25 R from the
+  eye (a coordinate) is drawn (CTX_FAR: humans.s cam_point, motherships.s), a scanner contact
+  whose divisor (|p| + p . u) passes 16 bits is worked out halved, bullets live to 4 R out, and
+  a raider's distance from the ship or a beam is tested a coordinate at a time before its square
+  (the same results as before wherever they were possible).
+* **Escorts** are raiders in a new state (ESCORT; its bearing, rate and range in the wander
+  words, its height's offset in the target word), flown as the baiters (the chord for the gap,
+  step_of, the keep-off by projection, the beam's height looked up at most 1 R along it). Those
+  about as the battle begins become escorts too (the prototype's lazily, at their first frame).
+* **Hits**: the laser's head stretch tests the motherships' apexes after the raiders and foes,
+  the nearest winning (a raider or foe of equals). A hit's burst is the prototype's; the death's
+  four of its six colours (a burst holds four) and every free particle (48, not 80).
+* **Victory** brings the ship back to 1.65 R at most and makes it invulnerable for 2 s, so a
+  ship high above where the new planetoid's mountains rise is not lost to them at once.
+* **The battle's words** are sprites (116-118: DESTROY THE, MOTHERSHIPS, TRACTOR FIELD, in the
+  prototype's 3 x 5 font; the host's sprites are 62 pixels wide at most), not lines: the
+  frame's lines are few. TRACTOR FIELD blinks on frame bit 2 (0.32 s; the prototype 0.25 s).
+* **Testing**: on the quick disc, H pressed while Z and X are held (no other use: they cancel)
+  loses every human while attacking, and gives the motherships four raiders each for escorts
+  (the prototype's S and H): within about 8 s the battle in space.
+* **Frame time**: the game frame's heaviest in the benches is unchanged, 13.58 ms (level 9's
+  flak); through the planet lost at most 9.03 ms, a battle won 7.72 ms. The debris costs the
+  ARM up to 24.6 ms a frame in the break-up's first seconds (every segment swung, 30-odd drawn),
+  then 3.4-12 ms settled (most culled for being far or out of view): the terrain's cost, which
+  it replaces. The beams' frame and a ring's (the ship at 2.5 R) both hold 12.5 fps in Beebium.
+* **The unpacker's scratch** now reaches &380000 (was &360000): the play program is 678 KB
+  (the debris table, 19 KB; the motherships' and the battle's code). 512 KB at the top of RAM
+  are still left to the OS; untried on the real machine.
+
 ## 2026-11-23: the other enemies in the game (progression stage 3)
 
 The prototype's bombers, mines, pods, swarmers and baiters (FOE, MINE, BAITER, launchFoe,

@@ -23,6 +23,7 @@
         .equ    CTX_EYE, 4
         .equ    CTX_BASIS, 16
         .equ    CTX_ZNEAR, 60
+        .equ    CTX_FAR, 2632
         .equ    CTX_ORDER, 244
         .equ    CTX_LINES, 184
         .equ    CTX_LPTR, 188
@@ -356,8 +357,9 @@ done:
         ldmfd   r13!, {r9, r10, r11, pc}
         .ltorg
 
-@ R0 -> a world point -> R5 R6 R7 = camera x y z, as humans_ref.to_camera.
-@ Corrupts R0-R4, R8, R9.
+@ R0 -> a world point -> R5 R6 R7 = camera x y z, as humans_ref.to_camera
+@ (with CTX_FAR, the planetoid gone: 0 0 0 if farther than it from the eye, a
+@ coordinate). Corrupts R0-R4, R8, R9.
 cam_point:
         ldmia   r0, {r5, r6, r7}
         ldr     r0, [r10, #CTX_EYE]
@@ -366,7 +368,16 @@ cam_point:
         sub     r6, r6, r0
         ldr     r0, [r10, #CTX_EYE + 8]
         sub     r7, r7, r0
-        add     r8, r10, #CTX_BASIS
+        ldr     r0, [r10, #CTX_FAR]
+        cmp     r0, #0
+        beq     2f
+        .irp    rc, r5, r6, r7
+        cmp     \rc, r0
+        bgt     1f
+        cmn     \rc, r0
+        blt     1f
+        .endr
+2:      add     r8, r10, #CTX_BASIS
         .irp    k, 0, 1, 2
         ldmia   r8!, {r0, r1, r2}
         qmul    r3, r0, r5, r4, r9
@@ -381,6 +392,10 @@ cam_point:
         mov     r0, r5
         mov     r5, r7
         mov     r7, r0
+        mov     pc, r14
+1:      mov     r5, #0                  @ (too far)
+        mov     r6, #0
+        mov     r7, #0
         mov     pc, r14
 
 @ R5 R6 R7 = a camera point: EQ if in view (beyond the near plane, |x| and
@@ -1242,6 +1257,10 @@ sort_sprites:
 @ R0 -> a point (world), R1 R2 = its x16 y16: R0 = 1 if the terrain leaves
 @ it in sight, as objects_ref.visible_point. Corrupts R1-R9, R12.
 visible_point:
+        ldr     r3, [r10, #CTX_FAR]     @ (the planetoid gone: nothing hides anything)
+        cmp     r3, #0
+        movne   r0, #1
+        movne   pc, r14
         stmfd   r13!, {r14}
         ldr     r3, =opt
         stmia   r3, {r1, r2}
@@ -1410,7 +1429,10 @@ effect_lines:
         ldr     r0, =ev
         str     r8, [r0, #0]
         str     r7, [r0, #4]
-        ldr     r1, [r8, #G_DEAD]       @ the cross: the ship flying?
+        ldr     r1, [r8, #G_GONE]       @ the cross: the planetoid there,
+        cmp     r1, #0
+        bne     x_none
+        ldr     r1, [r8, #G_DEAD]       @ the ship flying?
         cmp     r1, #0
         bne     x_none
         ldr     r1, [r8, #G_LIVES]
@@ -2081,15 +2103,29 @@ palette_lines:
 2:      ldr     r0, =PALETTE | (METAL << 8)
         orr     r0, r0, r1, lsl #16
         bl      emit_line
-        ldr     r1, [r8, #G_LEVEL]      @ the terrain: the level's land colour, the
-        sub     r1, r1, #1              @ next of h_lands every 4 levels
+        ldr     r1, [r8, #G_PHASE]      @ the terrain: white on alternate frames of the
+        cmp     r1, #BEAMS              @ beams, and the debris' first DEBRIS_WHITE
+        bne     6f
+        ldr     r1, [r8, #G_PHASE_T]
+        tst     r1, #1
+        movne   r1, #7
+        bne     7f
+6:      ldr     r1, [r8, #G_DEBRIS]
+        sub     r1, r1, #1
+        cmp     r1, #DEBRIS_WHITE
+        movlo   r1, #7
+        blo     7f
+        ldr     r1, [r8, #G_LEVEL]      @ else the level's land colour, the next of
+        sub     r1, r1, #1              @ h_lands every 4 levels and each planetoid won
         mov     r1, r1, asr #2
+        ldr     r0, [r8, #G_SHIFT]
+        add     r1, r1, r0
 5:      subs    r1, r1, #NLAND
         bge     5b
         add     r1, r1, #NLAND
         ldr     r0, =h_lands
         ldrb    r1, [r0, r1]
-        ldr     r0, =PALETTE | (TERRAIN << 8)
+7:      ldr     r0, =PALETTE | (TERRAIN << 8)
         orr     r0, r0, r1, lsl #16
         bl      emit_line
         ldr     r3, [r8, #G_SOUNDS]     @ then the frame's sounds, lowest number first

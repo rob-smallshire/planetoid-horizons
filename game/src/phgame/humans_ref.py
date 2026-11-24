@@ -118,7 +118,12 @@ def in_shadow(p, x, rho: float) -> bool:
 
 
 def to_camera(pose: dict, p) -> tuple[int, int, int]:
+    """A world point in camera space; with the planetoid gone (pose["far"]: render's CTX_FAR), a
+    point farther than that from the eye (a coordinate) is (0, 0, 0), behind the near plane."""
     d = [a - b for a, b in zip(p, pose["eye"])]
+    far = pose.get("far")
+    if far and any(abs(c) > far for c in d):
+        return 0, 0, 0
     return tuple((m16(d[0], row[0]) + m16(d[1], row[1]) + m16(d[2], row[2])) >> 14 for row in pose["basis"])
 
 
@@ -417,6 +422,13 @@ def write_asm_tables(dirpath, humans: list[Human], rad) -> None:
              f"        .equ    SOUND, 253",
              f"        .equ    G_SOUNDS, {GR.BLOCK['SOUNDS']}",
              f"        .equ    G_LEVEL, {GR.BLOCK['LEVEL']}",
+             f"        .equ    G_PHASE, {GR.BLOCK['PHASE']}",
+             f"        .equ    G_PHASE_T, {GR.BLOCK['PHASE_T']}",
+             f"        .equ    G_GONE, {GR.BLOCK['GONE']}",
+             f"        .equ    G_SHIFT, {GR.BLOCK['SHIFT']}",
+             f"        .equ    G_DEBRIS, {GR.BLOCK['DEBRIS']}",
+             f"        .equ    BEAMS, {GR.BEAMS}",
+             f"        .equ    DEBRIS_WHITE, {GR.DEBRIS_WHITE}",
              f"        .equ    TERRAIN, {GR.TERRAIN}",
              f"        .equ    NLAND, {len(GR.LAND_COLOURS)}",
              f"        .equ    FL_AIM, {_flight().BLOCK['AIM']}",

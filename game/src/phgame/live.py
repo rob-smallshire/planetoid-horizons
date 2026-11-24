@@ -36,11 +36,12 @@ def arm_dirpath() -> Path:
 
 def build_live(out_dirpath: Path, loops: int = 1, name: str = "live", extra_defines: dict | None = None,
                fly: bool = False, demo: bool = True, start_alt: float = FLY_START_ALT, quick: bool = False,
-               game=None) -> ArmBinary:
+               game=None, ship=None) -> ArmBinary:
     """The ARM program, rendering the orbit's poses ``loops`` times (0: for ever); with
     ``fly``, as many frames following the ship, flown by demo_keys (``demo``) or by the
     keys the host sends; the game as game_ref.new_game starts it (or ``game``, for the
-    tests), its levels quick (``quick``: a raider a mothership, for trying them out)."""
+    tests), its levels quick (``quick``: a raider a mothership, and Z X H the planet lost, for
+    trying them out); the ship as flight_ref.Ship.start puts it at start_alt (or ``ship``)."""
     g = Geometry.load(GEOMETRY_FILEPATH)
     places = LAYOUT.place(g)
     data_dirpath = out_dirpath / f"{name}-data"
@@ -55,7 +56,7 @@ def build_live(out_dirpath: Path, loops: int = 1, name: str = "live", extra_defi
         F.write_asm_tables(data_dirpath)
         from .radial_ref import Radial, blob_words
         import json
-        (data_dirpath / "live-flight.bin").write_bytes(words(F.block_words(F.Ship.start(alt=start_alt))))
+        (data_dirpath / "live-flight.bin").write_bytes(words(F.block_words(ship or F.Ship.start(alt=start_alt))))
         rad = Radial.from_geometry(json.loads(GEOMETRY_FILEPATH.read_text()))
         (data_dirpath / "live-radial.bin").write_bytes(words(blob_words(rad)))
         from . import sprites as SP
@@ -70,15 +71,18 @@ def build_live(out_dirpath: Path, loops: int = 1, name: str = "live", extra_defi
         HUD.write_asm_tables(data_dirpath, HUD.ms_centres(MS.build(doc)))
         world = GR.world_from(doc, g, rad, quick)
         GR.write_asm_tables(data_dirpath, world)
+        from . import debris_ref as DR
+        DR.write_asm_tables(data_dirpath, DR.segments(g))
         (data_dirpath / "live-game.bin").write_bytes(words(GR.block_words(game or GR.new_game(world))))
         sources += [arm_dirpath() / "flight.s", arm_dirpath() / "radial.s", arm_dirpath() / "sprite.s",
                     arm_dirpath() / "humans.s", arm_dirpath() / "motherships.s", arm_dirpath() / "game.s",
-                    arm_dirpath() / "hud.s"]
+                    arm_dirpath() / "hud.s", arm_dirpath() / "debris.s"]
         extra_defines = {**(extra_defines or {}), "FLY": 1, "FL_KEYS": F.BLOCK["KEYS"], "FL_RADIAL": F.BLOCK["RADIAL"],
                          "G_HUMANS": GR.BLOCK["HUMANS"], "G_DEAD": GR.BLOCK["DEAD"], "G_LIVES": GR.BLOCK["LIVES"],
                          "G_SHOWN": GR.BLOCK["SHOWN"], "G_HUD": GR.BLOCK["HUD"], "CTX_TOP": CTX["TOP"], "HUD_TOP": HUD.TOP_Y16,
                          "G_PHASE": GR.BLOCK["PHASE"], "PHASE_TALLY": GR.TALLY, "G_PRESENT": GR.BLOCK["PRESENT"],
-                         "CTX_LPTR": CTX["LPTR"],
+                         "CTX_LPTR": CTX["LPTR"], "CTX_FAR": CTX["FAR"], "G_GONE": GR.BLOCK["GONE"],
+                         "G_MSGEOM": GR.BLOCK["MSGEOM"], "MS_FAR": MS.FAR,
                          "KEY_THRUST": F.KEY_THRUST, "KEY_LEFT": F.KEY_LEFT, "KEY_RIGHT": F.KEY_RIGHT}
         if demo:
             extra_defines["DEMO"] = 1

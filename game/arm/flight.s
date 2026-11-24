@@ -6,11 +6,14 @@
 @ altitude, clearance and climb; the keys; the terrain's radius beneath the
 @ ship, looked up after the move (radial.s) when FL_RADIAL points to the
 @ index; then soft landing, and the altitude's change, FL_RATE), R11 = the
-@ quarter-squares table. Corrupts R0-R9.
+@ quarter-squares table. With FL_SPACE (the planetoid gone: the game sets
+@ it), the ceiling SPACE_MAX, the ground GONE_GROUND, the camera's clearance
+@ from 1.0 R. Corrupts R0-R9.
 @
 @ camera_pose: R12 -> the flight block, R10 = the renderer's context: writes
 @ the context's eye and basis (render.s CTX_EYE, CTX_BASIS), and the ship's
-@ view (FL_VIEW: flight_ref.view_step). Corrupts R0-R9.
+@ view (FL_VIEW: flight_ref.view_step); the pitch tilted up by FL_LIFT (the
+@ game's), PITCH_MIN at least. Corrupts R0-R9.
 @
 @ Products are of 16-bit numbers (qmul); a 1.28 vector times a 16-bit number
 @ is the sum of its 14-bit halves' products (scale28).
@@ -108,7 +111,10 @@ flight_tick:
         ldr     r1, =ALT_MIN
         cmp     r0, r1
         movlt   r0, r1
-        ldr     r1, =ALT_MAX
+        ldr     r1, [r12, #FL_SPACE]
+        cmp     r1, #0
+        ldreq   r1, =ALT_MAX
+        ldrne   r1, =SPACE_MAX
         cmp     r0, r1
         movgt   r0, r1
         str     r0, [r12, #FL_ALT]
@@ -178,7 +184,12 @@ flight_tick:
         stmia   r0, {r1, r2, r3}
         add     r0, r12, #FL_H
         stmia   r0, {r4, r5, r6}
-@ the ground beneath the ship, from the terrain index if there is one
+@ the ground beneath the ship, from the terrain index if there is one (none: GONE_GROUND in space)
+        ldr     r1, [r12, #FL_SPACE]
+        cmp     r1, #0
+        movne   r1, #GONE_GROUND
+        strne   r1, [r12, #FL_GROUND]
+        bne     5f
         ldr     r1, [r12, #FL_RADIAL]
         cmp     r1, #0
         beq     5f
@@ -247,6 +258,9 @@ flight_tick:
         ease    r4, r0, r5, 2, r1, r2, r3
         str     r4, [r12, #FL_CAM_ALT]
         ldr     r0, [r12, #FL_GROUND]
+        ldr     r1, [r12, #FL_SPACE]    @ (in space: from 1.0 R)
+        cmp     r1, #0
+        movne   r0, #8192
         sub     r0, r4, r0, lsl #4
         ldr     r4, [r12, #FL_CAM_CLEAR]
         ldr     r5, =EASE_CAM_CLEAR
@@ -386,6 +400,11 @@ camera_pose:
         ldr     r1, =CLIMB_TO_PITCH
         qmul    r0, r0, r1, r2, r3
         sub     r8, r8, r0, asr #13
+        ldr     r0, [r12, #FL_LIFT]     @ tilted up (the beams), to PITCH_MIN at most
+        sub     r8, r8, r0
+        ldr     r0, =PITCH_MIN
+        cmp     r8, r0
+        movlt   r8, r0
         add     r8, r8, #8192           @ its sine and cosine (tables from -0.5 rad, 1/64 apart)
         ldr     r0, =sin_table
         mov     r1, r8, lsr #8

@@ -65,6 +65,9 @@ MAX_CLIMB = round(0.25 * S * SUB / TICK_HZ)        # alt units a tick
 MAX_DESCENT = round(0.18 * S * SUB / TICK_HZ)
 CEILING = 1.65
 ALT_MIN, ALT_MAX = S * SUB, round(CEILING * S * SUB)  # 1.0 R, the ceiling
+SPACE_MAX = round(3.0 * S * SUB)                   # the ceiling in space (the planetoid gone: Ship.space)
+GONE_GROUND = S // 2                               # the ground then (the prototype's terrainR: 0.5 R)
+PITCH_MIN = -8191                                  # the pitch's least (sin_cos14's tables: -0.5 rad)
 SOFT_SPEED = round(0.05 * 65536)                   # rad/s, 2^-16: slower, touching down is landing
 # The aim (the beam's and reticle's tilt, -1 to 1 of its most, 1.14): eased towards the rate of
 # climb's share of its maximum (descent: of its maximum descent; 0 landed), slowly (AIM_LAG),
@@ -203,6 +206,9 @@ class Ship:
     rate: int = 0         # the altitude's change in the last tick (the camera pitches with it)
     landed: int = 0       # 1 while set down on the terrain (soft landing)
     aim: int = 0          # the beam's tilt, 1.14 of its most (eased: AIM_LAG)
+    space: int = 0        # the planetoid gone (the game sets it): the band 1.0-3.0 R, the ground
+                          # GONE_GROUND, the camera's clearance from 1.0 R
+    lift: int = 0         # the camera's tilt up (2^-14 rad; the game eases it: the prototype's G.lift)
 
     @classmethod
     def start(cls, u=(0.3, 0.8, 0.5), alt: float = 1.2) -> "Ship":
@@ -232,7 +238,7 @@ def tick(s: Ship, keys: int, ground) -> int:
     climb_cmd = (MAX_CLIMB if keys & KEY_UP else 0) - (MAX_DESCENT if keys & KEY_DOWN else 0)
     s.climb = ease(s.climb, climb_cmd, EASE_CLIMB)
     alt0 = s.alt
-    s.alt = min(ALT_MAX, max(ALT_MIN, s.alt + s.climb))
+    s.alt = min(SPACE_MAX if s.space else ALT_MAX, max(ALT_MIN, s.alt + s.climb))
     # turn about u, then advance along the great circle
     w = tuple(c << 14 for c in cross14(hi(s.u), hi(s.h)))  # u x h (its precision is the turn's)
     s.h = rotate28(s.h, w, m16(s.bank, TURN) >> 14)
@@ -243,7 +249,9 @@ def tick(s: Ship, keys: int, ground) -> int:
     d = dot28(s.u, h)                                    # h tangent to the new u, unit
     assert abs(d) < 1 << 15, d
     s.h = renormalise28(tuple(c - scale28(uc, d, 28) for c, uc in zip(h, s.u)))
-    if callable(ground):
+    if s.space:
+        ground = GONE_GROUND
+    elif callable(ground):
         ground = ground(hi(s.u))
     # soft landing: slow enough, touching the terrain sets the ship down on it
     s.landed = int(s.alt <= ground * SUB and abs(s.speed) < SOFT_SPEED)
@@ -261,7 +269,7 @@ def tick(s: Ship, keys: int, ground) -> int:
     s.aim = ease(s.aim, share, EASE_AIM, 1)
     # the camera's smoothed altitude, clearance and rate of climb
     s.cam_alt = ease(s.cam_alt, s.alt, EASE_CAM_ALT, 2)
-    s.cam_clear = ease(s.cam_clear, s.cam_alt - ground * SUB, EASE_CAM_CLEAR, 2)
+    s.cam_clear = ease(s.cam_clear, s.cam_alt - (S * SUB if s.space else ground * SUB), EASE_CAM_CLEAR, 2)
     s.cam_climb = ease(s.cam_climb, s.rate, EASE_CAM_CLIMB)
     return ground
 
@@ -298,6 +306,7 @@ def camera_pose(s: Ship) -> dict:
     as render_ref.project_edges takes a pose."""
     p, clear, back, lift = _placement(s)
     p -= m16(s.cam_climb, CLIMB_TO_PITCH) >> 13
+    p = max(PITCH_MIN, p - s.lift)
     sp, cp = sin_cos14(p)
     u, h = hi(s.u), hi(s.h)
     f = combine(h, cp, u, -sp)
@@ -318,8 +327,8 @@ def ship_pitch(s: Ship) -> int:
 # the flight block, as arm/flight.s keeps the ship (word offsets x 4)
 BLOCK = dict(U=0, H=12, ALT=24, SPEED=28, BANK=32, CLIMB=36, CAM_ALT=40, CAM_CLEAR=44, CAM_CLIMB=48,
              KEYS=52, GROUND=56, W=64, HR=76, UN=88, H2=100, RADIAL=112, RATE=116, LANDED=120,
-             LOWK=124, VIEW=128, AIM=132)         # (LOWK: camera_pose's scratch; VIEW: its view_step)
-BLOCK_BYTES = 136
+             LOWK=124, VIEW=128, AIM=132, SPACE=136, LIFT=140)  # (LOWK: camera_pose's scratch; VIEW: its view_step)
+BLOCK_BYTES = 144
 
 
 def block_words(s: Ship, keys: int = 0, ground: int = S, radial: int = 0) -> list[int]:
@@ -331,7 +340,7 @@ def block_words(s: Ship, keys: int = 0, ground: int = S, radial: int = 0) -> lis
     for name, v in (("ALT", s.alt), ("SPEED", s.speed), ("BANK", s.bank), ("CLIMB", s.climb),
                     ("CAM_ALT", s.cam_alt), ("CAM_CLEAR", s.cam_clear), ("CAM_CLIMB", s.cam_climb),
                     ("KEYS", keys), ("GROUND", ground), ("RATE", s.rate), ("LANDED", s.landed),
-                    ("AIM", s.aim)):
+                    ("AIM", s.aim), ("SPACE", s.space), ("LIFT", s.lift)):
         w[BLOCK[name] // 4] = v
     return w
 
@@ -340,13 +349,14 @@ def ship_from_words(w: list[int]) -> Ship:
     g = lambda name: w[BLOCK[name] // 4]
     return Ship(u=tuple(w[0:3]), h=tuple(w[3:6]), alt=g("ALT"), speed=g("SPEED"), bank=g("BANK"), climb=g("CLIMB"),
                 cam_alt=g("CAM_ALT"), cam_clear=g("CAM_CLEAR"), cam_climb=g("CAM_CLIMB"), rate=g("RATE"),
-                landed=g("LANDED"), aim=g("AIM"))
+                landed=g("LANDED"), aim=g("AIM"), space=g("SPACE"), lift=g("LIFT"))
 
 
 def write_asm_tables(dirpath) -> None:
     """flight-tables.s for arm/flight.s: the constants and tables above, so the two agree."""
     from pathlib import Path
     consts = dict(MAX_SPEED=MAX_SPEED, ACCEL=ACCEL, DRAG=DRAG, SPEED_TO_ANGLE=SPEED_TO_ANGLE, TURN=TURN,
+                  SPACE_MAX=SPACE_MAX, GONE_GROUND=GONE_GROUND, PITCH_MIN=PITCH_MIN,
                   MAX_CLIMB=MAX_CLIMB, MAX_DESCENT=MAX_DESCENT, ALT_MIN=ALT_MIN, ALT_MAX=ALT_MAX,
                   EASE_BANK=EASE_BANK, EASE_CLIMB=EASE_CLIMB, EASE_CAM_ALT=EASE_CAM_ALT,
                   EASE_CAM_CLEAR=EASE_CAM_CLEAR, EASE_CAM_CLIMB=EASE_CAM_CLIMB, CLIMB_TO_PITCH=CLIMB_TO_PITCH,

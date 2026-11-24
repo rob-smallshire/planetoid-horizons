@@ -6,9 +6,11 @@
 @
 @ tally_sprites: R9 -> the sprite list, R8 -> the game's block: the tally's
 @ sprites onto it, as objects_ref.tally_sprites. Corrupts R0-R8, R12.
+@
+@ space_text_sprites: the battle in space's words (below).
 
         .include "hud-tables.s"
-        .include "game-tables.s"        @ (the game's block and constants)
+        .include "game-equates.s"        @ (the game's block and constants)
 
         .equ    FL_U, 0
         .equ    FL_H, 12
@@ -32,7 +34,7 @@
         .equ    HU_K, 16
 
         .text
-        .global hud_lines, tally_sprites
+        .global hud_lines, tally_sprites, space_text_sprites
 
         .macro  qmul rd, ra, rb, t1, t2
         add     \t1, \ra, \rb
@@ -64,14 +66,32 @@ hud_lines:
         str     r7, [r0, #HU_FLIGHT]
         mvn     r1, #0
         str     r1, [r0, #HU_COLOUR]    @ (no colour yet: the first item has a marker)
-        ldr     r4, =h_static           @ the rule, the ellipse, the scale and its ticks
-        mov     r5, #NSTATIC
+        ldr     r0, [r8, #G_GONE]       @ the rule, the ellipse, the scale and its ticks
+        cmp     r0, #0                  @ (in space, its space scale's)
+        ldreq   r4, =h_static
+        moveq   r5, #NSTATIC
+        ldrne   r4, =h_static_space
+        movne   r5, #NSTATIC_SPACE
 1:      ldr     r1, [r4], #4
         mov     r0, #BLUE
         bl      item
         subs    r5, r5, #1
         bne     1b
-        ldr     r0, =hu                 @ the terrain beneath the ship
+        ldr     r0, =hu
+        ldr     r8, [r0, #HU_GAME]
+        ldr     r0, [r8, #G_GONE]
+        cmp     r0, #0
+        beq     0f
+        ldr     r1, =((ALT_X - 2) | (MS_TICK_ROW << 8) | ((ALT_X - 1) << 16) | (MS_TICK_ROW << 24))
+        mov     r0, #MAGENTA            @ the motherships' height
+        bl      item
+        ldr     r0, =hu                 @ the ship's marker, white (no terrain, no warning)
+        ldr     r7, [r0, #HU_FLIGHT]
+        mov     r6, #WHITE
+        ldr     r0, [r7, #FL_ALT]
+        bl      space_row
+        b       3f
+0:      ldr     r0, =hu                 @ the terrain beneath the ship
         ldr     r7, [r0, #HU_FLIGHT]
         ldr     r0, [r7, #FL_GROUND]
         mov     r0, r0, lsl #4
@@ -99,7 +119,7 @@ hud_lines:
         movne   r6, #RED
 2:      ldr     r0, [r7, #FL_ALT]
         bl      row_of
-        mov     r9, r0                  @ yc
+3:      mov     r9, r0                  @ yc
         mov     r1, #136                @ (136, yc, 137, yc)
         orr     r1, r1, r9, lsl #8
         orr     r1, r1, #137 << 16
@@ -250,6 +270,9 @@ hud_lines:
         blo     14b
         cmp     r0, #0
         bne     13f
+        ldr     r0, [r8, #G_PHASE]      @ (but in the battle in space)
+        cmp     r0, #SPACE
+        beq     13f
         ldr     r0, =h_lost
         mov     r1, #58
         mov     r2, #140
@@ -325,6 +348,19 @@ row_of:
         rsb     r0, r0, #ALT_BOT
         mov     pc, r14
 
+@ R0 = a height (A16) -> R0 = its altimeter row in space (hud_ref.space_row:
+@ 0.0-3.0 R, 1024 world units a row). Corrupts R1.
+space_row:
+        cmp     r0, #0
+        movlt   r0, #0
+        cmp     r0, #3 << 17
+        movgt   r0, #3 << 17
+        mov     r0, r0, asr #4
+        add     r0, r0, #512
+        mov     r0, r0, asr #10
+        rsb     r0, r0, #ALT_BOT
+        mov     pc, r14
+
 @ -> EQ if the ship flies (not dead, lives left). R8 -> the game. Corrupts R1.
 flying:
         ldr     r1, [r8, #G_DEAD]
@@ -373,9 +409,13 @@ contacts:
         ldr     r0, =hu
         mov     r1, #0
         str     r1, [r0, #HU_N]
-        ldr     r4, =h_ships            @ the motherships present
+        ldr     r4, =hu                 @ the motherships present (their centres: the game's)
+        ldr     r4, [r4, #HU_GAME]
+        add     r4, r4, #G_SHIPS
+        add     r4, r4, #28
         mov     r5, #0
-1:      ldmia   r4!, {r0, r1, r2}
+1:      ldmia   r4, {r0, r1, r2}
+        add     r4, r4, #40
         ldr     r3, =hu
         ldr     r3, [r3, #HU_GAME]
         add     r3, r3, #G_PRESENT
@@ -563,16 +603,23 @@ contact:
         bl      isqrt
         mov     r6, r0
         add     r7, r6, r7              @ den = r + pu
+        mov     r0, #14                 @ (over 32767, in space far out: all halved)
+        cmp     r7, #0x8000
+        movhs   r7, r7, asr #1
+        movhs   r0, #15
+        str     r0, [r9, #12]
         add     r8, r8, #24             @ x16 = CX 16 + idiv(-(p . left >> 14) AX16, den)
         dot28   r0, r9, r8, r1, r2, r3, r4
-        mov     r0, r0, asr #14
+        ldr     r1, [r9, #12]
+        mov     r0, r0, asr r1
         rsb     r0, r0, #0
         mov     r1, #AX16
         bl      sdiv_scaled
         add     r5, r0, #CX * 16
         ldr     r8, =hf + 12            @ y16 = CY 16 - idiv((p . h >> 14) BY16, den)
         dot28   r0, r9, r8, r1, r2, r3, r4
-        mov     r0, r0, asr #14
+        ldr     r1, [r9, #12]
+        mov     r0, r0, asr r1
         mov     r1, #BY16
         bl      sdiv_scaled
         rsb     r0, r0, #CY * 16
@@ -651,6 +698,47 @@ tally_sprites:
         addeq   r5, r5, #MAN_DY
         b       1b
 
+@ space_text_sprites: R9 -> the sprite list, R8 -> the game's block, R7 -> the
+@ flight block: the battle in space's words, as objects_ref.text_sprites:
+@ DESTROY THE MOTHERSHIPS for its first DESTROY_FRAMES, TRACTOR FIELD blinking
+@ at the band's edges; while the list has room. Corrupts R0-R3, R12.
+space_text_sprites:
+        stmfd   r13!, {r14}
+        ldr     r0, [r8, #G_PHASE]
+        cmp     r0, #SPACE
+        ldmnefd r13!, {pc}
+        ldr     r0, [r8, #G_PHASE_T]
+        cmp     r0, #DESTROY_FRAMES
+        bge     1f
+        mov     r0, #TEXT_FIRST
+        mov     r1, #TEXT0_X
+        mov     r2, #TEXT0_Y
+        bl      st_put
+        mov     r0, #TEXT_FIRST + 1
+        mov     r1, #TEXT1_X
+        mov     r2, #TEXT1_Y
+        bl      st_put
+1:      ldr     r0, [r8, #G_FRAME]
+        tst     r0, #4
+        ldmeqfd r13!, {pc}
+        ldr     r0, [r7, #FL_ALT]
+        ldr     r1, =TRACTOR_HI
+        cmp     r0, r1
+        bge     2f
+        ldr     r1, =TRACTOR_LO
+        cmp     r0, r1
+        ldmgtfd r13!, {pc}
+2:      mov     r0, #TEXT_FIRST + 2
+        mov     r1, #TEXT2_X
+        mov     r2, #TEXT2_Y
+        bl      st_put
+        ldmfd   r13!, {pc}
+st_put:                                 @ (t_put, if the list has room)
+        ldr     r3, [r9]
+        cmp     r3, #MAX_SPRITES
+        movhs   pc, r14
+        b       t_put
+
 @ R0 -> a word's (sprite, x, y): t_put. Corrupts R0-R3, R12.
 t_word:
         mov     r3, r0
@@ -713,6 +801,6 @@ h_foe_ranks:                            @ each foe kind's rank: bombers magenta,
         .align  2
 hu:     .space  20
 hf:     .space  36                      @ the ship's u, h, left
-hp:     .space  12
+hp:     .space  16                      @ a contact's point, its products' shift
 hc:     .space  16 * 64                 @ the contacts: key, x16, hgt, colour
 hstr:   .space  8

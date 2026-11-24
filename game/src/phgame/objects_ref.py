@@ -26,6 +26,10 @@ As the prototype (docs/gameplay.md):
 * At most OBJECT_ROOM sprites (the humans' on the ground first, then the moving objects in
   order; MAX_SPRITES less the ship's and the reticle's): those beyond are not drawn (nor seen).
 
+With the planetoid gone (game_ref's gone: pose["far"], set_top), nothing hides anything, and
+nothing farther than motherships_ref.FAR from the eye (a coordinate) is drawn (humans_ref.to_camera:
+the products stay in 16 bits); the battle's words are sprites (text_sprites).
+
 Hidden or not: the segment from the eye to the object's point (a raider's centre, a
 human's point TEST_UP above its feet) against the core (the segment's point nearest the
 centre: inside the core's inscribed sphere, or beneath every core plane of its cell), then
@@ -93,7 +97,13 @@ def core_hides_point(rad, e, p) -> bool:
     return all(HR.plane_value(rad.core_m[k], x) < HR.ONE for k in rad.cells_core[cell(rad, x)])
 
 
-def visible_point(rad, pose: dict, p, x16: int, y16: int, boxes: dict) -> bool:
+def visible_point(rad, pose: dict, p, x16: int, y16: int, boxes) -> bool:
+    """Does the terrain leave p in sight? (boxes: the pyramids' screen boxes, or a Boxes to make
+    them; with the planetoid gone, pose["far"], nothing hides anything.)"""
+    if pose.get("far"):
+        return True
+    if isinstance(boxes, Boxes):
+        boxes = boxes.get()
     e = pose["eye"]
     if core_hides_point(rad, e, p):
         return False
@@ -268,14 +278,14 @@ def frame_sprites(g, rad, pose: dict, humans: list, game, sprites, ship=None, zs
     sight and the moving objects in sight, far to near (a stable sort by depth, the humans
     first; at most OBJECT_ROOM), then the ship (ship: its sprite, or None). Sets game.seen:
     the raiders and foes drawn."""
-    set_top(g, game)
+    set_top(g, game, pose)
     boxes = boxes or Boxes(g, pose)
     pairs = HR.frame_humans(g, rad, pose, humans, sprites, hz, states=game.humans, with_depth=True)
     game.seen = [0] * GR.NSEEN
     for depth, sprite, p, x16, y16, k in object_candidates(g, pose, game, sprites, zs):
         if len(pairs) >= OBJECT_ROOM:
             break
-        if visible_point(rad, pose, p, x16, y16, boxes.get()):
+        if visible_point(rad, pose, p, x16, y16, boxes):
             pairs.append((depth, sprite))
             if k >= 0:
                 game.seen[k] = 1
@@ -319,7 +329,7 @@ def cross_lines(g, rad, pose: dict, ship, ground: int, boxes: Boxes) -> list:
     if not HR.in_view(g, tc):
         return []
     px16, py16, _ = project_point(g, tc)
-    if not visible_point(rad, pose, top, px16, py16, boxes.get()):
+    if not visible_point(rad, pose, top, px16, py16, boxes):
         return []
     x, y = (at[0] + 8) >> 4, (at[1] + 8) >> 4
     if not (1 <= x <= 158 and HR.SP.PLAYFIELD_TOP + 2 <= y <= 253):
@@ -423,7 +433,7 @@ def visible_raiders(g, rad, pose: dict, game, sprites, zs: int, boxes) -> list:
     out = []
     for depth, sp, p, x16, y16, _ in object_candidates(g, pose, game, sprites, zs):
         if RAIDER_FIRST <= sp[2] < RAIDER_FIRST + 5 * RAIDER_STEPS and visible_point(rad, pose, p, x16, y16,
-                                                                                       boxes.get()):
+                                                                                       boxes):
             out.append((*sp, p))
     return out
 
@@ -459,29 +469,61 @@ def bracket_lines(g, rad, pose: dict, game, ship, sprites, boxes) -> list:
 
 
 def frame_lines(g, rad, pose: dict, ships: list, game, ship, ground: int, boxes: Boxes | None = None,
-                cap: int | None = 254, sprites=None) -> list:
+                cap: int | None = 254, sprites=None, segs=None) -> list:
     """All the frame's lines as sent (at most cap): the terrain's, the motherships' present
-    (yellow, green), the ground cross (cyan, while the ship flies), the laser's beam, the
+    (yellow, green; their octahedra the game's, game.ms_geom: ships unused), their great beams
+    (debris_ref.beam_lines), the ground cross (cyan, while the ship flies), the laser's beam, the
     tractor beam (cyan), the particles, each colour group after a colour marker; then the
     HUD's (hud_ref), while it shows, the terrain then clipped below it; then the palette's
     (palette_lines) and the sounds. In the tally, only the HUD's, the palette's and the
-    sounds (its words and numbers are sprites: tally_sprites)."""
+    sounds (its words and numbers are sprites: tally_sprites). With the planetoid gone, no
+    terrain (nothing hides anything) and no ground cross, but the debris (debris_ref: segs,
+    its table), after the HUD, in the terrain's colour, as many lines as leave room for the
+    palette's and the sounds."""
+    from . import debris_ref as DR
     from . import hud_ref as HUD
     from . import motherships_ref as MS
-    from .render_ref import render_frame
-    set_top(g, game)
-    hud = HUD.marked_items(HUD.hud_items(game, ship, ground, HUD.ms_centres(ships))) if game.hud else []
+    from .render_ref import Y_MAX, render_frame
+    set_top(g, game, pose)
+    hud = HUD.marked_items(HUD.hud_items(game, ship, ground)) if game.hud else []
+    tail = palette_lines(game) + sound_lines(game)
     if game.phase == GR.TALLY:
-        return (hud + palette_lines(game) + sound_lines(game))[:cap]
+        return (hud + tail)[:cap]
     boxes = boxes or Boxes(g, pose)
     skyline = []
-    terrain = render_frame(g, pose, skyline=skyline)
-    yellow, green = MS.frame_lines(g, pose, ships, skyline, game.present)
-    cross = cross_lines(g, rad, pose, ship, ground, boxes) if GR.flying(game) else []
-    groups = ([(MS.YELLOW, yellow), (MS.GREEN, green), (GR.CYAN, cross), laser_lines(g, pose, game),
-               (GR.CYAN, tractor_lines(g, pose, game, ship))] + particle_lines(g, pose, game)
+    if game.gone:
+        terrain, skyline = [], [Y_MAX] * 160
+    else:
+        terrain = render_frame(g, pose, skyline=skyline)
+    yellow, green = MS.frame_lines(g, pose, [MS.from_geom(w) for w in game.ms_geom], skyline, game.present)
+    cross = cross_lines(g, rad, pose, ship, ground, boxes) if GR.flying(game) and not game.gone else []
+    groups = ([(MS.YELLOW, yellow), (MS.GREEN, green), DR.beam_lines(g, pose, game), (GR.CYAN, cross),
+               laser_lines(g, pose, game), (GR.CYAN, tractor_lines(g, pose, game, ship))]
+              + particle_lines(g, pose, game)
               + bracket_lines(g, rad, pose, game, ship, sprites or HR.SP.game_sprites(), boxes))
-    return (terrain + MS.marked(groups) + hud + palette_lines(game) + sound_lines(game))[:cap]
+    out = terrain + MS.marked(groups) + hud
+    if game.debris:
+        room = None if cap is None else cap - len(out) - 1 - len(tail)
+        if room is None or room > 0:
+            segs = segs if segs is not None else DR.segments(g)
+            out += MS.marked([(GR.TERRAIN, DR.debris_lines(g, pose, game, segs, room))])
+    return (out + tail)[:cap]
+
+
+def text_sprites(game, ship, drawn: int) -> list:
+    """The battle in space's words, (left, top, n): DESTROY THE MOTHERSHIPS for its first
+    DESTROY_FRAMES; TRACTOR FIELD, blinking (frame bit 2), while the ship is at the band's edges
+    (within TRACTOR_EDGE); if the list (MAX_SPRITES) has room."""
+    from . import flight_ref as F
+    out = []
+    if game.phase != GR.SPACE:
+        return out
+    if game.phase_t < GR.DESTROY_FRAMES:
+        out += [(*HR.SP.TEXT_AT[0], HR.SP.TEXT_FIRST), (*HR.SP.TEXT_AT[1], HR.SP.TEXT_FIRST + 1)]
+    if ship is not None and game.frame & 4 and (ship.alt >= F.SPACE_MAX - GR.TRACTOR_EDGE
+                                                 or ship.alt <= F.ALT_MIN + GR.TRACTOR_EDGE):
+        out.append((*HR.SP.TEXT_AT[2], HR.SP.TEXT_FIRST + 2))
+    return out[:max(0, HR.SP.MAX_SPRITES - drawn)]
 
 
 TALLY_ROW, BONUS_ROW = 96, 120  # the tally's (Planetoid's text rows 12 and 15)
@@ -548,7 +590,11 @@ def shrapnel_sprites(g, pose: dict, game, sprites, drawn: int) -> list:
     return out
 
 
-def set_top(g, game) -> None:
-    """The screen's top for the frame: below the HUD while it shows (render_ref's g.top)."""
+def set_top(g, game, pose: dict | None = None) -> None:
+    """The screen's top for the frame: below the HUD while it shows (render_ref's g.top); and,
+    the planetoid gone, the far cull (pose["far"]: motherships_ref.FAR; render's CTX_FAR)."""
     from . import hud_ref as HUD
+    from . import motherships_ref as MS
     g.top = HUD.TOP_Y16 if game.hud else 0
+    if pose is not None:
+        pose["far"] = MS.FAR if game.gone else 0

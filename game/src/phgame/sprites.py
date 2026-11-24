@@ -109,12 +109,40 @@ def game_sprites(data: dict | None = None) -> list[Sprite]:
     popups' 2 (85, 86: 250, 500), the shrapnel's block (87: Planetoid's imgShrapnel, 2 x 4,
     in METAL), the aiming reticle (88), the tally's (89-102: tally_sprites), the raiders'
     bullet (103: Planetoid's imgKugel; the mines' too), Planetoid's bomber, pod, swarmer and
-    baiter in three size steps each (104-115: foe_sprites)."""
+    baiter in three size steps each (104-115: foe_sprites), the battle in space's words (116-118:
+    DESTROY THE, MOTHERSHIPS, TRACTOR FIELD: text_sprites)."""
     data = data or load()
     return (ship_sprites(data) + [trimmed(data["human"][k][r]) for k in range(3) for r in range(ROTATIONS)]
             + [trimmed(data["raider"][k][r]) for k in range(5) for r in range(ROTATIONS)] + popup_sprites()
             + [Sprite(2, 4, 1, 2, [[METAL] * 2] * 4)] + [reticle()] + tally_sprites() + [bullet()]
-            + foe_sprites())
+            + foe_sprites() + text_sprites())
+
+
+# The prototype's HUD font (game.js FONT: 3 x 5, a pixel's gap between letters), for the words of the
+# battle in space, drawn as sprites (no lines: the frame's are few)
+TEXT_FONT = {
+    'A': '010101111101101', 'C': '111100100100111', 'D': '110101101101110', 'E': '111100110100111',
+    'F': '111100110100100', 'H': '101101111101101', 'I': '111010010010111', 'L': '100100100100111',
+    'M': '101111111101101', 'O': '111101101101111', 'P': '111101111100100', 'R': '110101110101101',
+    'S': '111100111001111', 'T': '111010010010010', 'Y': '101101010010010', ' ': '000000000000000',
+}
+TEXTS = (("DESTROY THE", 12), ("MOTHERSHIPS", 12), ("TRACTOR FIELD", 5))   # the flashing colour; magenta
+TEXT_AT = ((34, 140), (82, 140), (54, 150))     # their top left (the prototype's: DESTROY THE MOTHERSHIPS
+                                                # in two, the host's sprites being 62 pixels wide at most)
+
+
+def text_sprites() -> list[Sprite]:
+    """The battle's words, each a sprite in its colour, anchored at its top left."""
+    out = []
+    for text, colour in TEXTS:
+        rows = [[0] * (4 * len(text) - 1) for _ in range(5)]
+        for k, ch in enumerate(text):
+            for j in range(5):
+                for i in range(3):
+                    if TEXT_FONT[ch][3 * j + i] == "1":
+                        rows[j][4 * k + i] = colour
+        out.append(trimmed({"w": len(rows[0]), "h": 5, "ax": 0, "ay": 0, "px": rows}))
+    return out
 
 
 # Acornsoft Planetoid's other enemies, at its size (e00.asm imgBomber, imgPod, imgSwarmer, imgBaiter,
@@ -228,6 +256,7 @@ TALLY_DIGITS = TALLY_FIRST + 3  # its digits 0-9,
 TALLY_MAN = TALLY_DIGITS + 10   # its humanoid
 BULLET_SPRITE = TALLY_MAN + 1   # the raiders' bullet (and the mines)
 FOE_FIRST = BULLET_SPRITE + 1   # the bomber's, pod's, swarmer's, baiter's (game_ref's kinds 1-4), 3 steps each
+TEXT_FIRST = FOE_FIRST + 12     # DESTROY THE, MOTHERSHIPS, TRACTOR FIELD
 MAX_SPRITES = 64                # a frame's sprites, at most (live.s sprites, host/hframe.asm)
 
 
@@ -263,7 +292,8 @@ def host_files(sprites: list[Sprite], address: int = LOAD_ADDRESS) -> list[bytes
     for sp in sprites:
         for parity in (0, 1):
             wb, masks, data = variant(sp, parity)
-            assert len(masks) <= 256  # the host indexes a variant's bytes with X
+            assert len(masks) <= 256  # the host indexes a variant's bytes with X,
+            assert wb <= 32           # and a row's with Y, 8 a byte
             if len(files[-1]) + 2 * len(masks) > BANK_BYTES:
                 files.append(bytearray())
             assert len(files) <= len(BANKS), "the sprites overflow sideways RAM"

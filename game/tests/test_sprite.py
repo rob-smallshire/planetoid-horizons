@@ -31,6 +31,7 @@ def test_sprites_draw_exactly(cpu, capsys):
     cycles = []
     for n, sp in enumerate(sprites):
         for left, top in ((40, 100), (41, 100), (80, 101 + n % 7), (17, 32), (150 - sp.w, 255 - sp.h)):
+            left = min(left, 160 - sp.w - (left & 1))      # (wholly on the screen: the battle's words are wide)
             background = [rng.randrange(256) for _ in range(0x5000)]
             c.mem[0x3000:0x8000] = background
             want = mode2_pixels(c.mem)

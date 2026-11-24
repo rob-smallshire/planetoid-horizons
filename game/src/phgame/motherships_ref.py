@@ -76,6 +76,53 @@ def build(doc: dict) -> list[Mothership]:
     return out
 
 
+VERTEX_AXES = (0, 1, 2, 3, 4, 5)      # each vertex's axis: u, -u, e1, e2, -e1, -e2 (verts' order)
+FACE_K = round((1 << 14) / math.sqrt(3))  # a face's normal: its three vertices' axes summed, over sqrt 3
+
+
+def build_int(d) -> Mothership:
+    """A mothership at a station chosen in play (direction d, 1.14, unit: game_ref.planet_lost),
+    in integers, as the ARM builds it (motherships.s ms_build): as build, its middle's tangents
+    u x ref (ref z, or x near the poles), normalised, and u x e1; a face's normal its vertices'
+    axes summed times FACE_K, its offset the normal's value at its first vertex."""
+    from .game_ref import idiv, isqrt
+    u = tuple(d)
+    ref = (0, 0, 1 << 14) if abs(u[2]) < NEAR_POLE else (1 << 14, 0, 0)
+    e1 = cross14(u, ref)
+    n = isqrt(sum(m16(c, c) for c in e1))
+    e1 = tuple(idiv(c << 14, n, 15) for c in e1)
+    e2 = cross14(u, e1)
+    axes = [u, tuple(-c for c in u), e1, e2, tuple(-c for c in e1), tuple(-c for c in e2)]
+    c = [m16(x, MS_RADIUS) >> 14 for x in u]
+    verts = [tuple(ci + (m16(a, MS_HALF) >> 14) for ci, a in zip(c, ax)) for ax in axes]
+    faces = []
+    for a, b, cc in FACES:
+        n14 = tuple(m16(axes[a][k] + axes[b][k] + axes[cc][k], FACE_K) >> 14 for k in range(3))
+        faces.append((n14, plane_value(n14, verts[a])))
+    return Mothership(verts, faces)
+
+
+NEAR_POLE = round(0.9 * (1 << 14))
+
+
+def cross14(a, b) -> tuple:
+    return ((m16(a[1], b[2]) - m16(a[2], b[1])) >> 14, (m16(a[2], b[0]) - m16(a[0], b[2])) >> 14,
+            (m16(a[0], b[1]) - m16(a[1], b[0])) >> 14)
+
+
+def geom_words(ms: Mothership) -> list[int]:
+    """A mothership's octahedron as motherships.s keeps it (its ms_table entry, and the game's
+    block's): its 6 vertices, its 8 faces (normal, offset), its centre."""
+    return ([c for v in ms.verts for c in v] + [c for n, off in ms.faces for c in (*n, off)]
+            + [(a + b) // 2 for a, b in zip(ms.verts[0], ms.verts[1])])
+
+
+def from_geom(w: list[int]) -> Mothership:
+    """geom_words' inverse."""
+    return Mothership([tuple(w[3 * k:3 * k + 3]) for k in range(6)],
+                      [(tuple(w[18 + 4 * k:21 + 4 * k]), w[21 + 4 * k]) for k in range(8)])
+
+
 def cross(a, b):
     return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 
@@ -93,16 +140,29 @@ def fronts(ms: Mothership, eye) -> list[bool]:
     return [plane_value(n, eye) > offset for n, offset in ms.faces]
 
 
+FAR = round(2.25 * S)            # beyond this from the eye (a coordinate), nothing is drawn while the
+                                 # planetoid is gone (render's CTX_FAR): the products stay in 16 bits
+
+
+def far_away(pose: dict, p, margin: int = 0) -> bool:
+    """With the planetoid gone (pose["far"]), is p (world units) farther than FAR less margin
+    from the eye, a coordinate?"""
+    return bool(pose.get("far")) and any(abs(a - b) > FAR - margin for a, b in zip(p, pose["eye"]))
+
+
 def frame_lines(g, pose: dict, ships: list[Mothership], skyline: list[int], present=None) -> tuple[list, list]:
     """The motherships' lines for a frame, given the terrain's finished skyline (Y16 a
     column): (yellow lines, green lines), each (x0, y0, x1, y1) in pixels; only those present
-    (present: a flag each, game_ref's Game.present; None: all)."""
-    front = [fronts(ms, pose["eye"]) for ms in ships]
-    cam = [[to_camera(pose, v) for v in ms.verts] for ms in ships]
+    (present: a flag each, game_ref's Game.present; None: all), and (the planetoid gone) not
+    far away (its centre within FAR less its half-height of the eye)."""
+    shown = [(present is None or present[s]) and not far_away(pose, centre(ms), MS_HALF)
+             for s, ms in enumerate(ships)]
+    front = [fronts(ms, pose["eye"]) if shown[s] else [] for s, ms in enumerate(ships)]
+    cam = [[to_camera(pose, v) for v in ms.verts] if shown[s] else [] for s, ms in enumerate(ships)]
     out = {YELLOW: [], GREEN: []}
     for colour in (YELLOW, GREEN):
         for s in range(len(ships)):
-            if present is not None and not present[s]:
+            if not shown[s]:
                 continue
             for a, b, fa, fb, c in EDGES:
                 if c != colour or not (front[s][fa] or front[s][fb]):
@@ -121,6 +181,10 @@ def frame_lines(g, pose: dict, ships: list[Mothership], skyline: list[int], pres
                 if run is not None:
                     out[colour].append(line(run))
     return out[YELLOW], out[GREEN]
+
+
+def centre(ms: Mothership) -> tuple:
+    return tuple((a + b) // 2 for a, b in zip(ms.verts[0], ms.verts[1]))
 
 
 def line(run) -> tuple[int, int, int, int]:

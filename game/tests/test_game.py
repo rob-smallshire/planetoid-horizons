@@ -778,6 +778,73 @@ def scenario_restore(rad, w):
     return g, s, lambda f: 0
 
 
+def scenario_planet_lost(rad, w):
+    """Quick level 2, the ship flying the demo route and firing now and then: Z X H (the quick
+    disc's key) loses every human: the motherships warp ahead of the ship and fire their beams
+    (the camera tilting up), the planetoid breaks up, and the battle in space: the ship climbs
+    to the band's ceiling and back down, the motherships' escorts launch, swarm and shoot."""
+    from phgame import flight_ref as F
+    from phgame.live import demo_keys
+    g = GR.new_game(w)
+    GR.start_level(g, w, 2)
+    s = F.Ship.start(alt=1.25)
+
+    def keys(f):
+        k = (demo_keys(2 * f) if f > 200 else 0) | (GR.KEY_FIRE if f % 90 < 20 else 0)
+        if f in (40, 41):
+            k = GR.KEY_BOTH | GR.KEY_HUD
+        if 150 <= f < 300:
+            k |= F.KEY_UP
+        elif 420 <= f < 480:
+            k |= F.KEY_DOWN
+        return k
+    return g, s, keys
+
+
+scenario_planet_lost.quick = True
+scenario_planet_lost.frames = 900
+scenario_planet_lost.seen = lambda f: [1] * GR.NSEEN
+
+
+def battle_setup(w, left=(2, 1, 0)):
+    """Level 2 in space: two motherships, their lower apexes both on the ship's beam (0.30 and 0.46
+    R along it: the ship hovering at 1.82 R), each SPACE_HP hits from destruction, with left
+    raiders to launch as escorts (soon)."""
+    import math
+    from phgame import flight_ref as F
+    g = GR.new_game(w)
+    GR.start_level(g, w, 2)
+    for i in range(GR.NHUMANS):
+        g.humans[i] = GR.LOST
+    g.phase, g.phase_t, g.gone, g.debris = GR.SPACE, 0, 1, 200
+    g.present, g.hp, g.left, g.spawn = [1, 1, 0], [GR.SPACE_HP, GR.SPACE_HP, 0], list(left), [20, 60, 0]
+    s = F.Ship.start(alt=1.818)
+    s.space = 1
+    u = [c / (1 << 28) for c in s.u]
+    h = [c / (1 << 28) for c in s.h]
+    sn, cs = math.sin(math.radians(12)), math.cos(math.radians(12))
+    a = s.alt / GR.A16
+    for m, length in ((0, 0.301), (1, 0.455)):
+        p = [a * uc + length * (cs * hc - sn * uc) for uc, hc in zip(u, h)]
+        n = math.sqrt(sum(c * c for c in p))
+        GR.place_ship(g, m, tuple(round(c / n * (1 << 14)) for c in p))
+    return g, s
+
+
+def scenario_battle(rad, w):
+    """The battle in space: the ship hovering, the laser held, two motherships' apexes on its
+    beam: hit after hit (each a burst), the nearer destroyed (2000), then the farther; their
+    escorts about meanwhile; won: the tally (none to count), then level 3 on a new planetoid (its
+    humans back, the next colour), the ship back in the planetoid's band."""
+    from phgame import flight_ref as F
+    g, s = battle_setup(w)
+    g.invuln = GR.INVULN_FRAMES * 20                   # (the escorts' bullets: not yet)
+    return g, s, lambda f: GR.KEY_FIRE if f < 400 else 0
+
+
+scenario_battle.frames = 700
+
+
 def shot_events(g: GR.Game, w, before: list, score: int, dead: int) -> set:
     """What the frame did to the bullets (before: their slots before it): ("shot", level, by
     a raider seen), ("foe shot", by a foe seen), ("hit",), ("expired",), ("terrain",),
@@ -809,7 +876,8 @@ def shot_events(g: GR.Game, w, before: list, score: int, dead: int) -> set:
 
 @pytest.mark.parametrize("scenario", [scenario_play, scenario_collide, scenario_rescue, scenario_shoot,
                                       scenario_levels, scenario_restore, scenario_fire, scenario_flak,
-                                      scenario_bombers, scenario_pods, scenario_baiters])
+                                      scenario_bombers, scenario_pods, scenario_baiters, scenario_planet_lost,
+                                      scenario_battle])
 def test_scenarios(scenario):
     """The scenarios do what they are for, in the reference."""
     from phgame import flight_ref as F
@@ -825,6 +893,7 @@ def test_scenarios(scenario):
         if hasattr(scenario, "seen"):
             g.seen = scenario.seen(f + 1)
         before, score, dead = [list(b) for b in g.shots], g.score, g.dead
+        hp = list(g.hp)
         mines = [list(m) for m in g.mines]
         GR.game_frame(g, w, s, ground, keys(f))
         seen |= shot_events(g, w, before, score, dead)
@@ -840,6 +909,9 @@ def test_scenarios(scenario):
         seen |= {("sweep", f[13] != 0) for f in g.foes if f[0] == GR.BAITER}
         if any(m0[3] > 1 and m1[3] == 0 for m0, m1 in zip(mines, g.mines)):
             seen.add(("mine hit",))
+        seen |= {("ms hit", m, g.hp[m]) for m in range(3) if g.hp[m] < hp[m]}
+        seen |= {("escort", r.state == GR.ESCORT) for r in g.raiders if r.state != GR.FREE}
+        seen |= {("space", s.space, s.alt >= F.SPACE_MAX)} | {("lift", s.lift > GR.LIFT * 9 // 10)}
         assert all(m[3] <= GR.MINE_LIFE for m in g.mines) and sum(f[0] == GR.BAITER for f in g.foes) <= 3
     fired = {e for e in seen if e[0] == "shot"}
     assert all(by_seen for _, by_seen in {e for e in seen if e[0] == "foe shot"})
@@ -859,6 +931,16 @@ def test_scenarios(scenario):
         assert g.score >= 1000 and g.lives < GR.LIVES
     elif scenario is scenario_baiters:
         assert {("foe", GR.BAITER), ("sweep", True), ("foe shot", True)} <= seen and g.score >= 150, (g.score, seen)
+    elif scenario is scenario_planet_lost:
+        assert {("level", 2, p) for p in (GR.ATTACK, GR.BEAMS, GR.SHATTER, GR.SPACE)} <= seen, seen
+        assert {("lift", True), ("space", 1, True), ("escort", True)} <= seen, seen
+        assert g.gone and g.phase == GR.SPACE and g.shift == 0
+        assert any(e[0] == "shot" for e in seen), seen        # (the escorts fire)
+    elif scenario is scenario_battle:
+        assert {("ms hit", 0, 0), ("ms hit", 1, 0), ("level", 2, GR.TALLY), ("level", 3, GR.ATTACK)} <= seen, seen
+        assert g.level == 3 and g.shift == 1 and not g.gone and sum(h != GR.LOST for h in g.humans) >= 20
+        assert g.score >= 2 * GR.SCORE_MOTHERSHIP and s.alt <= F.ALT_MAX and not s.space
+        assert dict(GR.palette(g))[GR.TERRAIN] == GR.GREEN_C
     elif scenario is scenario_restore:
         assert {("level", 4, GR.TALLY), ("level", 5, GR.ATTACK), ("reward", True)} <= seen
         assert g.level == 5 and g.lives == 4 and any(r.state != GR.FREE for r in g.raiders)
@@ -879,7 +961,8 @@ def test_scenarios(scenario):
 @pytest.mark.skipif(not os.environ.get("BEEBIUM_AES_SERVER"), reason="BEEBIUM_AES_SERVER not set")
 @pytest.mark.parametrize("scenario", [None, scenario_play, scenario_collide, scenario_rescue, scenario_shoot,
                                       scenario_levels, scenario_restore, scenario_fire, scenario_flak,
-                                      scenario_bombers, scenario_pods, scenario_baiters])
+                                      scenario_bombers, scenario_pods, scenario_baiters, scenario_planet_lost,
+                                      scenario_battle])
 def test_arm_matches_the_reference(tmp_path, capsys, scenario):
     """The ARM's game frame and the reference's, frame by frame: their blocks, and the ship's
     fields a return sets. (No scenario: the game without a ship.)"""
@@ -929,9 +1012,11 @@ def test_arm_matches_the_reference(tmp_path, capsys, scenario):
                 got = list(struct.unpack(f"<{len(want)}i", bench.peek(block_address, 4 * len(want))))
                 assert got == want, (f, [(k, a, b) for k, (a, b) in enumerate(zip(got, want)) if a != b][:6])
             if s is not None:
-                fl = struct.unpack("<16i", bench.peek(flight_address, 64))
+                fl = struct.unpack(f"<{F.BLOCK_BYTES // 4}i", bench.peek(flight_address, F.BLOCK_BYTES))
                 assert (fl[F.BLOCK["ALT"] // 4], fl[F.BLOCK["CAM_ALT"] // 4], fl[F.BLOCK["SPEED"] // 4],
-                        fl[F.BLOCK["CLIMB"] // 4]) == (s.alt, s.cam_alt, s.speed, s.climb), f
+                        fl[F.BLOCK["CLIMB"] // 4], fl[F.BLOCK["CAM_CLEAR"] // 4], fl[F.BLOCK["SPACE"] // 4],
+                        fl[F.BLOCK["LIFT"] // 4]) == (s.alt, s.cam_alt, s.speed, s.climb, s.cam_clear, s.space,
+                                                     s.lift), f
         bench.close()
     with capsys.disabled():
         print(f"\nthe game's frame on the ARM ({scenario.__name__ if scenario else 'no ship'}): at most "

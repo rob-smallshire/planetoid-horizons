@@ -4,7 +4,10 @@
 @ basis, finished skyline and line list), R11 = the quarter-squares table.
 @ Appends the lines of the motherships present (ms_present -> a word each, 0:
 @ absent; at first, all present) to the frame's, yellow then green, each after
-@ a colour marker, and sets the list's count. Corrupts R0-R9, R12.
+@ a colour marker, and sets the list's count. Their octahedra at ms_geom (->
+@ ms_table at first; live.s: the game's, which moves them). With CTX_FAR (the
+@ planetoid gone), one farther than it (less its half-height) from the eye, a
+@ coordinate, is not drawn. Corrupts R0-R9, R12.
 @
 @ For each mothership, its faces' sides of the eye (front if n . eye >
 @ offset) and its vertices in camera space; then, yellow edges then green,
@@ -24,6 +27,7 @@
         .equ    CTX_FX, 52
         .equ    CTX_FY, 56
         .equ    CTX_ZNEAR, 60
+        .equ    CTX_FAR, 2632
         .equ    SHIP_BYTES, 4 * (18 + 32 + 3) @ a mothership's table entry: vertices,
                                         @ faces, centre
         .equ    WORK_BYTES, 4 * (8 + 18)  @ its work: fronts, camera vertices
@@ -34,7 +38,7 @@
         .equ    MV_PASS, 12
 
         .text
-        .global mothership_lines, emit_marker, line_count, ms_present
+        .global mothership_lines, emit_marker, line_count, ms_present, ms_geom
         .equ    MAX_LINES, 1024
 
         .macro  qmul rd, ra, rb, t1, t2
@@ -47,7 +51,8 @@
 
 mothership_lines:
         stmfd   r13!, {r14}
-        ldr     r12, =ms_table          @ each mothership: its fronts and camera vertices
+        ldr     r12, =ms_geom           @ each mothership: its fronts and camera vertices
+        ldr     r12, [r12]
         ldr     r9, =ms_work
         mov     r8, #NSHIPS
 1:      stmfd   r13!, {r8, r9, r12}
@@ -57,7 +62,33 @@ mothership_lines:
         ldr     r0, [r0, r1, lsl #2]
         cmp     r0, #0
         beq     ms_out
-        add     r0, r12, #4 * 50        @ its centre: its bounding sphere wholly outside a
+        ldr     r0, [r10, #CTX_FAR]     @ far, in space?
+        cmp     r0, #0
+        beq     5f
+        ldr     r1, =MS_HALF
+        sub     r0, r0, r1
+        ldr     r1, [r12, #4 * 50]
+        ldr     r2, [r10, #CTX_EYE]
+        sub     r1, r1, r2
+        cmp     r1, r0
+        bgt     ms_out
+        cmn     r1, r0
+        blt     ms_out
+        ldr     r1, [r12, #4 * 51]
+        ldr     r2, [r10, #CTX_EYE + 4]
+        sub     r1, r1, r2
+        cmp     r1, r0
+        bgt     ms_out
+        cmn     r1, r0
+        blt     ms_out
+        ldr     r1, [r12, #4 * 52]
+        ldr     r2, [r10, #CTX_EYE + 8]
+        sub     r1, r1, r2
+        cmp     r1, r0
+        bgt     ms_out
+        cmn     r1, r0
+        blt     ms_out
+5:      add     r0, r12, #4 * 50        @ its centre: its bounding sphere wholly outside a
         bl      ms_cam                  @ clip plane (as render_ref.frustum_sides, each
         ldr     r1, =MS_HALF            @ less its radius times at least its normal's
         ldr     r0, [r10, #CTX_ZNEAR]   @ length)? then nothing of it is drawn
@@ -281,6 +312,8 @@ mv:     .space  16
 ms_rec: .space  4 * 7                   @ a screen record: stamp, xa ya iza, xb yb izb
 ms_work:
         .space  WORK_BYTES * NSHIPS
+ms_geom:                                @ -> the motherships' octahedra (live.s: the game's)
+        .word   ms_table
 ms_present:                             @ -> each mothership's presence (live.s: the game's)
         .word   ms_all
 ms_all: .rept   NSHIPS

@@ -51,8 +51,11 @@ start:
         ldr     r0, =game_block + G_HUMANS @ the humans drawn on the ground: those the game says
         ldr     r1, =human_states
         str     r0, [r1]
-        ldr     r0, =game_block + G_PRESENT @ the motherships drawn: those the game has present
-        ldr     r1, =ms_present
+        ldr     r0, =game_block + G_PRESENT @ the motherships drawn: those the game has present,
+        ldr     r1, =ms_present         @ where it has them
+        str     r0, [r1]
+        ldr     r0, =game_block + G_MSGEOM
+        ldr     r1, =ms_geom
         str     r0, [r1]
         .endif
         mov     r12, #TUBE
@@ -123,6 +126,11 @@ frame:
         cmp     r0, #0
         movne   r0, #HUD_TOP
         str     r0, [r10, #CTX_TOP]
+        ldr     r0, =game_block         @ the far cull: while the planetoid is gone
+        ldr     r0, [r0, #G_GONE]
+        cmp     r0, #0
+        ldrne   r0, =MS_FAR
+        str     r0, [r10, #CTX_FAR]
         .endif
         stmfd   r13!, {r7, r8}
         .ifdef  FLY
@@ -130,11 +138,20 @@ frame:
         ldr     r0, [r0, #G_PHASE]
         cmp     r0, #PHASE_TALLY
         beq     tally_frame_lines
+        ldr     r0, =game_block         @ the planetoid gone: no terrain
+        ldr     r0, [r0, #G_GONE]
+        cmp     r0, #0
+        beq     0f
+        bl      space_render
+        b       rendered
+0:
         .endif
         bl      render_frame
 rendered:
         .ifdef  FLY
-        bl      mothership_lines        @ the motherships' lines, after the terrain's
+        bl      mothership_lines        @ the motherships' lines, after the terrain's,
+        ldr     r8, =game_block         @ and their great beams
+        bl      beam_lines
         ldr     r9, =sprites            @ the sprites: the humans in sight, far to near,
         mov     r0, #0                  @ then the ship
         str     r0, [r9]
@@ -180,6 +197,12 @@ no_reticle:
         ldr     r9, =sprites            @ Planetoid's floating scores, on top
         ldr     r8, =game_block
         bl      popup_sprites
+        ldr     r9, =sprites            @ the battle in space's words
+        ldr     r8, =game_block
+        ldr     r7, =flight_block
+        bl      space_text_sprites
+        ldr     r8, =game_block         @ the debris, in the room the lines have left
+        bl      debris_lines
         ldr     r8, =game_block         @ last of the lines: the palette's settings
         bl      palette_lines
         b       sprited

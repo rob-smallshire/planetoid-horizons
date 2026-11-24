@@ -13,9 +13,12 @@ list (the host draws them with the terrain's, colour by colour after markers):
   (yellow), and the ship (white, at the centre), with its foot;
   a contact at p is at (-p . left, p . h) / (|p| + p . u) (tan(theta / 2) along its bearing);
 * the altimeter at column 134 (0.95-1.70 R over rows 28-4), its ticks, the terrain beneath
-  the ship (red), the ship's marker (white; blinking red under 0.02 R of clearance);
+  the ship (red), the ship's marker (white; blinking red under 0.02 R of clearance); with the
+  planetoid gone, its space scale (0.0-3.0 R, a tick every 0.5 R, 1.0 R's long, the
+  motherships' height magenta: space_row), and no terrain or warning;
 * the score (six yellow digits), lives (white marks), humans left (H and two digits, green),
-  the speed bar (cyan; magenta in reverse); GAME OVER, PLANET LOST.
+  the speed bar (cyan; magenta in reverse); GAME OVER, PLANET LOST (but in the battle in
+  space, whose words are sprites: objects_ref.text_sprites).
 
 While the HUD shows, the terrain and the motherships are clipped at row 32 (render_ref's
 Geometry.top); H shows and hides it (game_ref.KEY_HUD).
@@ -107,6 +110,17 @@ def row_of(x16: int) -> int:
     return ALT_BOT - ((m16((x16 - Q95) >> 2, ALT_K) + (1 << 14)) >> 15)
 
 
+SPACE_TOP = 3 * A16             # in space the scale is 0.0-3.0 R (the prototype's): a row every 0.125 R
+SPACE_TICKS = 7                 # every 0.5 R from 0 (1.0 R's wider)
+MS_TICK = 19 * A16 // 10        # the motherships' height (1.9 R), in magenta
+
+
+def space_row(x16: int) -> int:
+    """The altimeter's row in space: ALT_BOT at 0, 4 at SPACE_TOP (1024 world units a row)."""
+    x16 = min(max(x16, 0), SPACE_TOP)
+    return ALT_BOT - (((x16 >> 4) + 512) >> 10)
+
+
 def digits(n: int, k: int) -> str:
     return str(n % 10 ** k).rjust(k, '0')
 
@@ -123,8 +137,11 @@ def contact(ship, p, colour: int):
         return None
     r = GR.isqrt(GR.dot28(p, p))
     den = r + pu
-    x16 = CX * 16 + idiv(m16(-(GR.dot28(p, left) >> 14), AX16), den, 15)
-    y16 = CY * 16 - idiv(m16(GR.dot28(p, h) >> 14, BY16), den, 15)
+    sh = 14
+    if den > 32767:                                 # (in space, far out: all halved, for the divide)
+        den, sh = den >> 1, 15
+    x16 = CX * 16 + idiv(m16(-(GR.dot28(p, left) >> sh), AX16), den, 15)
+    y16 = CY * 16 - idiv(m16(GR.dot28(p, h) >> sh, BY16), den, 15)
     return y16, x16, (r - S) >> STICK, colour
 
 
@@ -138,18 +155,25 @@ def stick(y16: int, x16: int, hgt: int) -> tuple:
     return x, y, x, max(y - hgt, 0)
 
 
-def hud_items(game, ship, ground: int, ms_centres: list) -> list:
-    """The HUD's lines in order, (colour, line)."""
+def hud_items(game, ship, ground: int, ms_centres: list | None = None) -> list:
+    """The HUD's lines in order, (colour, line). (ms_centres: unused, the game's own now.) In
+    space (the planetoid gone) the altimeter's space scale (space_lines), with no terrain beneath
+    the ship and no warning."""
     from . import flight_ref as F
-    items = [(BLUE, l) for l in static_lines()]
-    items.append((RED, (ALT_X + 1, row_of(ground * 16), ALT_X + 1, ALT_BOT)))
-    yc = row_of(ship.alt)
-    warn = ship.alt - ground * 16 < WARN and GR.flying(game) and (game.frame >> 1) & 1
+    if game.gone:
+        items = [(BLUE, l) for l in static_lines(True)]
+        items.append((MAGENTA, (ALT_X - 2, space_row(MS_TICK), ALT_X - 1, space_row(MS_TICK))))
+        yc, warn = space_row(ship.alt), False
+    else:
+        items = [(BLUE, l) for l in static_lines()]
+        items.append((RED, (ALT_X + 1, row_of(ground * 16), ALT_X + 1, ALT_BOT)))
+        yc = row_of(ship.alt)
+        warn = ship.alt - ground * 16 < WARN and GR.flying(game) and (game.frame >> 1) & 1
     c = RED if warn else WHITE
     items += [(c, l) for l in ((ALT_X + 2, yc, ALT_X + 3, yc), (ALT_X + 3, yc - 1, ALT_X + 3, yc + 1),
                                (ALT_X + 4, yc - 2, ALT_X + 4, yc - 2), (ALT_X + 4, yc + 2, ALT_X + 4, yc + 2))]
     contacts = []                                   # far to near: by y16, stably
-    for m, p in enumerate(ms_centres):
+    for m, p in enumerate(game.ms_centre):
         if game.present[m]:
             contacts.append(contact(ship, p, MAGENTA))
     for r in game.raiders:
@@ -180,7 +204,7 @@ def hud_items(game, ship, ground: int, ms_centres: list) -> list:
         items.append((MAGENTA if ship.speed < 0 else CYAN, (4, 28, 3 + sb, 28)))
     if game.lives == 0 and game.dead == 0:
         items += [(WHITE, l) for l in text('GAME OVER', 62, 140)]
-    elif left == 0:
+    elif left == 0 and game.phase != GR.SPACE:
         items += [(RED, l) for l in text('PLANET LOST', 58, 140)]
     return items
 
@@ -205,12 +229,17 @@ def marked_items(items: list) -> list:
     return out
 
 
-def static_lines() -> list:
+def static_lines(space: bool = False) -> list:
     """The HUD's blue lines that never change: the rule, the ellipse, the altimeter's scale
-    and ticks (the first of hud_items, in order)."""
+    and ticks (the first of hud_items, in order); in space, its space scale's."""
     out = [(0, RULE, 159, RULE)] + ELLIPSE + [(ALT_X, 4, ALT_X, ALT_BOT)]
-    for k in range(ALT_TICKS):
-        y = row_of(round((1.0 + 0.1 * k) * A16))
+    for k in range(SPACE_TICKS if space else ALT_TICKS):
+        y = space_row(k * A16 // 2) if space else row_of(round((1.0 + 0.1 * k) * A16))
+        if space:
+            out.append((ALT_X - 2 if k == 2 else ALT_X - 1, y, ALT_X - 1, y))
+            if k == 2:
+                out.append((ALT_X + 1, y, ALT_X + 2, y))
+            continue
         out.append((ALT_X - 2 if k == 0 else ALT_X - 1, y, ALT_X - 1, y))
         if k == 0:
             out.append((ALT_X + 1, y, ALT_X + 2, y))
@@ -232,6 +261,9 @@ def write_asm_tables(dirpath, ms_centres: list) -> None:
              f"        .equ    WARN, {WARN}",
              f"        .equ    SPEED_K, {SPEED_K}",
              f"        .equ    NSTATIC, {len(static_lines())}",
+             f"        .equ    NSTATIC_SPACE, {len(static_lines(True))}",
+             f"        .equ    MS_TICK_ROW, {space_row(MS_TICK)}",
+             f"        .equ    ALT_X, {ALT_X}",
              f"        .equ    CX, {CX}",
              f"        .equ    CY, {CY}",
              f"        .equ    ALT_BOT, {ALT_BOT}",
@@ -241,6 +273,8 @@ def write_asm_tables(dirpath, ms_centres: list) -> None:
              f"        .equ    GLYPH_H, {CHARS.index('H')}",
              "h_static:"]
     lines += [f"        .word   {pack(l)}" for l in static_lines()]
+    lines.append("h_static_space:")
+    lines += [f"        .word   {pack(l)}" for l in static_lines(True)]
     lines.append("h_glyphs:                               @ each 24 bytes: count, then (x0 y0 x1 y1) each")
     for ch in CHARS:
         segs = GLYPHS[ch]
@@ -258,12 +292,20 @@ def write_asm_tables(dirpath, ms_centres: list) -> None:
     lines += [f"        .equ    {k}, {v}" for k, v in dict(
         TALLY_ROW=OR.TALLY_ROW, BONUS_ROW=OR.BONUS_ROW, LEVEL_X=OR.LEVEL_X, BONUS_X=OR.BONUS_X, MAN_X=OR.MAN_X,
         MAN_Y=OR.MAN_Y, MAN_DX=OR.MAN_DX, MAN_DY=OR.MAN_DY, MAN_ROW=OR.MAN_ROW, TALLY_DIGITS=SP.TALLY_DIGITS,
-        TALLY_MAN=SP.TALLY_MAN).items()]
+        TALLY_MAN=SP.TALLY_MAN, TEXT_FIRST=SP.TEXT_FIRST, TEXT0_X=SP.TEXT_AT[0][0], TEXT0_Y=SP.TEXT_AT[0][1],
+        TEXT1_X=SP.TEXT_AT[1][0], TEXT1_Y=SP.TEXT_AT[1][1], TEXT2_X=SP.TEXT_AT[2][0], TEXT2_Y=SP.TEXT_AT[2][1],
+        DESTROY_FRAMES=GR.DESTROY_FRAMES, TRACTOR_HI=_flight().SPACE_MAX - GR.TRACTOR_EDGE,
+        TRACTOR_LO=_flight().ALT_MIN + GR.TRACTOR_EDGE, MAX_SPRITES=SP.MAX_SPRITES).items()]
     lines.append("t_words:                                @ the tally's words: sprite, x, y (objects_ref.tally_sprites)")
     lines += [f"        .word   {SP.TALLY_FIRST + k}, {x}, {y}"
               for k, (x, y) in enumerate(zip(OR.TALLY_X, (OR.TALLY_ROW, OR.TALLY_ROW, OR.BONUS_ROW)))]
     Path(dirpath).mkdir(parents=True, exist_ok=True)
     (Path(dirpath) / "hud-tables.s").write_text("\n".join(lines) + "\n")
+
+
+def _flight():
+    from . import flight_ref
+    return flight_ref
 
 
 def ms_centres(ships: list) -> list:

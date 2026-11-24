@@ -149,8 +149,8 @@ extra with each life, and its hyperspace: candidates for later.)
 
 Roughly in the order to build them; each first in the prototype where the pacing is to be
 felt, then in the game, bit for bit on the ARM. **On the BBC** marks what the game has
-(2026-11-23: items 1-6, 8-10 and the extra lives; decisions.md, "levels in the game", "raider fire in the
-game" and "the other enemies in the game").
+(2026-11-24: items 1-6, 8-11 and the extra lives; decisions.md, "levels in the game", "raider fire in the
+game", "the other enemies in the game" and "the planet lost in the game").
 
 1. **Levels.** *On the BBC: game_ref.level_plans / start_level / level_frame, game.s.* A level state (number, phase: arriving, attacking, departing, tally) and the
    level's parameters from a table (motherships, complements, launch interval, which types,
@@ -183,7 +183,12 @@ game" and "the other enemies in the game").
     at the beam's height); sprites 113-115.*
 11. **Planet lost**: the motherships' beams, the planetoid's destruction (its lines as
     debris), the battle in space (the open band, the tractor field, motherships as targets
-    with weak points and hit counts, escorts), and the new planetoid after.
+    with weak points and hit counts, escorts), and the new planetoid after. *On the BBC:
+    game_ref's BEAMS, SHATTER and SPACE (planet_lost, planet_lost_frame, escort_moves,
+    hit_mothership, victory), debris_ref (the beams' and the debris' lines), game.s and
+    debris.s; the motherships' stations in the game's block, their octahedra rebuilt where
+    they warp to; the debris every other of the prototype's 374 edges; the battle's words as
+    sprites (116-118). The quick disc's Z X H loses every human, for testing.*
 12. **Lives and extras**: an extra life every 10,000 points (*on the BBC, with Planetoid's
     reward sound*); later, perhaps, the smart bomb and hyperspace.
 

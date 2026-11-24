@@ -241,6 +241,39 @@ mine unless it can be seen (as the raiders). Their speeds below are level
   bombs.
 * Lights blink: on, on, off, 2.5 times a second.
 
+## The planet lost
+
+When the last human is lost (progression.md, "Planet lost: the battle in space"; the
+prototype's SPACE, planetLost, updatePlanetLost; the game: game_ref's BEAMS, SHATTER and SPACE,
+debris_ref):
+
+* **The beams (5 s).** The foes, mines and bullets vanish; the level's motherships warp to
+  stations ahead of the ship (0.7 rad along its heading, 0.35 rad apart across it) and, from
+  1.2 s, fire their great beams: four parallel lines each from the lower apex to the terrain
+  beneath, 0.012 R about the radial, turning at 2 rad/s, in the land's complementary colour
+  (red: cyan; green: magenta; yellow: blue; cyan: red; magenta: green; blue: yellow; white:
+  magenta). The landscape flashes white (the game: on alternate frames); the camera tilts up to
+  watch (0.38 rad, time constant 0.6 s); Planetoid's mutant sound (the game: every 0.64 s while
+  they fire).
+* **The break-up (3 s).** The terrain is gone: nothing to hit or hide behind (the ground 0.5 R).
+  A quarter of its drawable edges (the game: every other of those, 187) fly out to a ring, a
+  torus in its equatorial plane, 3.0 R about its axis, 0.3 R thick: each from its place to its
+  slot (seeded: the same every time), turning about its own axis, settling in 4-7 s; then
+  tumbling at 0.3 rad/s while the ring turns at 0.01 rad/s. White for 0.3 s, then the land's
+  colour. The flight band opens to 1.0-3.0 R; the camera's clearance is from 1.0 R.
+* **The battle in space.** The altimeter reads 0.0-3.0 R (ticks every 0.5 R, 1.0 R's long, the
+  motherships' height magenta; no terrain); DESTROY THE MOTHERSHIPS for 4 s; TRACTOR FIELD
+  blinking at the band's edges. The motherships are targets: 12 hits each at the lower apex
+  (within 0.05 R of the beam), 2000 points each, a great burst when destroyed. Their raiders
+  still to launch come as escorts after 12 s of calm, one every 7 s, at most 4 about: each
+  circling the ship 0.15-0.25 rad away at 0.3-0.6 rad/s either way, keeping pace (the ship's
+  speed + 0.25 rad/s, settling in 0.8 s), never nearer than 0.1 rad, at the height of the
+  ship's beam there (± 0.02 R), shooting while seen (8/256 a tick, at any level).
+* **Victory** (every mothership destroyed): the tally (no humans to count), then the next level
+  on a new planetoid: the terrain back, the next colour, its humans restored; the ship back
+  within the planetoid's band (1.65 R at most; the game: invulnerable for 2 s).
+* Losing the last life: the game is over, as ever.
+
 ## Drawing
 
 * **Terrain**: back-face culling, then the floating horizon with the owner
@@ -300,7 +333,8 @@ mine unless it can be seen (as the raiders). Their speeds below are level
   remaining (H and two digits, green), a speed bar (cyan, magenta in
   reverse), and ASSIST when the assist is on.
 * Messages: PAUSED, GAME OVER (Enter restarts), PLANET LOST (no humans
-  left).
+  left, until the battle in space); in space DESTROY THE MOTHERSHIPS and
+  TRACTOR FIELD (the game: as sprites, no lines).
 
 ## Keys
 
@@ -311,7 +345,9 @@ mine unless it can be seen (as the raiders). Their speeds below are level
 | Space / C | thrust / reverse thrust |
 | L | fire laser |
 | ; | release bomb (the game: not yet; see decisions.md) |
-| H | the game: show or hide the scanner and HUD (not in the prototype) |
+| H | the game: show or hide the scanner and HUD (the prototype: one human left, for testing) |
+| Z X H | the game's quick disc, for testing: H pressed while Z and X are held loses every human |
+| S | the prototype, for testing: straight to space |
 | A | terrain assist on/off |
 | D | drop line on/off |
 | P | pause |
@@ -333,7 +369,8 @@ prototype's first, 250 for a catch and nothing for a safe landing.
 | Baiter destroyed | 150 |
 | Bomber, swarmer destroyed | 250 |
 | Pod destroyed | 1000 |
-| Mothership destroyed | 1000 |
+| Mothership destroyed (bombed; the game: no bombs) | 1000 |
+| Mothership destroyed in space (12 laser hits at its apex) | 2000 |
 
 In the game each of the humans' three shows Planetoid's own floating "500" or
 "250" (10 x 8 pixels, the digits' colours rotating through red, yellow and

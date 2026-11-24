@@ -198,7 +198,8 @@ def pack_image(image: bytes) -> bytes:
 
 STUB_AT = 0x280000              # the loader and the packed program, loaded here (above the
 SCRATCH = 0x2C0000              # quarter-squares table); unpacked here, then moved into place
-SCRATCH_END = 0x360000          # (clear of the top of RAM, where the OS may work)
+SCRATCH_END = 0x380000          # (clear of the top of RAM, where the OS may work: 512 KB kept; was
+                                # &360000 until the planet lost's tables, docs/decisions.md)
 
 
 def packed_program(program, out_dirpath, name: str | None = None):
