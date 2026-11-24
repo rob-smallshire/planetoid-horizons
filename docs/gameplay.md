@@ -398,7 +398,7 @@ between games"). The browser prototype has none.
   yellow, right-aligned to column 16, " - " and its action in capitals, in groups (K UP, M
   DOWN; Z BANK LEFT, X BANK RIGHT; SPACE THRUST, C REVERSE; L FIRE; H SCANNER ON/OFF, ESCAPE ABANDON GAME); the
   credit "Rob Smallshire 2026"; "Press SPACE BAR to continue", flashing.
-* **Attract**: the keys screen and the **Hall of Fame** in turn, 8 s each, until SPACE (a
+* **Attract**: the keys screen and the **Hall of Fame** in turn, 16 s each, until SPACE (a
   press: SPACE held over from before counts only once let go).
 * **SPACE** starts a game (MODE 2): level 1, three lives, no score. Held on, it is not
   thrust until let go; keys typed meanwhile are forgotten.

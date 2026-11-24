@@ -6,7 +6,7 @@
 \ OSWRCH, and the host stays here for good (Break to stop):
 \
 \   1. the attract screens: the keys, and the Hall of Fame, in turn every ATTRACT_VSYNCS
-\      (8 s), until SPACE is pressed (down, having been up: a SPACE held from the game
+\      (16 s), until SPACE is pressed (down, having been up: a SPACE held from the game
 \      before does not count until it is let go);
 \   2. MODE 2, the keys typed meanwhile flushed, and GO to the ARM through R2; SPACE is
 \      not sent as thrust until it has been let go (hframe's space_lock);
@@ -25,7 +25,7 @@
 \ ended; padding), is kept here, in memory only: it lasts until Break.
 
 GO        = &FF                 \ to the ARM through R2: play
-ATTRACT_VSYNCS = 400            \ 8 s a screen, at 50 vsyncs a second
+ATTRACT_VSYNCS = 800            \ 16 s a screen, at 50 vsyncs a second
 HOF_ENTRIES = 8
 HOF_BYTES = 24
 NAME_MAX  = 20

@@ -5,7 +5,7 @@ A log of decisions taken, newest first, with the evidence behind them.
 ## 2026-11-24: Planetoid's screens between games, and games without end
 
 The play discs now go, as Acornsoft Planetoid did, from the title to MODE 7 screens and back:
-the keys screen once the program is unpacked; the keys and the Hall of Fame in turn every 8 s
+the keys screen once the program is unpacked; the keys and the Hall of Fame in turn every 16 s
 until SPACE; the game; at game over, after GAME OVER for 2 s, the Hall of Fame (a name
 entered for a score in it), and SPACE plays again (gameplay.md, "Between games"). The
 prototype has none of this (BBC presentation). There was no Enter restart in the game to
@@ -75,7 +75,7 @@ remove: the world ran on under GAME OVER until Break.
   lives there. The session's zero page is &6C-&6D (between the sprites' and the frame's).
 * **Tests** (tests/test_session.py, the quick disc in Beebium, one machine through the module):
   the keys screen after loading, byte for byte (phgame.halloffame), its &88, the column of
-  " - "; nothing played until SPACE; the screens alternating every 8 s; SPACE starting the
+  " - "; nothing played until SPACE; the screens alternating every 16 s; SPACE starting the
   game, held without thrust, pressed anew thrusting; game over (the test hook: lives and score
   poked into the ARM's game block through the debugger: no disc carries it) reaching MODE 7
   2.5 s later; "Congratulations", the name typed, "Today's Greatest"; SPACE again, a new game
