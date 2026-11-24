@@ -656,7 +656,7 @@ function killFoe(f) {
 // hunting the ship. Every mothership destroyed: a new planetoid (the next colour, its humans)
 // for the next level, after the tally.
 const MOTHERSHIP_HALF = 0.12;                        // R: a mothership's centre to its apexes
-const SPACE = { closeIn: 1.2, beams: 5, shatter: 3, shell: 1.5, pull: 0.2, hp: 12, flash: 0.16, frantic: 3, apexHit: 0.05, points: 2000 };
+const SPACE = { closeIn: 1.2, beams: 5, shatter: 3, shell: 1.5, pull: 0.2, hp: 12, flash: 0.16, frantic: 3, won: 3, apexHit: 0.05, points: 2000 };
 SPACE.floor = MOTHERSHIP_ALT - SPACE.shell * 2 * MOTHERSHIP_HALF;
 SPACE.top = MOTHERSHIP_ALT + SPACE.shell * 2 * MOTHERSHIP_HALF;
 const COMPLEMENT = { [RED]: CYAN, [GREEN]: MAGENTA, [YELLOW]: BLUE, [CYAN]: RED, [MAGENTA]: GREEN, [BLUE]: YELLOW, [WHITE]: MAGENTA };
@@ -735,11 +735,15 @@ function updatePlanetLost() {
       m.next -= DT;
       if (m.next <= 0 && G.raiders.length < ESCORT.max) { spawnRaider(m); m.left -= 1; m.next = ESCORT.every; }
     }
-    if (G.motherships.every((m) => m.hp <= 0)) {          // won: a new planetoid next level
-      G.planetGone = false; G.colourShift = (G.colourShift || 0) + 1; G.raiders = []; G.newPlanet = true;
-      startTally();                                     // (no humans to count: the new planetoid's come after)
-      hyperspace();                                     // to the start, unseen behind the tally
+    if (G.motherships.every((m) => m.hp <= 0)) {          // won: the escorts blown up, the wreck watched
+      for (const r of G.raiders) explode(mul(r.d, r.alt), [GREEN, YELLOW, WHITE], 16);
+      G.raiders = []; G.shots = [];
+      G.phase = 'won'; G.phaseT = 0;
     }
+  } else if (G.phase === 'won' && G.phaseT >= SPACE.won) {   // a new planetoid next level
+    G.planetGone = false; G.colourShift = (G.colourShift || 0) + 1; G.newPlanet = true;
+    startTally();                                       // (no humans to count: the new planetoid's come after)
+    hyperspace();                                       // to the start, unseen behind the tally
   }
 }
 function drawBeams() {
@@ -768,6 +772,52 @@ function hitMothership(start, dir, L) {
   return best ? { m: best, t: bestT } : null;
 }
 
+// A destroyed mothership's wreck: its octahedron's 12 edges (as the game draws it: the middle
+// square and upper ridges yellow, the lower ridges green), each flying out from the centre
+// (WRECK.speed R/s) and tumbling about its own axis (WRECK.spin rad/s), gone after WRECK.life s.
+const WRECK = { speed: [0.03, 0.08], spin: [1, 3], life: 3.5 };
+function wreckMothership(m) {
+  const c = mul(m.d, MOTHERSHIP_ALT), h = MOTHERSHIP_HALF;
+  const e1 = tangent(cross(m.d, [0, 0, 1]), m.d), e2 = cross(m.d, e1);
+  const v = [add(c, mul(m.d, h)), sub(c, mul(m.d, h)), add(c, mul(e1, h)), add(c, mul(e2, h)), sub(c, mul(e1, h)), sub(c, mul(e2, h))];
+  const edges = [];
+  for (let i = 0; i < 4; i++) edges.push([2 + i, 2 + (i + 1) % 4, YELLOW], [0, 2 + i, YELLOW], [1, 2 + i, GREEN]);
+  const rnd = (r) => r[0] + Math.random() * (r[1] - r[0]);
+  G.wreck = G.wreck || [];
+  for (const [a, b, col] of edges) {
+    const mid = mul(add(v[a], v[b]), 0.5);
+    G.wreck.push({ mid, half0: mul(sub(v[b], v[a]), 0.5), v: mul(unit(sub(mid, c)), rnd(WRECK.speed)),
+      axis: unit([Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5]),
+      spin: (Math.random() < 0.5 ? -1 : 1) * rnd(WRECK.spin), t: 0, c: col });
+  }
+}
+function updateWreck() {
+  if (!G.wreck) return;
+  for (const w of G.wreck) { w.mid = add(w.mid, mul(w.v, DT)); w.t += DT; }
+  G.wreck = G.wreck.filter((w) => w.t < WRECK.life);
+}
+function drawWreck() {
+  for (const w of G.wreck || []) {
+    const half = turnAbout(w.half0, w.axis, w.spin * w.t);
+    const pa = project(add(w.mid, half)), pb = project(sub(w.mid, half));
+    if (pa && pb) line(pa.x, pa.y, pb.x, pb.y, w.c);
+  }
+}
+
+// Between levels, a clean slate: whatever is in flight cleared; a human falling, carried, in
+// the tractor beam or aboard set down where it is (counted in the tally as safe).
+function levelReset() {
+  const s = G.ship;
+  for (const h of G.humans) {
+    if (h.state === 'ground' || h.state === 'lost') continue;
+    if (h.state === 'cargo') h.d = s.u;
+    h.state = 'ground'; h.r = terrainR(h.d); h.v = 0; h.carrier = null; delete h.dropFrom; delete h.offset;
+  }
+  s.cargo = null;
+  G.raiders = []; G.foes = []; G.shots = []; G.mines = []; G.bombs = []; G.lasers = []; G.particles = [];
+  G.debris = null; G.wreck = []; G.fireCool = 0; G.bombCool = 0;
+}
+
 // Back to where a game starts, above the new planetoid: a cut, not a flight.
 function hyperspace() {
   const s = G.ship, u0 = START_U;
@@ -777,8 +827,8 @@ function hyperspace() {
 }
 function startTally() {
   G.phase = 'tally';
+  levelReset();
   G.tally = { t: 0, shown: 0, men: G.humans.filter((h) => h.state !== 'lost').length, bonus: Math.min(G.level, 5) * 100 };
-  G.lasers = []; G.particles = []; G.bombs = []; G.shots = []; G.mines = []; G.foes = []; G.debris = null;
   const sh = G.ship;                                   // back from space: within the planetoid's band
   sh.alt = Math.min(sh.alt, FLIGHT.ceiling); sh.camAlt = Math.min(sh.camAlt, FLIGHT.ceiling); sh.climb = 0;
 }
@@ -921,6 +971,7 @@ function update() {
   G.lasers = G.lasers.filter((l) => l.t > 0);
   for (const p of G.particles) { p.p = add(p.p, mul(p.v, DT)); p.t -= DT; }
   if (G.debris) G.debris.t += DT;
+  updateWreck();
   G.particles = G.particles.filter((p) => p.t > 0);
 }
 
@@ -981,7 +1032,7 @@ function fireLaser() {
   if (ms && ms.t < bestT) {
     best = null; bestFoe = null; end = add(start, mul(dir, ms.t));
     ms.m.hp -= 1; ms.m.flash = SPACE.flash; explode(end, [WHITE, YELLOW, MAGENTA], 8, 0.08);
-    if (ms.m.hp <= 0) { explode(apexOf(ms.m), [MAGENTA, BLUE, CYAN, RED, WHITE, YELLOW], 80, 0.3); G.score += SPACE.points; }
+    if (ms.m.hp <= 0) { explode(apexOf(ms.m), [MAGENTA, BLUE, CYAN, RED, WHITE, YELLOW], 80, 0.3); wreckMothership(ms.m); G.score += SPACE.points; }
   }
   if (best) { end = add(start, mul(dir, bestT)); killRaider(best); }
   if (bestFoe) { end = add(start, mul(dir, bestT)); killFoe(bestFoe); }
@@ -1012,7 +1063,7 @@ function updateBombs() {
       if (m.hp > 0 && len(sub(b.p, mul(m.d, MOTHERSHIP_ALT))) < 0.09) {
         m.hp -= 1; hit = true;
         explode(b.p, [MAGENTA, CYAN, WHITE], 12);
-        if (m.hp <= 0) { explode(mul(m.d, MOTHERSHIP_ALT), [MAGENTA, BLUE, CYAN, RED, WHITE], 60, 0.25); G.score += 1000; }
+        if (m.hp <= 0) { explode(mul(m.d, MOTHERSHIP_ALT), [MAGENTA, BLUE, CYAN, RED, WHITE], 60, 0.25); wreckMothership(m); G.score += 1000; }
       }
     }
     for (const r of G.raiders) if (len(sub(b.p, mul(r.d, r.alt))) < 0.035) { killRaider(r); hit = true; break; }
@@ -1049,7 +1100,7 @@ function updateMotherships() {
       G.phase = 'depart'; G.phaseT = 0;
     }
     if (G.humans.every((h) => h.state === 'lost')) planetLost();
-  } else if (G.phase === 'beams' || G.phase === 'shatter' || G.phase === 'space') {
+  } else if (G.phase === 'beams' || G.phase === 'shatter' || G.phase === 'space' || G.phase === 'won') {
     updatePlanetLost();
   } else if (G.phase === 'depart') {
     for (const m of G.motherships) m.warp = Math.max(0, 1 - G.phaseT / WARP);
@@ -1219,6 +1270,7 @@ function render() {
     const [p0, p1] = debrisSegment(b, G.debris.t), pa = project(p0), pb = project(p1);
     if (pa && pb) line(pa.x, pa.y, pb.x, pb.y, G.debris.t < 0.3 ? WHITE : G.plan.land);
   }
+  drawWreck();
 
   // sprites, far to near
   const items = [];
@@ -1350,7 +1402,7 @@ function drawHud() {
   if (G.assist) text('ASSIST', CLASSIC ? 4 : 20, CLASSIC ? 54 : 20, CYAN);
   if (G.paused) text('PAUSED', 68, 150, WHITE);
   if (G.over) { text('GAME OVER', 62, 140, WHITE); text('ENTER', 70, 150, YELLOW); }
-  if (alive === 0 && !G.over && G.phase !== 'space') text('PLANET LOST', 58, 140, RED);
+  if (alive === 0 && !G.over && G.phase !== 'space' && G.phase !== 'won') text('PLANET LOST', 58, 140, RED);
   if (G.phase === 'space' && G.phaseT < 4) text('DESTROY THE MOTHERSHIPS', 34, 140, flashColour());
   if (G.phase === 'space' && (s.alt >= SPACE.top - 0.005 || s.alt <= SPACE.floor + 0.005) && Math.floor(G.t * 4) % 2) text('TRACTOR FIELD', 54, 150, MAGENTA);
 }
@@ -1486,4 +1538,4 @@ fetch('../out/proto/planetoid.json')
   .catch((e) => { document.getElementById('status').textContent = String(e); console.error(e); });
 
 // for automated tests in a headless browser
-window.__ph = { get state() { return G; }, terrainR, killFoe: (f) => killFoe(f), fireLaser: () => fireLaser(), laserChord: () => laserChord(G.ship), apexOf: (m) => apexOf(m), step: () => { update(); render(); } };
+window.__ph = { wreckMothership, levelReset, get state() { return G; }, terrainR, killFoe: (f) => killFoe(f), fireLaser: () => fireLaser(), laserChord: () => laserChord(G.ship), apexOf: (m) => apexOf(m), step: () => { update(); render(); } };

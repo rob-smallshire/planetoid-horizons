@@ -33,7 +33,10 @@ levels.
    pressure that keeps the player from hanging back.
 4. **The end.** When a mothership has launched its whole complement and every enemy it
    released is gone, it **departs** (warps out). When the last has gone, the level is won.
-5. **The tally** (Planetoid's, almost exactly: below), then the next level.
+5. **The tally** (Planetoid's, almost exactly: below), then the next level. Between levels,
+   a clean slate: everything in flight (raiders, foes, bullets, mines, bombs, lasers,
+   particles, wreckage, debris) cleared, and any human falling, carried, in the tractor beam
+   or aboard set down where it is, counted in the tally as safe.
 
 ### Planetoid's tally screen
 
@@ -137,6 +140,10 @@ When the last human is lost:
    own distance (0.15-0.25 rad), direction and rate, at the height of its beam there, never
    nearer than 0.1 rad, shooting while seen (8/256 a tick, whatever the level). The first
    comes after 12 s of calm (time to take in the ring), then one every 7 s, at most 4 at once.
+   A mothership destroyed **breaks up**: its octahedron's 12 edges (yellow and green, as
+   drawn) fly out from its centre (0.03-0.08 R/s), each tumbling about its own axis (1-3
+   rad/s), gone after 3.5 s. When the last is destroyed the escorts blow up and their
+   bullets vanish, and the wreck is watched for 3 s before the tally.
 4. **Winning** (every mothership destroyed) earns a new planetoid for the next level: the
    same geometry, the next colour, its humans arriving after the tally (which has none to
    count). The ship **hyperspaces** back to where a game starts (a cut behind the tally, not
