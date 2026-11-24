@@ -279,8 +279,12 @@ debris_ref):
   every 0.1 R, the shell's floor and top long, the motherships' height magenta; no terrain);
   DESTROY THE MOTHERSHIPS for 4 s; TRACTOR FIELD blinking within 0.005 R of the shell's edges.
   The motherships are targets: 12 hits each at the lower apex (within 0.05 R of the beam),
-  2000 points each, a great burst when destroyed. A hit there flashes the mothership white
-  for 0.16 s (the game: 2 frames); with 3 hits or fewer left it is white every other frame
+  2000 points each, a great burst when destroyed. Their weak spots are found by ear: a hit
+  there sounds Planetoid's explosion, throws a burst of 20 particles (white, yellow, magenta,
+  red) and flashes the mothership white for 0.16 s (the game: 2 frames); a hit on its hull
+  elsewhere (the beam's nearest approach to its centre inside the octahedron, |a| + |b| + |c|
+  within 0.12 R in its own axes) stops the beam there with a dull clunk, like a cowbell (the
+  game: sound 20), and a spark of 4 (blue and white), and does no harm; with 3 hits or fewer left it is white every other frame
   (frantic). Their raiders
   still to launch come as escorts after 12 s of calm, one every 7 s, at most 4 about: each
   circling the ship 0.15-0.25 rad away at 0.3-0.6 rad/s either way, keeping pace (the ship's

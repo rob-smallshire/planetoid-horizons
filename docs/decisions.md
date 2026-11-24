@@ -2,6 +2,37 @@
 
 A log of decisions taken, newest first, with the evidence behind them.
 
+## 2026-11-24: the motherships' weak spots found by ear, in the game
+
+The prototype's of 0f894d9 (hitMothership's hull, its clunk, the bigger hit), bit for bit on the
+ARM (game_ref.beam_reach, hull_hit, beams_frame; game.s bf_m, hull_hit; host/sound.asm):
+
+* **The hull**: in space, each mothership present, its weak spot first (as before); failing that
+  (out of reach, or not nearer than a hit already found), the beam's nearest approach to its
+  centre within the head's new stretch (the frame's, as for every other target, not the
+  prototype's whole length at once), strictly nearer than any other hit, inside the octahedron:
+  |q . a| summed over three of its vertices' offsets from the centre a (its own axes, MS_HALF
+  long, from its octahedron in the game's block) at most MS_HALF^2 (HULL2): no square root. A
+  hull hit stops the beam there and does no harm: a spark (HULL_BURST: 4 particles, blue and
+  white, 0.03 R/s) and sound 20.
+* **The weak spot** now sounds Planetoid's explosion (its hit and destroyed sounds, 3 and 10)
+  and throws 20 particles (white, yellow, magenta, red, 0.12 R/s: MS_HIT_BURST); it flashes as
+  before (2 frames). The particles: 48 at most. A hit alone gets its 20; with the laser held
+  (a beam every 0.24 s, particles living 0.64-1.04 s) 40-48 of the 48 stay live, so a hit's
+  burst then gets what is free (4-20), and a destruction's great burst what is left: the
+  particles' cap, not the burst, decides; accepted (the sound and the flash still say it).
+* **Sound 20, the clunk** (docs/planetoid-sounds.md): voices 20 and 21, square tones on
+  channels 1 and 2 together, pitches 103 and 130 (nominally 538 and 796 Hz), 0.25 s, with a new
+  envelope 5 (an instant attack to 126, down 6 a centisecond to silence: 0.21 s); the host's
+  tables grown by two voices and an envelope. G_SOUNDS is a word: bit 20 is free, and the sound
+  pseudo-lines go up to 31 (objects_ref.sound_lines, humans.s palette_lines).
+* **Frame time**: the hull test costs a few more products a mothership a beam (the game frame
+  in a battle at most 9.99 ms, 9.73 before). The worst game frame in the benches is level 9's
+  flak scenario's arrival (three warps, eight foes launched): 14.12 ms, 13.70 before this change
+  and 13.62 before the vantage (whose middle is now worked out each frame). This change adds no
+  work to that frame; the other frames are 0.03 ms slower on average, so the 0.42 ms is probably
+  the code's new placement in memory, not new work.
+
 ## 2026-11-24: the vantage, in the game
 
 The prototype's of 1647a1a (VANTAGE, G.vantage, its render's blend), bit for bit on the ARM

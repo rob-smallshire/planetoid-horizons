@@ -381,6 +381,52 @@ def test_hit_flashes():
     assert lines[k + 1:k + 1 + len(w1)] == w1 and lines.index((MS.MARKER, MS.GREEN, 0, 0)) < k
 
 
+def test_weak_spots_found_by_ear():
+    """In space a beam reaching a mothership's weak spot (its lower apex) hits it: Planetoid's
+    explosion (its hit and destroyed sounds), a burst of 20 (white, yellow, magenta, red), white for
+    2 frames, a hit less. Its hull elsewhere (the beam's nearest to its centre inside the
+    octahedron) stops the beam there, harmless: a clunk (sound 20) and a spark of 4 (blue and
+    white), no flash. Beside it, the beam runs on: nothing."""
+    from test_game import hull_setup
+    rad, w = world()
+    for kind in ("weak", "hull"):
+        if kind == "weak":
+            g, s = battle_setup(w, left=(0, 0, 0))
+            g.present = [1, 0, 0]
+        else:
+            g, s = hull_setup(w)
+        g.invuln = 1000
+        hp, events = list(g.hp), []
+
+        def each(f, ground):
+            events.append((g.sounds, sum(1 for p in g.particles if p[6]), {p[7] for p in g.particles if p[6]},
+                           list(g.flash), list(g.hp), [list(b) for b in g.beams]))
+        run(rad, w, g, s, 12, keys=lambda f: GR.KEY_FIRE if f == 0 else 0, each=each)
+        hit = next(k for k, e in enumerate(events) if e[0] & (1 << GR.SND_HIT | 1 << GR.SND_CLUNK))
+        sounds, n, colours, flash, hp1, beams = events[hit]
+        beam = next(b for b in beams if b[6] < GR.LASER_LEN)
+        if kind == "weak":
+            assert sounds & 1 << GR.SND_HIT and sounds & 1 << GR.SND_EXPLODE and not sounds & 1 << GR.SND_CLUNK
+            assert n == 20 and colours == {GR.WHITE, GR.YELLOW, GR.MAGENTA, GR.RED}
+            assert hp1[0] == hp[0] - 1 and flash[0] == GR.MS_FLASH
+            assert abs(beam[6] - 0.301 * GR.S) < 0.02 * GR.S
+        else:
+            assert sounds & 1 << GR.SND_CLUNK and not sounds & (1 << GR.SND_HIT | 1 << GR.SND_EXPLODE)
+            assert n == 4 and colours == {GR.BLUE, GR.WHITE}
+            assert hp1 == hp and flash == [0, 0, 0] and g.hp == hp and g.white == [0, 0, 0]
+            assert abs(beam[6] - 0.30 * GR.S) < 0.02 * GR.S        # (stopped at the hull)
+            assert sum(1 for e in events if e[0] & 1 << GR.SND_CLUNK) == 1
+            assert (OR.SOUND, GR.SND_CLUNK, 0, 0) in OR.sound_lines(GR.Game(rng=1, sounds=sounds))
+    # beside it: the beam runs its full length, nothing hit
+    g, s = hull_setup(w)
+    g.present = [0, 1, 0]
+    g.invuln = 1000
+    beams = []
+    run(rad, w, g, s, 6, keys=lambda f: GR.KEY_FIRE if f == 0 else 0,
+        each=lambda f, ground: beams.append([list(b) for b in g.beams if b[9]]))
+    assert all(b[6] == GR.LASER_LEN for bs in beams for b in bs) and g.hp[1] == GR.SPACE_HP
+
+
 def test_victory_hyperspaces_home():
     """Every mothership destroyed: the wreck watched for 3 s, then, behind the tally (which has no
     humans to count: none left), the ship is cut back to where a game starts: its place, heading and height, the

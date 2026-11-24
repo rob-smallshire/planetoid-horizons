@@ -15,6 +15,12 @@ ENVELOPE 3, 1,   3,   2,  -2,   6,   6,   6, 100, 0, 0,  -5, 100,   0
 ENVELOPE 4, 1, -15, -15, -15, 240, 240, 240,  20, 0, 0, -20, 126, 126
 ```
 
+The game adds a fifth, for its own sound 20 (the clunk, below):
+
+```
+ENVELOPE 5, 1,   0,   0,   0,   0,   0,   0, 126, -6, 0,  -6, 126,   0
+```
+
 **Voices.** Five tables of twenty entries (`HoldSync`, `FlushChan`, `AmplEnvel`, `Pitch`,
 `Duration`) each describe a `SOUND` voice. `playsound(n)` plays voice n and the next
 `HoldSync[n]` voices after it: each by OSWORD 7, its channel word `HoldSync[x] << 8 |
@@ -36,6 +42,7 @@ pitch of 230, or a duration of 255, gets &FF as its high byte).
 | 16, 17 | 1 | 1; 0 | envelope 1; -15 | 255; 3 | 255; 60 |
 | 18 | 0 | 3 | envelope 4 | 0 | 35 |
 | 19 | 0 | 2 | envelope 3 | 170 | 8 |
+| 20, 21 (ours) | 1 | 1; 2 | envelope 5 | 103; 130 | 5; 5 |
 
 ## The sounds and when Planetoid plays them
 
@@ -53,6 +60,19 @@ pitch of 230, or a duration of 255, gets &FF as its high byte).
 | 16 | a mutant, now and then (20/256 a tick) | the motherships' great beams (the user's choice): every 0.64 s (8 frames) while they fire |
 | 18 | an extra life and smart bomb (`reward`) | an extra life (every 10,000) |
 | 19 | a swarmer, now and then (15/256 a tick) | the same, while any swarmer is about (15/256 a tick, once a frame however many) |
+| 20 | (none: ours) | a mothership's hull hit by the laser, away from its weak spot: a dull clunk, like a cowbell |
+
+**Sound 20, the clunk** (not Planetoid's; the prototype's Web Audio stand-in: two square waves,
+540 and 800 Hz, falling to nothing in 0.25 s). Voices 20 and 21, played together (synchronised,
+flushed): square tones on channels 1 and 2 at pitches 103 and 130, envelope 5, 0.25 s
+(duration 5). The OS's pitch rises 4 a semitone, A (440 Hz) at 89, so 103 is nominally 538 Hz
+and 130 is 796 Hz; the SN76489 (4 MHz) makes a tone of 4,000,000 / (32 N) Hz from its 10-bit
+period N, about 232 and 157 here (the OS's own rounding of the period may move them by about
+a quarter of a semitone). Envelope 5: amplitude straight to 126 (the attack 126 a step, a step
+a centisecond), then down 6 a centisecond to 0 (the decay's level), silent after 0.21 s; no
+pitch change. Each parameter is sign-extended to a word as Planetoid's own are (so 130's high
+byte is &FF; the OS takes the pitch's low byte). The tests (test_sound) run the host's code in
+py65 and check what it asks the OS for.
 
 ## In the game
 

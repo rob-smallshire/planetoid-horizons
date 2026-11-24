@@ -171,6 +171,7 @@ MAX_PARTICLES = 48
 # events, sent as pseudo-lines (objects_ref.sound_lines)
 SND_START, SND_HIT, SND_LASER, SND_WARP, SND_FIRE, SND_EXPLODE, SND_SHIP = 0, 3, 4, 6, 8, 10, 12
 SND_CAUGHT, SND_LANDED, SND_MUTANT, SND_REWARD, SND_SWARMER = 14, 15, 16, 18, 19
+SND_CLUNK = 20                   # not Planetoid's: a mothership's hull hit (host/sound.asm, envelope 5)
 # raider fire (the prototype's SHOT, shotOdds; Planetoid's shoot, target_ship)
 MAX_SHOTS = 2                    # Planetoid's: two bullets at once
 SHOT_WORDS = 7                   # x, y, z, vx, vy, vz (sixteenths of world units; a frame), frames left
@@ -257,10 +258,12 @@ DELIVERY_BURST = ((YELLOW, GREEN_C), 8, round(0.05 * FRAME_DT * A16))
 WARP_BURST = ((YELLOW, GREEN_C, WHITE), 16, round(0.25 * FRAME_DT * A16))   # a mothership warping
 POD_BURST = ((RED, MAGENTA, WHITE), 16, round(0.12 * FRAME_DT * A16))      # the prototype's killFoe
 FOE_BURST = ((GREEN_C, YELLOW, WHITE), 16, round(0.12 * FRAME_DT * A16))
-MS_HIT_BURST = ((WHITE, YELLOW, MAGENTA), 8, round(0.08 * FRAME_DT * A16))  # a mothership hit at its apex,
+MS_HIT_BURST = ((WHITE, YELLOW, MAGENTA, RED), 20, round(0.12 * FRAME_DT * A16))  # a mothership hit at its apex,
 MS_DEATH_BURST = ((MAGENTA, CYAN, WHITE, YELLOW), MAX_PARTICLES, round(0.3 * FRAME_DT * A16))  # destroyed
 # (the prototype's six colours, MAGENTA, BLUE, CYAN, RED, WHITE, YELLOW, and 80 particles: a burst holds
 # four here, and the frame MAX_PARTICLES)
+HULL_BURST = ((BLUE, WHITE), 4, round(0.03 * FRAME_DT * A16))      # its hull hit elsewhere: a spark
+HULL2 = round(0.12 * S) ** 2     # inside the octahedron: |q . a| summed over its axes (MS_HALF long) <= this
 
 # The planet lost (docs/progression.md, the prototype's SPACE, planetLost, updatePlanetLost, drawBeams,
 # hitMothership, ESCORT): the beams (BEAM_FRAMES: the motherships warped to stations ahead of the ship,
@@ -890,12 +893,13 @@ def hyperspace(ship) -> None:
 
 def hit_mothership(g: Game, m: int, p) -> None:
     """Mothership m hit at its apex by the laser, at p (world units): white for MS_FLASH frames, a
-    hit's burst there and Planetoid's hit sound; its last: gone, its wreck (wreck_mothership), and,
+    hit's burst there (MS_HIT_BURST: 20 particles) and Planetoid's explosion (its hit and destroyed
+    sounds); its last: gone, its wreck (wreck_mothership), and,
     the last of all, won (the escorts' bursts before the hit's); its great burst, SCORE_MOTHERSHIP,
     the ship-destroyed sound (the prototype's fireLaser)."""
     g.hp[m] -= 1
     g.flash[m] = MS_FLASH
-    g.sounds |= 1 << SND_HIT
+    g.sounds |= 1 << SND_HIT | 1 << SND_EXPLODE
     if g.hp[m] <= 0:
         g.present[m] = 0
         g.score += SCORE_MOTHERSHIP
@@ -1208,8 +1212,11 @@ def beams_frame(g: Game) -> None:
     pixels a frame); the nearest raider or foe (a raider of equals) within reach of the head's
     new stretch is destroyed, and the beam ends at it (Planetoid's: the head hits); in space, a
     mothership's lower apex (its beam's emitter: its dock) within APEX_HIT of the stretch, nearer
-    still, is hit (hit_mothership), and the beam ends there. (Anything more than 2 LASER_LEN away,
-    a coordinate, is out of reach: the products stay in 16 bits.)"""
+    still, is hit (hit_mothership), and the beam ends there; failing that, its hull (the prototype's
+    hitMothership): the beam's nearest approach to its centre within the stretch, nearer still,
+    inside the octahedron (|q . a| over its three axes a, MS_HALF long, at most HULL2), stops the beam
+    there, harmless (hull_hit). (Anything more than 2 LASER_LEN away, a coordinate, is out of reach:
+    the products stay in 16 bits.)"""
     for b in g.beams:
         if b[9] == 0:
             continue
@@ -1244,20 +1251,31 @@ def beams_frame(g: Game) -> None:
             miss = [o - (m16(c, t) >> 14) for o, c in zip(off, b[3:6])]
             if dot28(miss, miss) < LASER_HIT2 and (best is None or t < best_t):
                 best, best_t = j, t
-        ms = None
+        ms, hull = None, False
         for m in range(len(g.present)) if g.phase == SPACE else ():
             if not g.present[m]:
                 continue
-            off = [p - a for p, a in zip(g.ms_dock[m], b[0:3])]
-            if any(abs(c) > 2 * LASER_LEN for c in off):
+            reach = beam_reach(b, prev, g.ms_dock[m])          # its weak spot first
+            if reach is not None:
+                t, miss = reach
+                if dot28(miss, miss) < APEX_HIT2 and (best_t is None or t < best_t):
+                    best, best_t, ms, hull = None, t, m, False
+                    continue
+            reach = beam_reach(b, prev, g.ms_centre[m])        # else its hull: the beam's nearest
+            if reach is None:                                  # to its centre, inside it
                 continue
-            t = dot28(off, b[3:6]) >> 14
-            if t < prev or t > b[7]:
+            t, miss = reach
+            if best_t is not None and t >= best_t:
                 continue
-            miss = [o - (m16(c, t) >> 14) for o, c in zip(off, b[3:6])]
-            if dot28(miss, miss) < APEX_HIT2 and (best_t is None or t < best_t):
-                best, best_t, ms = None, t, m
-        if ms is not None:
+            w = g.ms_geom[m]
+            c = w[50:53]
+            if sum(abs(dot28(miss, [w[3 * v + k] - c[k] for k in range(3)])) for v in (0, 2, 3)) <= HULL2:
+                best, best_t, ms, hull = None, t, m, True
+        if ms is not None and hull:
+            hull_hit(g, beam_point(b, best_t))
+            b[6] = b[7] = best_t
+            b[8] = min(b[8], best_t)
+        elif ms is not None:
             hit_mothership(g, ms, beam_point(b, best_t))
             b[6] = b[7] = best_t
             b[8] = min(b[8], best_t)
@@ -1269,6 +1287,26 @@ def beams_frame(g: Game) -> None:
             kill_raider(g, best)
             b[6] = b[7] = best_t
             b[8] = min(b[8], best_t)
+
+
+def beam_reach(b: list, prev: int, p):
+    """A point p (world units) and a beam's head's new stretch (from prev): (t, its distance along
+    the beam; miss, p's offset from the beam there) if t is within the stretch, else None (and
+    None more than 2 LASER_LEN away, a coordinate: the products stay in 16 bits)."""
+    off = [a - o for a, o in zip(p, b[0:3])]
+    if any(abs(c) > 2 * LASER_LEN for c in off):
+        return None
+    t = dot28(off, b[3:6]) >> 14
+    if t < prev or t > b[7]:
+        return None
+    return t, [o - (m16(c, t) >> 14) for o, c in zip(off, b[3:6])]
+
+
+def hull_hit(g: Game, p) -> None:
+    """A mothership hit by the laser on its hull, away from its weak spot, at p (world units): no
+    harm; a spark (HULL_BURST) and a dull clunk (SND_CLUNK), so its weak spot can be found by ear."""
+    g.sounds |= 1 << SND_CLUNK
+    explode(g, [c * 16 for c in p], *HULL_BURST)
 
 
 def ship_velocity(ship) -> list:
@@ -2113,7 +2151,7 @@ def write_asm_tables(dirpath, world: World) -> None:
                   DELIVER=DELIVER, MAX_SHOTS=MAX_SHOTS, SHOT_BYTES=4 * SHOT_WORDS, SHOT_LIFE=SHOT_LIFE,
                   SHOT_ODDS=SHOT_ODDS, SHOT_RANGE=SHOT_RANGE, SHOT_RANGE2=SHOT_RANGE2, SHOT_HIT2=SHOT_HIT2,
                   SHOT_NEAR=SHOT_NEAR, SHOT_FAR=SHOT_FAR, SCORE_SHOT=SCORE_SHOT, SHIP_V_K=SHIP_V_K,
-                  SND_FIRE=SND_FIRE, SND_SWARMER=SND_SWARMER, NSEEN=NSEEN, MAX_FOES=MAX_FOES,
+                  SND_FIRE=SND_FIRE, SND_SWARMER=SND_SWARMER, SND_CLUNK=SND_CLUNK, HULL2=HULL2, NSEEN=NSEEN, MAX_FOES=MAX_FOES,
                   FOE_BYTES=4 * FOE_WORDS, **{f"F_{k}": 4 * v for k, v in FOE_AT.items()},
                   BOMBER=BOMBER, POD=POD, SWARMER=SWARMER, BAITER=BAITER, FOE_CLEAR=FOE_CLEAR,
                   FOE_LOW=FOE_LOW, FOE_SPAN=FOE_SPAN, POD_LOW=POD_LOW, POD_SPAN=POD_SPAN, BOMB_AMP=BOMB_AMP,
@@ -2181,7 +2219,7 @@ def write_asm_tables(dirpath, world: World) -> None:
     lines.append("        .word   " + q(BOB))
     lines.append("g_bursts:                               @ count, speed, colours (4 bytes, 0 past the last)")
     for colours, n, base in (SHIP_BURST, RAIDER_BURST, HUMAN_BURST, DELIVERY_BURST, WARP_BURST, POD_BURST, FOE_BURST,
-                             MS_HIT_BURST, MS_DEATH_BURST):
+                             MS_HIT_BURST, MS_DEATH_BURST, HULL_BURST):
         cs = list(colours) + [0] * (4 - len(colours))
         lines.append(f"        .word   {n}, {base}")
         lines.append(f"        .byte   {q(cs)}")

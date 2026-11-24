@@ -66,7 +66,8 @@
         .equ    GV_BESTF, 64            @ the laser: the nearest foe hit (-1: none, or a raider)
         .equ    GV_ODDS, 68             @ a shooter's odds (shoot_from)
         .equ    GV_HIT2, 72             @ the laser: its reach squared, for raiders and foes or apexes
-        .equ    GV_BESTM, 76            @ the nearest mothership hit (-1: none)
+        .equ    GV_BESTM, 76            @ the nearest mothership hit (-1: none),
+        .equ    GV_HULL, 80             @ on its hull (1) or its weak spot (0)
         .equ    FV_J, 0                 @ the foes' working variables (fv): the slot,
         .equ    FV_REC, 4               @ -> its record;
         .equ    FV_T, 8                 @ a baiter's station (3 words);
@@ -689,26 +690,63 @@ bf_m:   add     r0, r12, #G_PRESENT
         ldr     r0, [r0, r8, lsl #2]
         cmp     r0, #0
         beq     bf_mn
-        mov     r0, #SHIP_BYTES
+        mov     r0, #SHIP_BYTES         @ its weak spot (its dock) first
         qmul    r0, r0, r8, r1, r2
         add     r0, r12, r0
         add     r0, r0, #G_SHIPS
         add     r0, r0, #S_DOCK
         ldmia   r0, {r4, r5, r6}
         bl      beam_reaches
-        bne     bf_mn
+        bne     bf_hull
+        bl      bf_nearer
+        bne     bf_hull
+        mov     r0, #0
+        b       bf_best
+bf_hull:                                @ else its hull: the beam's nearest to its centre
         ldr     r1, =gv
-        ldr     r0, [r1, #GV_BEST]
-        ldr     r2, [r1, #GV_BESTF]
-        and     r0, r0, r2
-        ldr     r2, [r1, #GV_BESTM]
-        and     r0, r0, r2              @ (all -1: none yet)
-        cmp     r0, #0
-        blt     2f
-        ldr     r0, [r1, #GV_BESTT]
-        cmp     r7, r0
-        bge     bf_mn
-2:      mvn     r0, #0
+        mvn     r0, #0x80000000         @ (any miss)
+        str     r0, [r1, #GV_HIT2]
+        mov     r0, #SHIP_BYTES
+        qmul    r0, r0, r8, r1, r2
+        add     r0, r12, r0
+        add     r0, r0, #G_SHIPS
+        add     r0, r0, #S_CENTRE
+        ldmia   r0, {r4, r5, r6}
+        bl      beam_reaches
+        ldr     r1, =gv
+        ldr     r0, =APEX_HIT2
+        str     r0, [r1, #GV_HIT2]
+        bne     bf_mn
+        bl      bf_nearer
+        bne     bf_mn
+        ldr     r0, =GEOM_WORDS * 4     @ inside: |miss . a| over its axes at most HULL2
+        qmul    r9, r8, r0, r1, r2
+        add     r9, r9, r12
+        add     r9, r9, #G_MSGEOM
+        ldr     r10, =lw
+        mov     r6, #0
+        .irp    v, 0, 24, 36            @ (vertices 0, 2, 3: u, e1, e2)
+        mov     r5, #0
+        .irp    c, 0, 4, 8
+        ldr     r0, [r9, #\v + \c]
+        ldr     r1, [r9, #200 + \c]
+        sub     r0, r0, r1
+        ldr     r1, [r10, #\c]
+        qmul    r0, r0, r1, r2, r3
+        add     r5, r5, r0
+        .endr
+        cmp     r5, #0
+        rsblt   r5, r5, #0
+        add     r6, r6, r5
+        .endr
+        ldr     r0, =HULL2
+        cmp     r6, r0
+        bgt     bf_mn
+        mov     r0, #1
+bf_best:
+        ldr     r1, =gv
+        str     r0, [r1, #GV_HULL]
+        mvn     r0, #0
         str     r0, [r1, #GV_BEST]
         str     r0, [r1, #GV_BESTF]
         str     r8, [r1, #GV_BESTM]
@@ -734,7 +772,13 @@ bf_hits:
         mov     r2, r4
         mov     r4, r6
         mov     r6, r2
+        ldr     r1, =gv
+        ldr     r1, [r1, #GV_HULL]
+        cmp     r1, #0
+        bne     6f
         bl      hit_mothership
+        b       4f
+6:      bl      hull_hit                @ its hull: no harm
         b       4f
 5:      ldr     r0, [r1, #GV_BESTF]
         cmp     r0, #0
@@ -762,6 +806,35 @@ bf_next:
         subs    r0, r0, #1
         str     r0, [r1, #GV_I]
         bne     bf_loop
+        ldmfd   r13!, {pc}
+
+@ R7 = t along the beam: EQ if nearer than the best hit so far (or none), else
+@ NE. Keeps R3-R14.
+bf_nearer:
+        ldr     r1, =gv
+        ldr     r0, [r1, #GV_BEST]
+        ldr     r2, [r1, #GV_BESTF]
+        and     r0, r0, r2
+        ldr     r2, [r1, #GV_BESTM]
+        and     r0, r0, r2              @ (all -1: none yet)
+        cmp     r0, #0
+        bge     1f
+        cmp     r0, r0
+        mov     pc, r14
+1:      ldr     r0, [r1, #GV_BESTT]
+        cmp     r7, r0
+        movlt   r0, #0
+        movge   r0, #1
+        cmp     r0, #0
+        mov     pc, r14
+
+@ R4 R5 R6 = where (world): a mothership's hull hit, away from its weak spot
+@ (game_ref.hull_hit): a spark and a clunk, no harm. Corrupts R0-R8.
+hull_hit:
+        stmfd   r13!, {r14}
+        sound   SND_CLUNK
+        ldr     r0, =g_bursts + 9 * BURST_BYTES
+        bl      explode_at
         ldmfd   r13!, {pc}
 
 @ R4 R5 R6 = a point (world units), GV_LEN -> a beam, GV_LO where its head was:
@@ -4567,7 +4640,8 @@ hit_mothership:
         mov     r0, #MS_FLASH           @ white a while
         add     r1, r12, #G_FLASH
         str     r0, [r1, r9, lsl #2]
-        sound   SND_HIT
+        sound   SND_HIT                 @ Planetoid's explosion
+        sound   SND_EXPLODE
         stmfd   r13!, {r4, r5, r6}
         add     r1, r12, #G_HP
         ldr     r0, [r1, r9, lsl #2]

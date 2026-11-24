@@ -831,6 +831,38 @@ def battle_setup(w, left=(2, 1, 0)):
     return g, s
 
 
+def hull_setup(w):
+    """battle_setup with the ship at 1.94 R and mothership 0's centre on its beam 0.30 R along it
+    (its hull in the way, its weak spot 0.12 R below: out of reach), mothership 1's 0.25 R to the
+    beam's side, 0.40 R along it (missed)."""
+    import math
+    from phgame import flight_ref as F
+    g, s = battle_setup(w, left=(0, 0, 0))
+    s.alt = s.cam_alt = round(1.94 * GR.A16)
+    u = [c / (1 << 28) for c in s.u]
+    h = [c / (1 << 28) for c in s.h]
+    side = [h[1] * u[2] - h[2] * u[1], h[2] * u[0] - h[0] * u[2], h[0] * u[1] - h[1] * u[0]]
+    sn, cs = math.sin(math.radians(12)), math.cos(math.radians(12))
+    a = s.alt / GR.A16
+    for m, length, off in ((0, 0.30, 0.0), (1, 0.40, 0.25)):
+        p = [a * uc + length * (cs * hc - sn * uc) + off * sc for uc, hc, sc in zip(u, h, side)]
+        n = math.sqrt(sum(c * c for c in p))
+        d = tuple(round(c / n * (1 << 14)) for c in p)
+        GR.place_ship(g, m, d)
+    return g, s
+
+
+def scenario_hull(rad, w):
+    """The battle in space, the laser held: one mothership's hull in the way (clunks and sparks, no
+    harm, the beams stopped there), another beside the beam (missed)."""
+    g, s = hull_setup(w)
+    g.invuln = 1000
+    return g, s, lambda f: GR.KEY_FIRE if f < 60 else 0
+
+
+scenario_hull.frames = 80
+
+
 def scenario_battle(rad, w):
     """The battle in space: the ship hovering, the laser held, two motherships' apexes on its
     beam: hit after hit (each a burst), the nearer destroyed (2000), then the farther; their
@@ -1014,7 +1046,7 @@ def shot_events(g: GR.Game, w, before: list, score: int, dead: int) -> set:
 @pytest.mark.parametrize("scenario", [scenario_play, scenario_collide, scenario_rescue, scenario_shoot,
                                       scenario_levels, scenario_restore, scenario_fire, scenario_flak,
                                       scenario_bombers, scenario_pods, scenario_baiters, scenario_planet_lost,
-                                      scenario_battle, scenario_wrecks, scenario_clean])
+                                      scenario_battle, scenario_wrecks, scenario_clean, scenario_hull])
 def test_scenarios(scenario):
     """The scenarios do what they are for, in the reference."""
     from phgame import flight_ref as F
@@ -1049,6 +1081,7 @@ def test_scenarios(scenario):
         seen |= {("ms hit", m, g.hp[m]) for m in range(3) if g.hp[m] < hp[m]}
         seen |= {("escort", r.state == GR.ESCORT) for r in g.raiders if r.state != GR.FREE}
         seen |= {("white", any(g.white)), ("wrecks", sum(1 for k in g.wreck if k))}
+        seen |= {("clunk", bool(g.sounds & 1 << GR.SND_CLUNK))}
         seen |= {("space", s.space, s.alt >= F.SPACE_TOP)} | {("vantage", s.vantage > (1 << 14) * 9 // 10)}
         assert all(m[3] <= GR.MINE_LIFE for m in g.mines) and sum(f[0] == GR.BAITER for f in g.foes) <= 3
     fired = {e for e in seen if e[0] == "shot"}
@@ -1086,6 +1119,8 @@ def test_scenarios(scenario):
         assert {("level", 2, GR.WON), ("level", 2, GR.TALLY), ("level", 3, GR.ATTACK), ("wrecks", 3),
                 ("cleared",)} <= seen, seen
         assert g.shift == 1 and not g.gone
+    elif scenario is scenario_hull:
+        assert ("clunk", True) in seen and g.hp[:2] == [GR.SPACE_HP] * 2 and g.present[:2] == [1, 1], seen
     elif scenario is scenario_clean:
         assert {("level", 2, GR.TALLY), ("level", 3, GR.ATTACK)} <= seen and g.level == 3
         assert g.humans[:4] == [GR.MOVED] * 4
@@ -1110,7 +1145,7 @@ def test_scenarios(scenario):
 @pytest.mark.parametrize("scenario", [None, scenario_play, scenario_collide, scenario_rescue, scenario_shoot,
                                       scenario_levels, scenario_restore, scenario_fire, scenario_flak,
                                       scenario_bombers, scenario_pods, scenario_baiters, scenario_planet_lost,
-                                      scenario_battle, scenario_wrecks, scenario_clean])
+                                      scenario_battle, scenario_wrecks, scenario_clean, scenario_hull])
 def test_arm_matches_the_reference(tmp_path, capsys, scenario):
     """The ARM's game frame and the reference's, frame by frame: their blocks, and the ship's
     fields a return sets. (No scenario: the game without a ship.)"""
