@@ -316,15 +316,20 @@ debris_ref):
 
   | Sprite | Size steps (pixel heights) |
   |---|---|
-  | raider | 4, 6, 9, 13, 17, 22 |
+  | raider (Planetoid's lander: ½, ¾, 1, 1½, 2, 2½ times) | 4, 6, 8, 12, 16, 20 |
   | mothership (lights on and off) | 8, 12, 17, 24 (drawn 1.6 times its nominal size) |
   | human (anchored at its feet) | 4, 6, 8 |
   | ship, ship-up, ship-down | 10, 12, 12 |
 
 * **Size**: humans and motherships are sized from their world size and depth
   (nearest step; under half the smallest step, not drawn). Raiders are sized
-  relative to the ship as a depth cue: a raider at the ship's depth is exactly
-  as wide as the ship (11 pixels), scaling as 1/depth.
+  relative to the ship as a depth cue: a raider at the ship's depth is the
+  step nearest the ship's width, scaling as 1/depth.
+* **The raider** is Acornsoft Planetoid's lander (7 x 8 MODE 2 pixels, green
+  and yellow), its steps and rotations made by RotSprite (`sim.rotsprite`):
+  each pixel two square cells, Scale2x three times (diagonals kept, no new
+  colours), rotated, sampled back, each pixel its most common colour where
+  enough of it is covered. Upright at 1 it is Planetoid's, pixel for pixel.
 * **Rotation**: the nearest of the 5 to the on-screen direction of the
   object's radial. The ship adds -30° × bank (bank shown as roll), and uses
   ship-up or ship-down while climbing or descending faster than a quarter of

@@ -74,9 +74,10 @@ MODES = {
 }
 SCANNER_ROWS = 64  # reserved band at the top
 ROTATIONS_DEG = (-30.0, -15.0, 0.0, 15.0, 30.0)
-# Raider steps include 13 (11 MODE 2 pixels wide, exactly the ship's width at
-# every pitch) and larger ones for raiders nearer the camera than the ship.
-SIZE_STEPS = {"raider": (4, 6, 9, 13, 17, 22), "mothership": (8, 12, 17, 24), "human": (4, 6, 8), "ship": (10,),
+# Raider steps: Acornsoft Planetoid's lander (8 rows) at 1/2, 3/4, 1, 1 1/2, 2 and 2 1/2 times
+# its size; 1 1/2 (11 MODE 2 pixels wide) is the ship's width, the larger ones for raiders
+# nearer the camera than the ship.
+SIZE_STEPS = {"raider": (4, 6, 8, 12, 16, 20), "mothership": (8, 12, 17, 24), "human": (4, 6, 8), "ship": (10,),
               "ship-up": (12,), "ship-down": (12,)}
 SIZE_SCALE = {"mothership": 1.6}
 SHIP_BANK_LEAN_DEG = 30.0  # on-screen lean of the ship sprite at full bank  # sprites may be drawn larger than the objects' nominal sizes
@@ -94,17 +95,20 @@ C = {k: np.array(v, np.uint8) for k, v in BBC.items()}
 # Keys: G green, Y yellow, M magenta, B blue, C cyan, W white, R light
 # (a logical colour whose palette entry pulses: free on the BBC via VDU 19).
 
-RAIDER_ART = [
-    "......YYYY......",
-    "....YYYYYYYY....",
-    "...YYWYYYYWYY...",
-    "..GGGGGGGGGGGG..",
-    ".GGMGGGGGGGGMGG.",
-    "GGGGGGGGGGGGGGGG",
-    ".GG..GG..GG..GG.",
-    "GG...G....G...GG",
-    "G...GG....GG...G",
+# Acornsoft Planetoid's lander (e00.asm imgLander, MODE 2 pixels, column-major there; its
+# logical colours 10 and 11, green and yellow; 7 of its 8 columns drawn, so 7 here, centred):
+# the raider, scaled and rotated by rotsprite.
+LANDER_ART = [
+    "..YYY..",
+    ".YYYYY.",
+    "GG.G.GG",
+    "GG.G.GG",
+    ".GGGGG.",
+    "..YGY..",
+    ".G.G.G.",
+    "G..G..G",
 ]
+
 
 MOTHERSHIP_ART = [
     "MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM",
@@ -182,7 +186,77 @@ def _ship_down(x, y):
     return None
 
 
-DESIGNS = {"raider": _art(RAIDER_ART), "mothership": _art(MOTHERSHIP_ART), "human": (_human, 1.0), "ship": (_ship, 2.3),
+def scale2x(rows: list[str]) -> list[str]:
+    """Scale2x (EPX): each pixel 2 x 2, a corner taking the colour of the two neighbours meeting
+    there when they agree (and the other two differ): diagonals stay diagonals, no new colours."""
+    h, w = len(rows), len(rows[0])
+
+    def at(j, i):
+        return rows[min(max(j, 0), h - 1)][min(max(i, 0), w - 1)]
+
+    out = [[""] * (2 * w) for _ in range(2 * h)]
+    for j in range(h):
+        for i in range(w):
+            p, b, d, f, hh = at(j, i), at(j - 1, i), at(j, i - 1), at(j, i + 1), at(j + 1, i)
+            e = [p, p, p, p]
+            if b != hh and d != f:
+                e = [d if d == b else p, f if b == f else p, d if d == hh else p, f if hh == f else p]
+            out[2 * j][2 * i], out[2 * j][2 * i + 1], out[2 * j + 1][2 * i], out[2 * j + 1][2 * i + 1] = e
+    return ["".join(r) for r in out]
+
+
+ROTSPRITE_SCALE2X = 3       # Scale2x applied three times: 8 times the size
+ROTSPRITE_SAMPLES = 6       # a target pixel sampled 6 x 6
+ROTSPRITE_COVER = 0.45      # opaque if this much of it is covered (else none): thin legs kept
+
+
+@lru_cache(maxsize=None)
+def rotsprite(art: tuple, height: int, theta_deg: float, pixel_aspect: float) -> list[str]:
+    """Pixel art in MODE 2 pixels (rows of colour keys, '.' none) at ``height`` rows, leaning
+    theta (positive: the top right), RotSprite's way: each pixel made two square cells (a
+    MODE 2 pixel is about two rows wide), Scale2x three times, rotated, then sampled back to
+    the screen's pixels, each its most common colour (ties to the middle's) where enough of it is covered. The
+    result has even or odd sides as the art scaled has, so it centres; upright at its own
+    height it is the art."""
+    sh, sw = len(art), len(art[0])
+    big = ["".join(c + c for c in row) for row in art]
+    for _ in range(ROTSPRITE_SCALE2X):
+        big = scale2x(big)
+    gh, gw = len(big), len(big[0])
+    k, a = height / sh, pixel_aspect
+    th = math.radians(theta_deg)
+    c, s = math.cos(th), math.sin(th)
+    pw, ph = sw * a * k, sh * k
+    cols = math.ceil((abs(pw * c) + abs(ph * s)) / a)
+    rows = math.ceil(abs(pw * s) + abs(ph * c))
+    cols += (cols - round(sw * k)) % 2
+    rows += (rows - round(sh * k)) % 2
+    n = ROTSPRITE_SAMPLES
+
+    def cell(gx):               # the column at gx, a point on a boundary taken outwards: mirror-symmetric
+        return int(gx) if gx < gw / 2 else gw - 1 - int(gw - gx)
+
+    out = []
+    for j in range(rows):
+        line = ""
+        for i in range(cols):
+            count = {}
+            for v in range(n):
+                for u in range(n):
+                    x, y = (i + (u + 0.5) / n - cols / 2) * a, rows / 2 - (j + (v + 0.5) / n)
+                    xs, ys = c * x - s * y, s * x + c * y       # back into the upright art
+                    gx = round((xs / (a * k) + sw / 2) * gw / sw, 9)     # (rounded: mirror points alike)
+                    gy = round((sh / 2 - ys / k) * gh / sh, 9)
+                    if 0 <= gy < gh and 0 < gx < gw and big[int(gy)][cell(gx)] != ".":
+                        ch = big[int(gy)][cell(gx)]          # (ties to the samples nearer the middle:
+                        r2 = ((u + 0.5) / n - 0.5) ** 2 + ((v + 0.5) / n - 0.5) ** 2   # symmetric)
+                        count[ch] = count.get(ch, 0) + 1 + 1e-3 * (0.5 - r2)
+            line += max(count, key=count.get) if sum(count.values()) >= ROTSPRITE_COVER * n * n else "."
+        out.append(line)
+    return out
+
+
+DESIGNS = {"mothership": _art(MOTHERSHIP_ART), "human": (_human, 1.0), "ship": (_ship, 2.3),
            "ship-up": (_ship_up, 2.0), "ship-down": (_ship_down, 2.4)}
 
 
@@ -191,9 +265,19 @@ def sprite(kind: str, height: int, rot_index: int, mode_key: str = "mode2",
            light_on: bool = True) -> tuple[np.ndarray, np.ndarray, int, int]:
     """A pre-rendered sprite: RGB, mask, and the anchor pixel (column, row).
     Anchor is the centre, except for humans (their feet)."""
-    fn, width_in_heights = DESIGNS[kind]
     mode = MODES[mode_key]
     PIXEL_ASPECT = mode.pixel_aspect
+    if kind == "raider":
+        px = rotsprite(tuple(LANDER_ART), height, ROTATIONS_DEG[rot_index], MODES["mode2"].pixel_aspect)
+        rows, cols = len(px), len(px[0])
+        img = np.zeros((rows, cols, 3), np.uint8)
+        mask = np.zeros((rows, cols), bool)
+        for j in range(rows):
+            for i in range(cols):
+                if px[j][i] != ".":
+                    img[j, i], mask[j, i] = mode.rgb(_ART_COLOURS[px[j][i]], i, j, light_on), True
+        return img, mask, cols // 2, rows // 2
+    fn, width_in_heights = DESIGNS[kind]
     theta = math.radians(ROTATIONS_DEG[rot_index])
     extent = max(height, width_in_heights * height) * 1.2
     cols = int(math.ceil(extent / PIXEL_ASPECT)) | 1

@@ -1,7 +1,8 @@
 """Sprites: the pre-rendered MODE 2 sprites, as the host draws them.
 
 The sprites come from labs (`phgeom game-sprites` -> data/sprites.json): the
-humans and raiders the browser prototype's, the ship rendered from its 3D model
+humans and raiders the browser prototype's (the raider Planetoid's lander, scaled
+and rotated by sim.rotsprite), the ship rendered from its 3D model
 (labs shipmodel: per view, a camera elevation and a pitch, five banks); per
 kind, per size step or view, five rotations (-30, -15, 0, 15, 30 degrees),
 each a grid of palette indices (0 none, 8 opaque black) with an anchor. Here

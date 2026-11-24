@@ -2,6 +2,26 @@
 
 A log of decisions taken, newest first, with the evidence behind them.
 
+## 2026-11-24: the raider is Planetoid's lander, scaled and rotated by RotSprite
+
+The raider was our own 16 x 9 design, sampled to each size and lean. It is now Acornsoft
+Planetoid's lander (e00.asm imgLander, decoded column-major as its other sprites: a yellow dome
+over a green body, three splayed legs), so the game reads as Planetoid's descendant, as the
+bomber, pod, swarmer, baiter, bullet and popups already do.
+
+Its six size steps are the lander at 1/2, 3/4, 1, 1 1/2, 2 and 2 1/2 times (4 to 20 rows), each
+in the five leans the raiders need (-30 to 30 degrees: kept, they hold a raider upright to its
+local vertical). Made three ways and compared on contact sheets: sampling the art directly
+broke the legs and smeared the dome when leaning; RotSprite (each MODE 2 pixel two square
+cells, Scale2x three times, rotate, sample back by majority where 45% covered) keeps lines
+joined and diagonals diagonal, and its enlargements look drawn rather than doubled. The
+sampling is made mirror-symmetric (boundary samples taken outwards, the vote's ties to the
+middle), so each lean is its opposite's mirror and the upright ones symmetric; upright at 1 it
+is the lander exactly. At 1/2 the legs go (4 rows).
+
+The game chooses a raider's step by width (objects_ref.raider_step, from the sprites), so it
+needed no change: the upright widths are now 4, 5, 7, 10 and 14 pixels against the ship's 9.
+
 ## 2026-11-24: Planetoid's screens between games, and games without end
 
 The play discs now go, as Acornsoft Planetoid did, from the title to MODE 7 screens and back:
