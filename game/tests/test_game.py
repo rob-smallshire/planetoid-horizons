@@ -1049,7 +1049,7 @@ def test_scenarios(scenario):
         seen |= {("ms hit", m, g.hp[m]) for m in range(3) if g.hp[m] < hp[m]}
         seen |= {("escort", r.state == GR.ESCORT) for r in g.raiders if r.state != GR.FREE}
         seen |= {("white", any(g.white)), ("wrecks", sum(1 for k in g.wreck if k))}
-        seen |= {("space", s.space, s.alt >= F.SPACE_TOP)} | {("lift", s.lift > GR.LIFT * 9 // 10)}
+        seen |= {("space", s.space, s.alt >= F.SPACE_TOP)} | {("vantage", s.vantage > (1 << 14) * 9 // 10)}
         assert all(m[3] <= GR.MINE_LIFE for m in g.mines) and sum(f[0] == GR.BAITER for f in g.foes) <= 3
     fired = {e for e in seen if e[0] == "shot"}
     assert all(by_seen for _, by_seen in {e for e in seen if e[0] == "foe shot"})
@@ -1071,7 +1071,7 @@ def test_scenarios(scenario):
         assert {("foe", GR.BAITER), ("sweep", True), ("foe shot", True)} <= seen and g.score >= 150, (g.score, seen)
     elif scenario is scenario_planet_lost:
         assert {("level", 2, p) for p in (GR.ATTACK, GR.BEAMS, GR.SHATTER, GR.SPACE)} <= seen, seen
-        assert {("lift", True), ("space", 1, True), ("escort", True)} <= seen, seen
+        assert {("vantage", True), ("space", 1, True), ("escort", True)} <= seen, seen
         assert g.gone and g.phase == GR.SPACE and g.shift == 0
         assert any(e[0] == "shot" for e in seen), seen        # (the escorts fire)
     elif scenario is scenario_battle:

@@ -214,7 +214,9 @@ game", "the other enemies in the game" and "the planet lost in the game").
     2026-11-24. A mothership destroyed breaks up (game_ref.wreck_mothership, wreck_frame;
     debris_ref.wreck_lines), the last's victory watched for 3 s (WON), and a clean slate between
     levels (game_ref.level_reset), as the prototype's of 2026-11-24 (decisions.md, "the
-    motherships' wrecks, the wreck watched, a clean slate").*
+    motherships' wrecks, the wreck watched, a clean slate"). The destruction watched from a
+    vantage (flight_ref.vantage_pose, game_ref.vantage_frame: 2.4 R, not the prototype's 2.8;
+    decisions.md, "the vantage").*
 12. **Lives and extras**: an extra life every 10,000 points (*on the BBC, with Planetoid's
     reward sound*); later, perhaps, the smart bomb and hyperspace.
 

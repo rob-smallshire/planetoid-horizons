@@ -46,7 +46,7 @@ rates doubled a step), with these differences:
   warp to stations ahead of the ship (planet_lost: their octahedra rebuilt there in integers,
   motherships_ref.build_int; the stations kept in the game's block, Game.ms_*) and fire their
   great beams (BEAMS: from CLOSE_IN, the landscape flashing, Planetoid's mutant sound, the camera
-  eased up to them: lift_frame, the ship's lift); then the planetoid breaks up (SHATTER: gone,
+  eased out to a vantage: vantage_frame, the ship's vantage); then the planetoid breaks up (SHATTER: gone,
   nothing to hit or hide behind, terrain_at GONE_GROUND; its debris flying out to the ring,
   debris_ref, counted by Game.debris; the ship's band the shell about the motherships' height,
   flight_ref's space, it and the escorts confined to it), and
@@ -76,7 +76,7 @@ rates doubled a step), with these differences:
 
 The ship's flight is flight_ref's; the game reads where it is and the ground beneath it,
 kills it (the live program then stops flying it), and respawns it; and sets its space (the band
-open, the planetoid gone) and its camera's lift.
+open, the planetoid gone) and its camera's vantage.
 
 Units: directions 1.14; heights in sixteenths of a world unit (A16 a radius, as the
 ship's); points and velocities of particles in sixteenths of world units; the generator's
@@ -271,8 +271,7 @@ BEAM_FRAMES = 63                             # 5 s (62.5 frames), then the break
 SHATTER_FRAMES = 38                          # 3 s (37.5), then the battle in space
 STATION_C, STATION_S = round(math.cos(0.7) * (1 << 14)), round(math.sin(0.7) * (1 << 14))  # 0.7 rad ahead,
 STATION_SPREAD = [[round((i - (n - 1) / 2) * 0.35 * (1 << 14)) for i in range(3)] for n in range(4)]  # 0.35 apart
-LIFT = round(0.38 * (1 << 14))               # the camera's tilt up to the beams (2^-14 rad),
-LIFT_EASE = round((1 - math.exp(-FRAME_DT / 0.6)) * 65536)   # eased, time constant 0.6 s
+VANTAGE_EASE = round((1 - math.exp(-FRAME_DT / 0.6)) * 65536)   # the vantage's weight eased, time constant 0.6 s
 MUTANT_EVERY = 8                             # Planetoid's mutant sound (16) for the beams, every 0.64 s
 BEAM_SPIN = round(2.0 * FRAME_DT * 65536 / (2 * math.pi))   # the beams' four lines turn at 2 rad/s
 BEAM_OFF = round(0.012 / 0.12 * (1 << 14))   # 0.012 R about the radial: of the middle's half-diagonal
@@ -881,11 +880,12 @@ def hyperspace(ship) -> None:
     """The ship back where a game starts, above the new planetoid (the prototype's hyperspace: a
     cut behind the tally, not a flight): its place, heading and height, its camera's height and
     clearance as at the start; at rest (speed, bank, climb, aim, the camera's climb and the rate
-    0), not landed, out of space, the camera's lift 0."""
+    0), not landed, out of space, the camera the ship's (no vantage)."""
     home = home_ship()
     ship.u, ship.h, ship.alt, ship.cam_alt, ship.cam_clear = home.u, home.h, home.alt, home.cam_alt, home.cam_clear
     ship.speed = ship.bank = ship.climb = ship.cam_climb = ship.rate = ship.aim = 0
-    ship.landed = ship.space = ship.lift = 0
+    ship.landed = ship.space = ship.vantage = 0
+    ship.vm = (0, 0, 0)
 
 
 def hit_mothership(g: Game, m: int, p) -> None:
@@ -952,11 +952,20 @@ def wreck_frame(g: Game) -> None:
                 sg[k] += sg[k + 3]
 
 
-def lift_frame(g: Game, ship) -> None:
-    """The camera's tilt up to the beams (the prototype's G.lift): eased towards LIFT while they
-    last, else back to level."""
-    target = LIFT if g.phase == BEAMS else 0
-    ship.lift += (m16(target - ship.lift, LIFT_EASE) + (1 << 15)) >> 16
+def vantage_frame(g: Game, ship) -> None:
+    """The planetoid's destruction watched from a vantage (the prototype's G.vantage, replacing its
+    tilt up): the camera's weight on it eased towards 1 through the beams and the break-up, else
+    back to 0; the motherships' middle (their directions' unit sum, those present; none: as it
+    was), for flight_ref.camera_pose."""
+    from . import flight_ref as F
+    target = 1 << 14 if g.phase in (BEAMS, SHATTER) else 0
+    ship.vantage += (m16(target - ship.vantage, VANTAGE_EASE) + (1 << 15)) >> 16
+    ships = present_ships(g)
+    if ships:
+        v = [sum(g.ms_d[m][k] for m in ships) >> 1 for k in range(3)]   # (halved: 16 bits)
+        n = isqrt(sum(m16(c, c) for c in v))
+        if n > 0:
+            ship.vm = tuple(idiv(c << 14, n, 15) for c in v)
 
 
 def extra_lives(g: Game) -> None:
@@ -1051,7 +1060,7 @@ def game_frame(g: Game, world: World, ship=None, ground: int = 0, keys: int = 0)
         ship_frame(g, world, ship, ground, keys)
     level_frame(g, world, ship)
     if ship is not None:
-        lift_frame(g, ship)
+        vantage_frame(g, ship)
     for k, r in enumerate(g.raiders):
         if r.state != FREE:
             raider_frame(g, world, k, r, ship)
@@ -2121,7 +2130,8 @@ def write_asm_tables(dirpath, world: World) -> None:
                   BAIT_KEEP28=BAIT_KEEP28, BAIT_KEEP_C=BAIT_KEEP[0], BAIT_KEEP_S=BAIT_KEEP[1],
                   BAIT_REACH=BAIT_REACH, BEAMS=BEAMS, SHATTER=SHATTER, SPACE=SPACE, CLOSE_IN=CLOSE_IN,
                   BEAM_FRAMES=BEAM_FRAMES, SHATTER_FRAMES=SHATTER_FRAMES, ESCORT=ESCORT, STATION_C=STATION_C,
-                  STATION_S=STATION_S, LIFT=LIFT, LIFT_EASE=LIFT_EASE, MUTANT_EVERY=MUTANT_EVERY,
+                  STATION_S=STATION_S, VANTAGE_EASE=VANTAGE_EASE, FL_VANTAGE=_F().BLOCK["VANTAGE"], FL_VM=_F().BLOCK["VM"],
+                  VANTAGE_HUD=_F().VANTAGE_HUD, MUTANT_EVERY=MUTANT_EVERY,
                   SND_MUTANT=SND_MUTANT, GONE_GROUND=GONE_GROUND, SHOT_FAR_SPACE=SHOT_FAR_SPACE, SPACE_HP=SPACE_HP,
                   APEX_HIT2=APEX_HIT2, SCORE_MOTHERSHIP=SCORE_MOTHERSHIP, ESC_EVERY=ESC_EVERY,
                   MAX_ESCORTS=MAX_ESCORTS, ESC_OMEGA_LO=ESC_OMEGA[0], ESC_OMEGA_HI=ESC_OMEGA[1],
@@ -2129,7 +2139,7 @@ def write_asm_tables(dirpath, world: World) -> None:
                   ESC_SETTLE=ESC_SETTLE, ESC_KEEP28=ESC_KEEP28, ESC_KEEP_C=ESC_KEEP[0], ESC_KEEP_S=ESC_KEEP[1],
                   ESC_CLIMB=ESC_CLIMB, ESC_ODDS=ESC_ODDS, DEBRIS_WHITE=DEBRIS_WHITE, QUICK=int(world.quick),
                   KEY_BOTH=KEY_BOTH, SHIP_WORDS=SHIP_WORDS, GEOM_WORDS=GEOM_WORDS,
-                  FL_SPACE=_F().BLOCK["SPACE"], FL_LIFT=_F().BLOCK["LIFT"], FL_RADIAL=_F().BLOCK["RADIAL"],
+                  FL_SPACE=_F().BLOCK["SPACE"], FL_RADIAL=_F().BLOCK["RADIAL"],
                   MS_FLASH=MS_FLASH, FRANTIC=FRANTIC, SPACE_FLOOR=_F().SPACE_FLOOR, SPACE_TOP=_F().SPACE_TOP,
                   FL_BANK=_F().BLOCK["BANK"], FL_CAM_CLIMB=_F().BLOCK["CAM_CLIMB"], FL_RATE=_F().BLOCK["RATE"],
                   MS_RADIUS=_MS().MS_RADIUS, MS_HALF=_MS().MS_HALF,

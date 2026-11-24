@@ -13,8 +13,9 @@
 @
 @ camera_pose: R12 -> the flight block, R10 = the renderer's context: writes
 @ the context's eye and basis (render.s CTX_EYE, CTX_BASIS), and the ship's
-@ view (FL_VIEW: flight_ref.view_step); the pitch tilted up by FL_LIFT (the
-@ game's), PITCH_MIN at least. Corrupts R0-R9.
+@ view (FL_VIEW: flight_ref.view_step); the pitch PITCH_MIN at least; then
+@ blended towards the vantage by its share (FL_VANTAGE, the game's, and FL_VM:
+@ flight_ref.vantage_pose). Corrupts R0-R9.
 @
 @ Products are of 16-bit numbers (qmul); a 1.28 vector times a 16-bit number
 @ is the sum of its 14-bit halves' products (scale28).
@@ -413,9 +414,7 @@ camera_pose:
         ldr     r1, =CLIMB_TO_PITCH
         qmul    r0, r0, r1, r2, r3
         sub     r8, r8, r0, asr #13
-        ldr     r0, [r12, #FL_LIFT]     @ tilted up (the beams), to PITCH_MIN at most
-        sub     r8, r8, r0
-        ldr     r0, =PITCH_MIN
+        ldr     r0, =PITCH_MIN              @ PITCH_MIN at least
         cmp     r8, r0
         movlt   r8, r0
         add     r8, r8, #8192           @ its sine and cosine (tables from -0.5 rad, 1/64 apart)
@@ -510,6 +509,204 @@ camera_pose:
         mov     r1, r1, asr #14
         str     r1, [r10, #CTX_EYE + \c]
         .endr
+        bl      vantage                 @ towards the vantage, by its share
         ldmfd   r13!, {r10, r12, pc}
 
         .ltorg
+
+@ The camera (the context's eye and basis) blended towards the vantage by its
+@ share, smoothstep of FL_VANTAGE (none with no FL_VM), as
+@ flight_ref.vantage_pose. R10 -> the context, R12 -> the flight block.
+@ Corrupts R0-R9.
+        .equ    VW_K, 0                 @ vw: the share; u; w, then away; ed; the vantage's
+        .equ    VW_U, 4                 @ eye; its forward; the up hint; scratch
+        .equ    VW_A, 16
+        .equ    VW_ED, 28
+        .equ    VW_EV, 40
+        .equ    VW_FV, 52
+        .equ    VW_UP, 64
+        .equ    VW_T, 76
+vantage:
+        stmfd   r13!, {r10, r12, r14}
+        ldr     r0, [r12, #FL_VANTAGE]
+        cmp     r0, #0
+        ldmlefd r13!, {r10, r12, pc}
+        ldr     r1, [r12, #FL_VM]
+        ldr     r2, [r12, #FL_VM + 4]
+        ldr     r3, [r12, #FL_VM + 8]
+        orr     r1, r1, r2
+        orrs    r1, r1, r3
+        ldmeqfd r13!, {r10, r12, pc}
+        qmul    r1, r0, r0, r2, r3      @ vk = 3 w^2 - 2 w^3
+        mov     r1, r1, asr #14
+        qmul    r2, r1, r0, r3, r4
+        mov     r2, r2, asr #14
+        add     r1, r1, r1, lsl #1
+        subs    r1, r1, r2, lsl #1
+        ldmlefd r13!, {r10, r12, pc}
+        ldr     r9, =vw
+        str     r1, [r9, #VW_K]
+        .irp    c, 0, 4, 8              @ u, 1.14
+        ldr     r0, [r12, #FL_U + \c]
+        mov     r0, r0, asr #14
+        str     r0, [r9, #VW_U + \c]
+        .endr
+        mov     r8, #0                  @ c = u . M
+        .irp    c, 0, 4, 8
+        ldr     r0, [r9, #VW_U + \c]
+        ldr     r1, [r12, #FL_VM + \c]
+        qmul    r0, r0, r1, r2, r3
+        add     r8, r8, r0
+        .endr
+        mov     r8, r8, asr #14
+        .irp    c, 0, 4, 8              @ w = u - c M
+        ldr     r0, [r12, #FL_VM + \c]
+        qmul    r0, r8, r0, r2, r3
+        ldr     r1, [r9, #VW_U + \c]
+        sub     r1, r1, r0, asr #14
+        str     r1, [r9, #VW_A + \c]
+        .endr
+        add     r0, r9, #VW_A
+        bl      v_len
+        movs    r7, r0                  @ sin: |w|
+        beq     1f
+        add     r0, r9, #VW_A           @ away: w, unit
+        mov     r1, r0
+        bl      v_unit
+        b       2f
+1:      .irp    c, 0, 4, 8              @ (none: back along the heading)
+        ldr     r0, [r12, #FL_H + \c]
+        mov     r0, r0, asr #14
+        rsb     r0, r0, #0
+        str     r0, [r9, #VW_A + \c]
+        .endr
+2:      ldr     r0, =VANTAGE_BC         @ the vantage's angle: the ship's plus VANTAGE_BEHIND
+        ldr     r1, =VANTAGE_BS
+        qmul    r5, r8, r0, r2, r3      @ cos = c cb - s sb
+        qmul    r4, r7, r1, r2, r3
+        sub     r5, r5, r4
+        mov     r5, r5, asr #14
+        qmul    r6, r7, r0, r2, r3      @ sin = s cb + c sb
+        qmul    r4, r8, r1, r2, r3
+        add     r6, r6, r4
+        mov     r6, r6, asr #14
+        ldr     r7, =VANTAGE_R
+        ldr     r8, =VANTAGE_LOOK
+        .irp    c, 0, 4, 8              @ ed = M cos + away sin; its eye ed R; M LOOK - eye
+        ldr     r0, [r12, #FL_VM + \c]
+        qmul    r1, r0, r5, r2, r3
+        ldr     r4, [r9, #VW_A + \c]
+        qmul    r4, r4, r6, r2, r3
+        add     r1, r1, r4
+        mov     r1, r1, asr #14
+        str     r1, [r9, #VW_ED + \c]
+        qmul    r1, r1, r7, r2, r3
+        mov     r1, r1, asr #14
+        str     r1, [r9, #VW_EV + \c]
+        qmul    r0, r0, r8, r2, r3
+        rsb     r0, r1, r0, asr #14
+        str     r0, [r9, #VW_FV + \c]
+        .endr
+        add     r0, r9, #VW_FV
+        mov     r1, r0
+        bl      v_unit
+        ldr     r7, [r9, #VW_K]         @ the blend: k1 = 1 - vk
+        rsb     r8, r7, #1 << 14
+        .irp    c, 0, 4, 8              @ the eye; the forward; the up hint
+        ldr     r0, [r10, #CTX_EYE + \c]
+        qmul    r0, r0, r8, r2, r3
+        ldr     r1, [r9, #VW_EV + \c]
+        qmul    r1, r1, r7, r2, r3
+        add     r0, r0, r1
+        mov     r0, r0, asr #14
+        str     r0, [r10, #CTX_EYE + \c]
+        ldr     r0, [r10, #CTX_BASIS + 24 + \c]
+        qmul    r0, r0, r8, r2, r3
+        ldr     r1, [r9, #VW_FV + \c]
+        qmul    r1, r1, r7, r2, r3
+        add     r0, r0, r1
+        mov     r0, r0, asr #14
+        str     r0, [r9, #VW_T + \c]
+        ldr     r0, [r9, #VW_U + \c]
+        qmul    r0, r0, r8, r2, r3
+        ldr     r1, [r9, #VW_ED + \c]
+        qmul    r1, r1, r7, r2, r3
+        add     r0, r0, r1
+        mov     r0, r0, asr #14
+        str     r0, [r9, #VW_UP + \c]
+        .endr
+        add     r0, r9, #VW_T           @ f, unit
+        add     r1, r10, #CTX_BASIS + 24
+        bl      v_unit
+        add     r0, r10, #CTX_BASIS + 24 @ r = f x up hint, unit
+        ldmia   r0, {r0, r1, r2}
+        add     r3, r9, #VW_UP
+        ldmia   r3, {r3, r4, r5}
+        bl      cross14
+        ldr     r9, =vw
+        add     r0, r9, #VW_T
+        stmia   r0, {r6, r7, r8}
+        add     r1, r10, #CTX_BASIS
+        bl      v_unit
+        add     r0, r10, #CTX_BASIS     @ up = r x f
+        ldmia   r0, {r0, r1, r2}
+        add     r3, r10, #CTX_BASIS + 24
+        ldmia   r3, {r3, r4, r5}
+        bl      cross14
+        add     r0, r10, #CTX_BASIS + 12
+        stmia   r0, {r6, r7, r8}
+        ldmfd   r13!, {r10, r12, pc}
+
+@ R0 -> a vector (16-bit components) -> R0 = its length (isqrt of the sum of
+@ squares). Corrupts R1-R4.
+v_len:
+        ldr     r1, [r0]
+        qmul    r4, r1, r1, r2, r3
+        ldr     r1, [r0, #4]
+        qmul    r1, r1, r1, r2, r3
+        add     r4, r4, r1
+        ldr     r1, [r0, #8]
+        qmul    r1, r1, r1, r2, r3
+        add     r0, r4, r1
+        mov     r1, #0                  @ isqrt (render.s's)
+        mov     r2, #1 << 30
+1:      cmp     r2, r0
+        movhi   r2, r2, lsr #2
+        bhi     1b
+2:      cmp     r2, #0
+        beq     3f
+        add     r3, r1, r2
+        cmp     r0, r3
+        subhs   r0, r0, r3
+        movhs   r1, r1, lsr #1
+        addhs   r1, r1, r2
+        movlo   r1, r1, lsr #1
+        mov     r2, r2, lsr #2
+        b       2b
+3:      mov     r0, r1
+        mov     pc, r14
+
+@ R0 -> a vector, R1 -> where to: it as a unit vector, 1.14 (flight_ref.unit14:
+@ each c << 14 over its length, truncated). Keeps R7-R12.
+v_unit:
+        stmfd   r13!, {r7, r8, r9, r14}
+        mov     r7, r0
+        mov     r8, r1
+        bl      v_len
+        mov     r1, r0
+        mov     r9, #3
+1:      ldr     r0, [r7], #4
+        movs    r6, r0
+        rsbmi   r0, r0, #0
+        mov     r0, r0, lsl #14
+        bl      udiv15
+        cmp     r6, #0
+        rsblt   r0, r0, #0
+        str     r0, [r8], #4
+        subs    r9, r9, #1
+        bne     1b
+        ldmfd   r13!, {r7, r8, r9, pc}
+        .ltorg
+
+        .align  2
+vw:     .space  88

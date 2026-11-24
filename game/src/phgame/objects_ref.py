@@ -474,8 +474,9 @@ def frame_lines(g, rad, pose: dict, ships: list, game, ship, ground: int, boxes:
     (yellow, green; white, flashing; their octahedra the game's, game.ms_geom: ships unused), their great beams
     (debris_ref.beam_lines), the ground cross (cyan, while the ship flies), the laser's beam, the
     tractor beam (cyan), the particles, each colour group after a colour marker; then the
-    HUD's (hud_ref), while it shows, the terrain then clipped below it; then the palette's
-    (palette_lines) and the sounds. In the tally, only the HUD's, the palette's and the
+    HUD's (hud_ref), while it shows (and the camera is not mostly the vantage's:
+    flight_ref.vantage_hides_hud), the terrain then clipped below it; then the palette's
+    (palette_lines) and the sounds, the lines before cut to leave them room (fit). In the tally, only the HUD's, the palette's and the
     sounds (its words and numbers are sprites: tally_sprites). With the planetoid gone, no
     terrain (nothing hides anything) and no ground cross, but the debris (debris_ref: segs,
     its table), after the HUD, in the terrain's colour, as many lines as leave room for the
@@ -485,10 +486,12 @@ def frame_lines(g, rad, pose: dict, ships: list, game, ship, ground: int, boxes:
     from . import motherships_ref as MS
     from .render_ref import Y_MAX, render_frame
     set_top(g, game, pose)
-    hud = HUD.marked_items(HUD.hud_items(game, ship, ground)) if game.hud else []
+    from . import flight_ref as F
+    shown = game.hud and not (ship is not None and F.vantage_hides_hud(ship))
+    hud = HUD.marked_items(HUD.hud_items(game, ship, ground)) if shown else []
     tail = palette_lines(game) + sound_lines(game)
     if game.phase == GR.TALLY:
-        return (hud + tail)[:cap]
+        return fit(hud, tail, cap)
     boxes = boxes or Boxes(g, pose)
     skyline = []
     if game.gone:
@@ -510,7 +513,15 @@ def frame_lines(g, rad, pose: dict, ships: list, game, ship, ground: int, boxes:
         if room is None or room > 0:
             segs = segs if segs is not None else DR.segments(g)
             out += MS.marked([(GR.TERRAIN, DR.debris_lines(g, pose, game, segs, room))])
-    return (out + tail)[:cap]
+    return fit(out, tail, cap)
+
+
+def fit(out: list, tail: list, cap: int | None) -> list:
+    """The frame's lines and its tail (the palette's and the sounds), at most cap: the lines cut
+    to leave the tail room (the frame's colours and sounds are never lost)."""
+    if cap is None:
+        return out + tail
+    return out[:max(0, cap - len(tail))] + tail
 
 
 def text_sprites(game, ship, drawn: int) -> list:

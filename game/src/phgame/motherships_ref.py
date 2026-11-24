@@ -15,7 +15,8 @@ the eye), and the terrain in front of it. Each front edge is clipped and
 projected as the terrain's are, and its samples are visible where they are
 above the finished skyline (with the renderer's tolerance): those runs are
 its lines, yellow (the middle square and the upper edges) then green (the
-lower), after the terrain's, each colour after a colour marker (marked); a
+lower), after the terrain's, each colour after a colour marker (marked); with the eye above their
+lowest point (the vantage: above), unhidden (the skyline all sky); a
 mothership flashing (hit at its weak spot, or frantic: game_ref.MS_FLASH,
 FRANTIC) has all its lines white, after the others'. (The ARM first skips a mothership whose bounding
 sphere is wholly outside a clip plane: none of its edges would survive.)
@@ -26,7 +27,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from .render_ref import TOL, clip_camera, m16, project_point, samples
+from .render_ref import TOL, Y_MAX, clip_camera, m16, project_point, samples
 
 S = 8192
 MS_RADIUS = round(1.9 * S)
@@ -162,6 +163,8 @@ def frame_lines(g, pose: dict, ships: list[Mothership], skyline: list[int], pres
     white lines, after the others' green."""
     shown = [(present is None or present[s]) and not far_away(pose, centre(ms), MS_HALF)
              for s, ms in enumerate(ships)]
+    if above(pose["eye"]):
+        skyline = [Y_MAX] * len(skyline)
     front = [fronts(ms, pose["eye"]) if shown[s] else [] for s, ms in enumerate(ships)]
     cam = [[to_camera(pose, v) for v in ms.verts] if shown[s] else [] for s, ms in enumerate(ships)]
     out = {YELLOW: [], GREEN: [], WHITE: []}
@@ -186,6 +189,16 @@ def frame_lines(g, pose: dict, ships: list[Mothership], skyline: list[int], pres
                 if run is not None:
                     out[colour].append(line(run))
     return out[YELLOW], out[GREEN], out[WHITE]
+
+
+LOW2 = (MS_RADIUS - MS_HALF) ** 2   # the motherships' lowest point's radius, squared
+
+
+def above(eye) -> bool:
+    """Is the eye (world units) farther from the centre than the motherships' lowest point (the
+    vantage)? Then a mothership may be in front of terrain, and is drawn unhidden: below it, no
+    mothership is ever in front of terrain, and the terrain hides it by the finished skyline."""
+    return m16(eye[0], eye[0]) + m16(eye[1], eye[1]) + m16(eye[2], eye[2]) > LOW2
 
 
 def centre(ms: Mothership) -> tuple:
@@ -221,7 +234,7 @@ def write_asm_tables(dirpath, ships: list[Mothership]) -> None:
              f"        .equ    NEDGES, {len(EDGES)}",
              "ms_edges:                               @ vertex a, vertex b, face, face"]
     lines += [f"        .word   {a}, {b}, {fa}, {fb}" for a, b, fa, fb, _ in EDGES]
-    lines += [f"        .equ    MS_HALF, {MS_HALF}",
+    lines += [f"        .equ    MS_HALF, {MS_HALF}", f"        .equ    MS_LOW2, {LOW2}",
               f"        .equ    MS_CULL, {MS_HALF * 4900}  @ the radius times at least the side planes' normals"]
     lines.append("ms_table:                               @ each: 6 vertices, 8 faces (normal, offset), centre")
     for ms in ships:

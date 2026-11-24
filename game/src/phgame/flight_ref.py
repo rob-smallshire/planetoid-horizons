@@ -217,7 +217,9 @@ class Ship:
     aim: int = 0          # the beam's tilt, 1.14 of its most (eased: AIM_LAG)
     space: int = 0        # the planetoid gone (the game sets it): the shell's band, the ground
                           # GONE_GROUND, the camera's clearance from 1.0 R
-    lift: int = 0         # the camera's tilt up (2^-14 rad; the game eases it: the prototype's G.lift)
+    vantage: int = 0      # the camera's share of the vantage (1.14; the game eases it: the prototype's
+                          # G.vantage), the planetoid's destruction watched from above
+    vm: tuple = (0, 0, 0) # the motherships' middle: their directions' unit sum (1.14; the game's)
 
     @classmethod
     def start(cls, u=(0.3, 0.8, 0.5), alt: float = 1.2) -> "Ship":
@@ -315,17 +317,77 @@ def view_step(s: Ship) -> int:
 
 def camera_pose(s: Ship) -> dict:
     """The chase camera for the ship: {"eye": world units, "basis": rows r, u, f in 1.14},
-    as render_ref.project_edges takes a pose."""
+    as render_ref.project_edges takes a pose; blended towards the vantage by its share
+    (vantage_pose)."""
     p, clear, back, lift = _placement(s)
     p -= m16(s.cam_climb, CLIMB_TO_PITCH) >> 13
-    p = max(PITCH_MIN, p - s.lift)
+    p = max(PITCH_MIN, p)
     sp, cp = sin_cos14(p)
     u, h = hi(s.u), hi(s.h)
     f = combine(h, cp, u, -sp)
     r = cross14(h, u)
     up = cross14(r, f)
     eye = tuple((m16(uc, lift) - m16(hc, back)) >> 14 for uc, hc in zip(u, h))
+    vk = vantage_k(s)
+    if vk > 0:
+        eye, r, up, f = vantage_pose(s, vk, eye, f)
     return {"eye": list(eye), "basis": [list(r), list(up), list(f)]}
+
+
+# The planetoid's destruction watched from a vantage (the prototype's VANTAGE; docs/decisions.md:
+# 2.4 R, not its 2.8, for the frame's lines and time): above the motherships' height, back past
+# the ship from their middle M by VANTAGE_BEHIND, looking at M VANTAGE_LOOK, up its own radial
+VANTAGE_R = round(2.4 * S)                         # world units
+VANTAGE_LOOK = round(1.4 * S)
+VANTAGE_BEHIND = (round(math.cos(0.15) * ONE), round(math.sin(0.15) * ONE))
+VANTAGE_HUD = ONE // 2                             # the vantage's share past this: no HUD (vantage_hides_hud)
+
+
+def vantage_k(s: Ship) -> int:
+    """The vantage's share of the camera (1.14): smoothstep of the game's eased weight (0 with no
+    motherships' middle)."""
+    w = s.vantage
+    if w <= 0 or s.vm == (0, 0, 0):
+        return 0
+    x2 = m16(w, w) >> 14
+    return 3 * x2 - 2 * (m16(x2, w) >> 14)
+
+
+def vantage_hides_hud(s: Ship) -> bool:
+    """Is the camera mostly the vantage's (its share past VANTAGE_HUD)? Then the scanner and HUD,
+    the ship's, are not drawn (and the frame's lines have room for the terrain seen from there)."""
+    return vantage_k(s) > VANTAGE_HUD
+
+
+def unit14(v) -> tuple:
+    """v (16-bit components) as a unit vector, 1.14: divided by its length."""
+    from .render_ref import idiv
+    n = math.isqrt(sum(m16(c, c) for c in v))
+    return tuple(idiv(c << 14, n, 15) for c in v)
+
+
+def vantage_pose(s: Ship, vk: int, eye, f) -> tuple:
+    """The chase camera (eye, f) blended by vk (1.14) towards the vantage (the prototype's): the
+    vantage's direction ed on the great circle from M through the ship, the ship's angle from M
+    plus VANTAGE_BEHIND (cos and sin by their sums), the eye VANTAGE_R along it, looking at M
+    VANTAGE_LOOK; the eye, the forward (normalised) and the up hint (u to ed) blended; right the
+    forward x up, normalised; up right x forward. -> (eye, r, up, f)."""
+    M, u = s.vm, hi(s.u)
+    c = dot14(u, M)
+    w = [a - (m16(c, b) >> 14) for a, b in zip(u, M)]
+    sn = math.isqrt(sum(m16(x, x) for x in w))
+    away = unit14(w) if sn > 0 else tuple(-x for x in hi(s.h))
+    cb, sb = VANTAGE_BEHIND
+    cos_a = (m16(c, cb) - m16(sn, sb)) >> 14
+    sin_a = (m16(sn, cb) + m16(c, sb)) >> 14
+    ed = combine(M, cos_a, away, sin_a)
+    ev = [m16(x, VANTAGE_R) >> 14 for x in ed]
+    fv = unit14([(m16(x, VANTAGE_LOOK) >> 14) - e for x, e in zip(M, ev)])
+    k1 = ONE - vk
+    eye = tuple((m16(a, k1) + m16(b, vk)) >> 14 for a, b in zip(eye, ev))
+    f = unit14(combine(f, k1, fv, vk))
+    r = unit14(cross14(f, combine(u, k1, ed, vk)))
+    return eye, r, cross14(r, f), f
 
 
 def ship_pitch(s: Ship) -> int:
@@ -339,8 +401,8 @@ def ship_pitch(s: Ship) -> int:
 # the flight block, as arm/flight.s keeps the ship (word offsets x 4)
 BLOCK = dict(U=0, H=12, ALT=24, SPEED=28, BANK=32, CLIMB=36, CAM_ALT=40, CAM_CLEAR=44, CAM_CLIMB=48,
              KEYS=52, GROUND=56, W=64, HR=76, UN=88, H2=100, RADIAL=112, RATE=116, LANDED=120,
-             LOWK=124, VIEW=128, AIM=132, SPACE=136, LIFT=140)  # (LOWK: camera_pose's scratch; VIEW: its view_step)
-BLOCK_BYTES = 144
+             LOWK=124, VIEW=128, AIM=132, SPACE=136, VANTAGE=140, VM=144)  # (LOWK: camera_pose's scratch;
+BLOCK_BYTES = 160                                                         # VIEW: its view_step)
 
 
 def block_words(s: Ship, keys: int = 0, ground: int = S, radial: int = 0) -> list[int]:
@@ -352,8 +414,9 @@ def block_words(s: Ship, keys: int = 0, ground: int = S, radial: int = 0) -> lis
     for name, v in (("ALT", s.alt), ("SPEED", s.speed), ("BANK", s.bank), ("CLIMB", s.climb),
                     ("CAM_ALT", s.cam_alt), ("CAM_CLEAR", s.cam_clear), ("CAM_CLIMB", s.cam_climb),
                     ("KEYS", keys), ("GROUND", ground), ("RATE", s.rate), ("LANDED", s.landed),
-                    ("AIM", s.aim), ("SPACE", s.space), ("LIFT", s.lift)):
+                    ("AIM", s.aim), ("SPACE", s.space), ("VANTAGE", s.vantage)):
         w[BLOCK[name] // 4] = v
+    w[BLOCK["VM"] // 4:BLOCK["VM"] // 4 + 3] = s.vm
     return w
 
 
@@ -361,7 +424,8 @@ def ship_from_words(w: list[int]) -> Ship:
     g = lambda name: w[BLOCK[name] // 4]
     return Ship(u=tuple(w[0:3]), h=tuple(w[3:6]), alt=g("ALT"), speed=g("SPEED"), bank=g("BANK"), climb=g("CLIMB"),
                 cam_alt=g("CAM_ALT"), cam_clear=g("CAM_CLEAR"), cam_climb=g("CAM_CLIMB"), rate=g("RATE"),
-                landed=g("LANDED"), aim=g("AIM"), space=g("SPACE"), lift=g("LIFT"))
+                landed=g("LANDED"), aim=g("AIM"), space=g("SPACE"), vantage=g("VANTAGE"),
+                vm=tuple(w[BLOCK["VM"] // 4:BLOCK["VM"] // 4 + 3]))
 
 
 def write_asm_tables(dirpath) -> None:
@@ -376,7 +440,8 @@ def write_asm_tables(dirpath) -> None:
                   CAM_BACK_PER_CLEAR=round(0.4 * ONE), CAM_UP=round(CAM_UP * S),
                   SOFT_SPEED=SOFT_SPEED, AIM_KU=AIM_KU, AIM_KD=AIM_KD, EASE_AIM=EASE_AIM, LOW_FROM=round(LOW_FROM * S), LOW_MAX=LOW_MAX, LOW_PITCH=LOW_PITCH,
                   LOW_BACK=round(LOW_BACK * S), LOW_TOP=round(LOW_TOP * S),
-                  VIEW_TAN0=VIEW_TANS[0], VIEW_TAN1=VIEW_TANS[1],
+                  VIEW_TAN0=VIEW_TANS[0], VIEW_TAN1=VIEW_TANS[1], VANTAGE_R=VANTAGE_R, VANTAGE_LOOK=VANTAGE_LOOK,
+                  VANTAGE_BC=VANTAGE_BEHIND[0], VANTAGE_BS=VANTAGE_BEHIND[1], VANTAGE_HUD=VANTAGE_HUD,
                   KEY_LEFT=KEY_LEFT, KEY_RIGHT=KEY_RIGHT, KEY_UP=KEY_UP, KEY_DOWN=KEY_DOWN,
                   KEY_THRUST=KEY_THRUST, KEY_REVERSE=KEY_REVERSE)
     consts.update({f"FL_{k}": v for k, v in BLOCK.items()})

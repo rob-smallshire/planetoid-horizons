@@ -258,8 +258,13 @@ debris_ref):
   1.2 s, fire their great beams: four parallel lines each from the lower apex to the terrain
   beneath, 0.012 R about the radial, turning at 2 rad/s, in the land's complementary colour
   (red: cyan; green: magenta; yellow: blue; cyan: red; magenta: green; blue: yellow; white:
-  magenta). The landscape flashes white (the game: on alternate frames); the camera tilts up to
-  watch (0.38 rad, time constant 0.6 s); Planetoid's mutant sound (the game: every 0.64 s while
+  magenta). The landscape flashes white (the game: on alternate frames); the camera eases out
+  (time constant 0.6 s, through a smoothstep) to a **vantage** to watch the destruction, every
+  mothership, its beam and the surface in view: above the motherships' height (the prototype
+  2.8 R, the game 2.4 R), on the great circle from their middle through the ship, 0.15 rad back
+  past the ship, looking at their middle at 1.4 R, up its own radial; the eye, the forward and
+  the up blended; back to the ship's camera as the battle begins (the game: no scanner or HUD
+  while the camera is mostly the vantage's); Planetoid's mutant sound (the game: every 0.64 s while
   they fire).
 * **The break-up (3 s).** The terrain is gone: nothing to hit or hide behind (the ground 0.5 R).
   A quarter of its drawable edges (the game: every other of those, 187) fly out to a ring, a

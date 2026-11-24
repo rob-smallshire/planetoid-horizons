@@ -2,6 +2,51 @@
 
 A log of decisions taken, newest first, with the evidence behind them.
 
+## 2026-11-24: the vantage, in the game
+
+The prototype's of 1647a1a (VANTAGE, G.vantage, its render's blend), bit for bit on the ARM
+(flight_ref.vantage_k, vantage_pose; game_ref.vantage_frame; flight.s vantage, game.s
+vantage_frame), replacing the tilt up (G.lift, 0.38 rad: gone, with game_ref's LIFT and the flight
+block's FL_LIFT):
+
+* **The weight** is the game's, eased at 12.5 Hz (time constant 0.6 s: the old lift's factor)
+  towards 1 through the beams and the break-up, else 0, in the flight block (FL_VANTAGE, 1.14),
+  with the motherships' middle (FL_VM: the unit sum of the directions of those present, the sum
+  halved to stay in 16 bits; none present, as it was). camera_pose blends by its smoothstep
+  (3 w^2 - 2 w^3), so every caller of the camera has it. The eased weight settles within 4 of
+  its target, whose smoothstep is 0: the ship's camera exactly.
+* **The vantage**: the ship's angle from M plus 0.15 rad, by the angle sum's formulas (the ship's
+  cosine u . M, its sine the length of u less its part along M: no arccos), the eye that far
+  along the great circle at VANTAGE_R, looking at M 1.4 R; the eye blended, the forward blended
+  and normalised, the up hint u to ed blended; right forward x up, normalised; up right x
+  forward. Three square roots and nine divisions on the ARM, at most 0.68 ms for camera_pose.
+  With the ship directly beneath M (never: they warp 0.7 rad ahead), away is back along the
+  heading.
+* **2.4 R, not 2.8.** The terrain renderer is exact from 2.8 R (the reference and the ARM agree,
+  and no product leaves 16 bits: the farthest visible surface is 2.6 R away), but there it draws
+  204 lines in 108-120 ms (the chase camera's frame, 45 lines in 52 ms), and with the motherships,
+  beams, HUD (117 lines) and palette a frame of 352-364 lines, past the host's 254. At 2.4 R:
+  136 lines in 85 ms; every mothership still in view (the tests check each draws), and nearer
+  the eye than the far cull while the planetoid breaks up (CTX_FAR, 2.25 R: from 2.8 R the
+  farthest of three motherships is about 2.1 R away, the debris' 2.16 R limit cutting more of
+  it). Also below 2 R the view loses the surface's breadth (2.0 R: 104 lines, 74 ms). The beams'
+  frames from the vantage then take about 100 ms on the ARM (the terrain at most 85.5 ms in the
+  benches, the rest of the frame about 15), under the 80 ms of 12.5 fps: accepted for these 5 s
+  (gameplay before optimisation).
+* **The renderer's low-eye assumptions**, found and handled: (1) the motherships were drawn only
+  above the finished skyline, true while the eye is below their lowest point (no mothership is
+  then ever in front of terrain); from above they would vanish against the surface, so with the
+  eye beyond 1.78 R (motherships_ref.above) they are drawn unhidden (the skyline all sky): seen
+  from the vantage no sight line to one grazes the planetoid. (2) The renderer's frame-to-frame
+  caches assume the eye steps under 1023 units a frame (with a fallback, exact, for a longer
+  step); the ease out moves it at most 890 (0.11 R) a frame. (3) Nothing else
+  (the humans' horizon test, the core's shadow, the 16-bit products) depends on the eye's height.
+* **No HUD from the vantage** (while the share is past half, vantage_hides_hud: hud_ref's
+  scanner is the ship's, and its 117 lines would not fit); the HUD's rows stay clear. And, in any
+  frame, the lines before the palette's and the sounds are cut to leave them room in the 254
+  (objects_ref.fit, humans.s palette_lines): a frame's colours (the beams' flashing land) are never
+  lost. From the vantage the frames' lines are at most 179.
+
 ## 2026-11-24: the motherships' wrecks, the wreck watched, a clean slate, in the game
 
 The prototype's of 2026-11-24 (WRECK, wreckMothership, updateWreck, drawWreck, SPACE.won, levelReset),
@@ -51,7 +96,7 @@ debris_ref.wreck_lines; game.s, debris.s):
     a victory the death is forgotten at once (the ship hyperspaced home, invulnerable).
   * reset by the next level anyway: the level's phase, timers and counters (level_t; bait_t at
     the attack's start; the motherships' complements, launches, presence and stations), the
-    camera's lift (eased back outside the beams; 0 at the hyperspace).
+    camera's vantage (eased back outside the beams and the break-up; 0 at the hyperspace).
   * rebuilt every frame, so nothing carries: the sounds, the ship shown, the scanner, the HUD's
     words (DESTROY THE MOTHERSHIPS from the phase's frames, TRACTOR FIELD from the height),
     where the ship was for the swept hits (shots_frame, the tally's first frame included).

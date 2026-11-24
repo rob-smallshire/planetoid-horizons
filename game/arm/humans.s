@@ -2070,6 +2070,7 @@ k_loop: ldr     r4, [r9]                @ room?
 k_next: subs    r8, r8, #1
         bne     k_loop
 k_done: ldmfd   r13!, {pc}
+        .ltorg
 
 @ palette_lines: R10 = the context, R8 -> the game's block: the logical colours
 @ to set as the frame is shown, as pseudo-lines (x0 PALETTE, logical, physical):
@@ -2077,9 +2078,21 @@ k_done: ldmfd   r13!, {pc}
 @ white by turns while it flashes), the shrapnel's metal (red from SHRAP_RED),
 @ the terrain (the level's land colour: game_ref.land_colour);
 @ then the frame's sounds (x0 SOUND, the sound's number, lowest first:
-@ objects_ref.sound_lines); then the lines' count. Corrupts R0-R3.
+@ objects_ref.sound_lines); then the lines' count. The lines before are cut to
+@ leave them room in the frame's 254 (objects_ref.fit). Corrupts R0-R3.
 palette_lines:
         stmfd   r13!, {r14}
+        ldr     r3, [r8, #G_SOUNDS]     @ the room: 254 less the palette's 4 and the sounds
+        mov     r0, #254 - 4
+1:      movs    r3, r3, lsr #1
+        subcs   r0, r0, #1
+        bne     1b
+        ldr     r1, [r10, #CTX_LINES]   @ the lines so far beyond it: cut
+        add     r1, r1, #4
+        add     r1, r1, r0, lsl #2
+        ldr     r2, [r10, #CTX_LPTR]
+        cmp     r2, r1
+        strhi   r1, [r10, #CTX_LPTR]
         ldr     r3, [r8, #G_DEAD]
         mov     r1, #0
         cmp     r3, #DEAD_FRAMES

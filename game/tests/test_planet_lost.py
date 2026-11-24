@@ -97,7 +97,7 @@ def test_the_planet_lost():
 
 
 def test_the_beams():
-    """The beams' 5 s: the camera tilting up to them (towards 0.38 rad, time constant 0.6 s);
+    """The beams' 5 s: the camera easing out to the vantage (its weight towards 1, time constant 0.6 s);
     from 1.2 s their lines (four a mothership, the land's complement: cyan on red) and
     Planetoid's mutant sound every 0.64 s; the landscape white on alternate frames; then the
     break-up: the terrain gone (nothing inside it, the ground 0.5 R), the ship's band opened,
@@ -111,7 +111,7 @@ def test_the_beams():
     g2 = geometry()
 
     def each(f, ground):
-        lifts.append(s.lift)
+        lifts.append(s.vantage)
         if g.sounds & 1 << GR.SND_MUTANT:
             mutants.append(g.phase_t)
         if g.phase == GR.BEAMS:
@@ -121,7 +121,7 @@ def test_the_beams():
     run(rad, w, g, s, GR.BEAM_FRAMES - 1, each=each)
     assert g.phase == GR.BEAMS and not g.gone
     k = math.exp(-GR.FRAME_DT / 0.6)
-    assert abs(lifts[-1] - GR.LIFT * (1 - k ** len(lifts))) < 40, lifts[-1]
+    assert abs(lifts[-1] - (1 << 14) * (1 - k ** len(lifts))) < 40, lifts[-1]
     assert mutants == list(range(GR.CLOSE_IN + 1, GR.BEAM_FRAMES, GR.MUTANT_EVERY))
     assert set(flashes[1::2]) | set(flashes[0::2]) == {GR.WHITE, GR.RED} and flashes[0] != flashes[1]
     assert all(c == GR.CYAN for _, c, _ in beams)
@@ -132,6 +132,73 @@ def test_the_beams():
     run(rad, w, g, s, GR.SHATTER_FRAMES)
     assert g.phase == GR.SPACE and g.hp == [GR.SPACE_HP, GR.SPACE_HP, 0] and g.debris == GR.SHATTER_FRAMES + 1
     assert g.spawn[:2] == [150, 194]
+
+
+def prototype_vantage(s, ms):
+    """The prototype's vantage (its render), in floats, with flight_ref's VANTAGE_R: (eye, R; forward;
+    up hint)."""
+    def unit(v):
+        n = math.sqrt(sum(c * c for c in v))
+        return [c / n for c in v]
+    u = [c / (1 << 28) for c in s.u]
+    M = unit([sum(m[k] for m in ms) for k in range(3)])
+    c = sum(a * b for a, b in zip(u, M))
+    away = unit([a - b * c for a, b in zip(u, M)])
+    ang = math.acos(max(-1, min(1, c))) + 0.15
+    ed = [a * math.cos(ang) + b * math.sin(ang) for a, b in zip(M, away)]
+    eye = [x * F.VANTAGE_R / GR.S for x in ed]
+    return eye, unit([m * F.VANTAGE_LOOK / GR.S - e for m, e in zip(M, eye)]), ed
+
+
+def test_the_vantage():
+    """The planetoid's destruction watched from a vantage (the prototype's, replacing the tilt up):
+    through the beams and the break-up the camera eases out (its weight towards 1, time constant
+    0.6 s, through a smoothstep) to a point above the motherships' height, back past the ship from
+    their middle, looking at a point between them and the surface: the prototype's to within a
+    hundredth of an R; every mothership drawn there, unhidden (the eye above them), the surface in
+    view, no HUD, the frame within its 254 lines; then back to the ship's camera exactly, in the
+    battle."""
+    rad, w, g, s = lost_at_attack(level=5)
+    for i in range(GR.NHUMANS):
+        g.humans[i] = GR.LOST
+    run(rad, w, g, s, 1)
+    assert sum(g.present) == 3
+    g2 = geometry()
+    ks = []
+    run(rad, w, g, s, GR.BEAM_FRAMES - 4, each=lambda f, ground: ks.append(F.vantage_k(s)))
+    assert ks == sorted(ks) and ks[-1] > (1 << 14) - 4 and ks[0] < 2500    # (two frames in)
+    ms = [[c / (1 << 14) for c in g.ms_d[m]] for m in range(3) if g.present[m]]
+    pose = F.camera_pose(s)
+    eye, fwd, ed = prototype_vantage(s, ms)
+    assert math.dist([c / GR.S for c in pose["eye"]], eye) < 0.01
+    assert math.dist([c / (1 << 14) for c in pose["basis"][2]], fwd) < 0.01
+    r, up, f = ([c / (1 << 14) for c in row] for row in pose["basis"])
+    assert all(abs(sum(a * b for a, b in zip(x, y)) - (x is y)) < 0.01 for x in (r, up, f) for y in (r, up, f))
+    assert sum(a * b for a, b in zip(up, ed)) > 0.5                    # (up its own radial's way)
+    assert abs(math.hypot(*pose["eye"]) / GR.S - 2.4) < 0.01 and MS.above(pose["eye"])
+    ground = radius(rad, F.hi(s.u))
+    ships = [MS.from_geom(x) for x in g.ms_geom]
+    for m in range(3):                                                 # every mothership in view
+        y, gr, _ = MS.frame_lines(g2, pose, ships, [0] * 160, [int(k == m) for k in range(3)])
+        assert len(y) + len(gr) >= 8, m
+    lines = OR.frame_lines(g2, rad, pose, ships, g, s, ground, cap=None, segs=segments())
+    from phgame.render_ref import render_frame
+    assert len(render_frame(g2, pose)) > 80 and F.vantage_hides_hud(s)
+    assert len(lines) <= 254 and lines[-len(OR.palette_lines(g) + OR.sound_lines(g)):] == \
+        OR.palette_lines(g) + OR.sound_lines(g)
+    assert (255, HUD.BLUE, 0, 0) not in lines                          # (no HUD)
+    run(rad, w, g, s, 4 + GR.SHATTER_FRAMES)                           # the battle: back
+    assert g.phase == GR.SPACE
+    run(rad, w, g, s, 100)
+    assert F.vantage_k(s) == 0 and F.camera_pose(s) == F.camera_pose(F.Ship(**{**vars(s), "vantage": 0}))
+
+
+def test_the_frame_keeps_its_tail():
+    """A frame with more lines than the 254 the host takes keeps its palette's and sounds' lines:
+    those before are cut to leave them room (objects_ref.fit)."""
+    tail = [(254, 0, 0, 0), (253, 3, 0, 0)]
+    assert OR.fit([(1, 2, 3, 4)] * 300, tail, 254) == [(1, 2, 3, 4)] * 252 + tail
+    assert OR.fit([(1, 2, 3, 4)] * 3, tail, 254) == [(1, 2, 3, 4)] * 3 + tail
 
 
 def test_the_shell_and_the_altimeter_in_space():
@@ -317,7 +384,7 @@ def test_hit_flashes():
 def test_victory_hyperspaces_home():
     """Every mothership destroyed: the wreck watched for 3 s, then, behind the tally (which has no
     humans to count: none left), the ship is cut back to where a game starts: its place, heading and height, the
-    camera's as at a new game, at rest, out of space, the camera's lift 0; then the next level on
+    camera's as at a new game, at rest, out of space, the camera the ship's (no vantage); then the next level on
     a new planetoid: the terrain back, the next colour (red to green, before level 5's), its
     humans restored, the motherships home; the ship invulnerable for 2 s; no mothership white;
     the debris gone."""
@@ -325,7 +392,7 @@ def test_victory_hyperspaces_home():
     g, s = battle_setup(w)
     g.hp = [1, 1, 0]
     g.left = [0, 0, 0]
-    s.speed, s.bank, s.climb, s.cam_climb, s.aim, s.lift = 9000, 3000, 200, 50, 4000, 7
+    s.speed, s.bank, s.climb, s.cam_climb, s.aim, s.vantage = 9000, 3000, 200, 50, 4000, 7
     events, arrived, won = [], [], []
 
     def each(f, ground):
@@ -525,7 +592,7 @@ def test_arm_matches_the_reference(tmp_path, capsys):
     blob_address, list_address, game_address, flight_address = 0x300000, 0x2F0000, 0x2E0000, 0x2D0000
     blob = blob_words(rad)
     seen = {}
-    worst_debris = worst = worst_wreck = 0
+    worst_debris = worst = worst_wreck = worst_vantage = most_lines = 0
     from phgame.render_ref import render_frame
     with Machine() as m:
         m.boot()
@@ -553,9 +620,13 @@ def test_arm_matches_the_reference(tmp_path, capsys):
             bench.poke(flight_address, struct.pack(f"<{len(fw)}i", *fw))
             base = dict(r10=lay.ctx, r11=lay.squares, r13=lay.stack_top)
             if game.gone:
-                bench.run(b, "space_entry", "space_done", timeout=60, **base)
+                tr = bench.run(b, "space_entry", "space_done", timeout=60, **base)
             else:
-                bench.run(b, "render_entry", "render_done", timeout=120, **base)
+                tr = bench.run(b, "render_entry", "render_done", timeout=120, **base)
+            if game.phase == GR.BEAMS and F.vantage_hides_hud(s):
+                worst_vantage = max(worst_vantage, tr.ticks)
+                most_lines = max(most_lines, len(OR.frame_lines(g, rad, pose, ships, game, s, ground, cap=None,
+                                                                segs=segs)))
             (n_terrain,) = struct.unpack("<i", bench.peek(places["lines"], 4))
             tm = bench.run(b, "ms_entry", "ms_done", timeout=60, r8=game_address, **base)
             bench.poke(list_address, bytes(4))
@@ -616,7 +687,9 @@ def test_arm_matches_the_reference(tmp_path, capsys):
     with capsys.disabled():
         print(f"\nthe planet lost on the ARM: {len(frames)} frames {seen}; the debris and palette at most "
               f"{worst_debris * 50e-6:.2f} ms, the objects {worst * 50e-6:.2f} ms, the motherships, "
-              f"their wrecks and beams with three wrecks {worst_wreck * 50e-6:.2f} ms")
+              f"their wrecks and beams with three wrecks {worst_wreck * 50e-6:.2f} ms; the terrain from the "
+              f"vantage {worst_vantage * 50e-6:.2f} ms, its frames' lines at most {most_lines}")
+    assert worst_vantage and most_lines <= 254
     assert seen["wreck"] > 100 and seen["wrecks3"] > 10
     assert seen["debris"] > 100 and seen["beams"] > 20 and seen["texts"] > 5 and seen["white"] > 5
     assert all(seen.get((p, gone), 0) for p, gone in ((GR.BEAMS, 0), (GR.SHATTER, 1), (GR.SPACE, 1)))

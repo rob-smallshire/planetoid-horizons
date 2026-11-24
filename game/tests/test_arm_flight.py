@@ -96,3 +96,31 @@ def test_flight_looks_up_the_ground(bench):
         ground = F.tick(s, keys, lambda d: radius(rad, d))
         w = words(bench, BLOCK, F.BLOCK_BYTES // 4)
         assert F.ship_from_words(w) == s and w[F.BLOCK["GROUND"] // 4] == ground, k
+
+
+def test_the_vantage_matches_the_reference(bench, capsys):
+    """The camera blended towards the vantage (flight_ref.vantage_pose), at every share from none
+    to all and for a spread of ships and motherships' middles, exactly as the reference; and its
+    cost."""
+    import math
+    bench, b = bench
+    regs = dict(r10=CTX, r11=SQUARES, r12=BLOCK, r13=STACK)
+    rng = random.Random(5)
+    worst = 0
+    for k in range(60):
+        s = F.Ship.start(u=(rng.uniform(-1, 1), rng.uniform(-1, 1), rng.uniform(-1, 1)), alt=rng.uniform(1.1, 1.6))
+        s.cam_clear = round(rng.uniform(0.05, 0.4) * F.S * F.SUB)
+        ang = rng.uniform(0.3, 1.0)
+        u = [c / (1 << 28) for c in s.u]
+        h = [c / (1 << 28) for c in s.h]
+        m = [a * math.cos(ang) + b_ * math.sin(ang) for a, b_ in zip(u, h)]
+        s.vm = tuple(round(c * (1 << 14)) for c in m)
+        s.vantage = min(1 << 14, k * 300)
+        bench.poke(BLOCK, struct.pack(f"<{F.BLOCK_BYTES // 4}i", *F.block_words(s)))
+        t = bench.run(b, "pose_entry", "pose_done", timeout=30, **regs)
+        pose = F.camera_pose(s)
+        w = words(bench, CTX, 13)
+        assert w[1:4] == pose["eye"] and [w[4:7], w[7:10], w[10:13]] == pose["basis"], k
+        worst = max(worst, t.ticks)
+    with capsys.disabled():
+        print(f"\nthe camera with the vantage on the ARM: at most {worst * 50e-6:.2f} ms")

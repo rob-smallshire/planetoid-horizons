@@ -2,7 +2,8 @@
 @
 @ hud_lines: R10 = the context, R11 = the squares, R8 -> the game's block,
 @ R7 -> the flight block: the HUD's lines onto the frame's, a colour marker
-@ wherever the colour changes; then their count. Corrupts R0-R9, R12.
+@ wherever the colour changes; then their count; none while the camera is
+@ mostly the vantage's. Corrupts R0-R9, R12.
 @
 @ tally_sprites: R9 -> the sprite list, R8 -> the game's block: the tally's
 @ sprites onto it, as objects_ref.tally_sprites. Corrupts R0-R8, R12.
@@ -61,6 +62,24 @@
 
 hud_lines:
         stmfd   r13!, {r14}
+        ldr     r0, [r7, #FL_VANTAGE]   @ none while the camera is mostly the vantage's
+        cmp     r0, #0                  @ (flight_ref.vantage_hides_hud: its share past
+        ble     0f                      @ VANTAGE_HUD)
+        ldr     r1, [r7, #FL_VM]
+        ldr     r2, [r7, #FL_VM + 4]
+        ldr     r3, [r7, #FL_VM + 8]
+        orr     r1, r1, r2
+        orrs    r1, r1, r3
+        beq     0f
+        qmul    r1, r0, r0, r2, r3
+        mov     r1, r1, asr #14
+        qmul    r2, r1, r0, r3, r4
+        mov     r2, r2, asr #14
+        add     r1, r1, r1, lsl #1
+        sub     r1, r1, r2, lsl #1
+        cmp     r1, #VANTAGE_HUD
+        ldmgtfd r13!, {pc}
+0:
         ldr     r0, =hu
         str     r8, [r0, #HU_GAME]
         str     r7, [r0, #HU_FLIGHT]

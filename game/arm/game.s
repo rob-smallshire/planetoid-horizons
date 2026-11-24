@@ -184,10 +184,10 @@ gf_play:
         cmp     r0, #0
         blne    ship_frame
         bl      level_frame             @ the level: arriving, launching, departing
-        ldr     r9, =gv                 @ the camera's tilt
+        ldr     r9, =gv                 @ the camera's vantage
         ldr     r9, [r9, #GV_FLIGHT]
         cmp     r9, #0
-        blne    lift_frame
+        blne    vantage_frame
         mov     r8, #0                  @ each raider in turn
 r_loop: add     r9, r12, #G_RAIDERS
         mov     r0, #RAIDER_BYTES
@@ -4275,25 +4275,72 @@ victory:
         str     r0, [r3, #FL_LANDED]
         str     r0, [r3, #FL_AIM]
         str     r0, [r3, #FL_SPACE]
-        str     r0, [r3, #FL_LIFT]
+        str     r0, [r3, #FL_VANTAGE]
+        str     r0, [r3, #FL_VM]
+        str     r0, [r3, #FL_VM + 4]
+        str     r0, [r3, #FL_VM + 8]
         ldmfd   r13!, {pc}
 
-@ The camera's tilt up to the beams (game_ref.lift_frame), R9 -> the flight
-@ block. Corrupts R0-R3.
-lift_frame:
-        stmfd   r13!, {r4, r14}
+@ The planetoid's destruction watched from a vantage (game_ref.vantage_frame),
+@ R9 -> the flight block: its weight eased towards 1 through the beams and the
+@ break-up, else 0; the motherships' middle (FL_VM: their directions' unit
+@ sum, those present; none, as it was). Corrupts R0-R8.
+vantage_frame:
+        stmfd   r13!, {r14}
         ldr     r0, [r12, #G_PHASE]
         cmp     r0, #BEAMS
-        ldreq   r0, =LIFT
+        cmpne   r0, #SHATTER
+        moveq   r0, #1 << 14
         movne   r0, #0
-        ldr     r1, [r9, #FL_LIFT]
+        ldr     r1, [r9, #FL_VANTAGE]
         sub     r0, r0, r1
-        ldr     r2, =LIFT_EASE
+        ldr     r2, =VANTAGE_EASE
         qmul    r0, r0, r2, r3, r4
         add     r0, r0, #1 << 15
         add     r1, r1, r0, asr #16
-        str     r1, [r9, #FL_LIFT]
-        ldmfd   r13!, {r4, pc}
+        str     r1, [r9, #FL_VANTAGE]
+        mov     r4, #0                  @ the sum of those present, halved
+        mov     r5, #0
+        mov     r6, #0
+        mov     r7, #0                  @ (how many)
+        add     r8, r12, #G_SHIPS
+        mov     r3, #0
+1:      add     r0, r12, #G_PRESENT
+        ldr     r0, [r0, r3, lsl #2]
+        cmp     r0, #0
+        beq     2f
+        ldmia   r8, {r0, r1, r2}
+        add     r4, r4, r0
+        add     r5, r5, r1
+        add     r6, r6, r2
+        add     r7, r7, #1
+2:      add     r8, r8, #SHIP_BYTES
+        add     r3, r3, #1
+        cmp     r3, #NSHIPS
+        blo     1b
+        cmp     r7, #0
+        ldmeqfd r13!, {pc}
+        mov     r4, r4, asr #1
+        mov     r5, r5, asr #1
+        mov     r6, r6, asr #1
+        qmul    r0, r4, r4, r1, r2      @ its length
+        qmul    r1, r5, r5, r2, r3
+        add     r0, r0, r1
+        qmul    r1, r6, r6, r2, r3
+        add     r0, r0, r1
+        bl      isqrt
+        movs    r7, r0
+        ldmeqfd r13!, {pc}
+        str     r4, [r9, #FL_VM]
+        str     r5, [r9, #FL_VM + 4]
+        str     r6, [r9, #FL_VM + 8]
+        .irp    c, 0, 4, 8              @ unit
+        ldr     r0, [r9, #FL_VM + \c]
+        mov     r1, r7
+        bl      sdiv15
+        str     r0, [r9, #FL_VM + \c]
+        .endr
+        ldmfd   r13!, {pc}
         .ltorg
 
 @ GV_REC -> an escort (R9 too), GV_FLIGHT -> the flight block: its flight, as

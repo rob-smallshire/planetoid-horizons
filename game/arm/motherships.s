@@ -29,6 +29,7 @@
         .equ    CTX_FY, 56
         .equ    CTX_ZNEAR, 60
         .equ    CTX_FAR, 2632
+        .equ    CTX_HORIZON, 256
         .equ    SHIP_BYTES, 4 * (18 + 32 + 3) @ a mothership's table entry: vertices,
                                         @ faces, centre
         .equ    WORK_BYTES, 4 * (8 + 18)  @ its work: fronts, camera vertices
@@ -53,6 +54,24 @@
 
 mothership_lines:
         stmfd   r13!, {r14}
+        ldr     r0, [r10, #CTX_EYE]     @ the eye above their lowest point (the vantage):
+        qmul    r4, r0, r0, r2, r3      @ unhidden, the skyline all sky (motherships_ref.above)
+        ldr     r0, [r10, #CTX_EYE + 4]
+        qmul    r0, r0, r0, r2, r3
+        add     r4, r4, r0
+        ldr     r0, [r10, #CTX_EYE + 8]
+        qmul    r0, r0, r0, r2, r3
+        add     r4, r4, r0
+        ldr     r0, =MS_LOW2
+        cmp     r4, r0
+        ble     0f
+        mov     r0, #4096               @ (Y_MAX)
+        add     r1, r10, #CTX_HORIZON
+        mov     r2, #160
+4:      str     r0, [r1], #4
+        subs    r2, r2, #1
+        bne     4b
+0:
         ldr     r12, =ms_geom           @ each mothership: its fronts and camera vertices
         ldr     r12, [r12]
         ldr     r9, =ms_work
