@@ -178,8 +178,10 @@ shoot at it when it can see them.
   can be seen (on the screen below the scanner, not hidden by the terrain,
   within 1.0 R of the living ship: nothing shoots you that you cannot see)
   fires with Planetoid's odds, 10/256 an AI tick of its 50/6 a second (about
-  a third a second). At most two bullets at once. Each is aimed at where the
-  ship is, its velocity added, at the larger of the distance over 1.28 s
+  a third a second). At most two bullets at once. Each is aimed not at the
+  ship but beside it, 0.01-0.035 R off in one of 16 directions across its side
+  and up (so it comes in off the line of sight, seen; held steady, about 60%
+  still hit), the ship's velocity added, at the larger of the distance over 1.28 s
   (Planetoid's 64 frames) and the level's least speed (0.12 R/s at level 2,
   0.03 more a level, uncapped: Planetoid's `_shootspeed`); straight, at a
   constant speed; gone after 3.2 s or in the terrain. Drawn as Planetoid's

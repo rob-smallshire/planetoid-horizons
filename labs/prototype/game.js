@@ -462,8 +462,11 @@ function startLevel(n) {
 // a-tick odds (its AI ticks 50/6 times a second); at most two bullets; each aimed at where the
 // ship is, its velocity added, arriving in 1.28 s (Planetoid's 64 frames) unless that is slower
 // than the level's least speed; straight, at a constant speed; gone after 3.2 s (160 frames)
-// or in the terrain. A hit scores 25 (as Planetoid's), then the ship dies.
-const SHOT = { max: 2, life: 3.2, arrive: 1.28, hit: 0.025, range: 1.0 };
+// or in the terrain. A hit scores 25 (as Planetoid's), then the ship dies. Not quite at the
+// ship: at a point beside it, miss R off in one of 16 directions across its side and up, so
+// a bullet comes in off the line of sight, seen (not lost behind the ship, the raider, the
+// beam and the reticle), and misses a ship holding its course when miss > hit.
+const SHOT = { max: 2, life: 3.2, arrive: 1.28, hit: 0.025, range: 1.0, miss: [0.01, 0.035] };
 const shotOdds = (per256) => per256 / 256 * (50 / 6) * DT;
 function canBeSeen(p) {
   const s = G.ship;
@@ -474,7 +477,11 @@ function canBeSeen(p) {
 }
 function maybeShoot(p, per256) {
   if (G.shots.length >= SHOT.max || Math.random() >= shotOdds(per256) || !canBeSeen(p)) return;
-  const s = G.ship, target = mul(s.u, s.alt), shipV = mul(s.h, s.speed * s.alt);
+  const s = G.ship, shipV = mul(s.h, s.speed * s.alt);
+  const miss = SHOT.miss[0] + Math.random() * (SHOT.miss[1] - SHOT.miss[0]);
+  const a = Math.floor(Math.random() * 16) * Math.PI / 8;
+  const off = add(mul(cross(s.h, s.u), miss * Math.cos(a)), mul(s.u, miss * Math.sin(a)));
+  const target = add(mul(s.u, s.alt), off);
   const gap = sub(target, p), dist = len(gap);
   const speed = Math.max(dist / SHOT.arrive, G.plan.shotSpeed);
   G.shots.push({ p, v: add(mul(gap, speed / dist), shipV), t: SHOT.life });

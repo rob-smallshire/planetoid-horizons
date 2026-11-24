@@ -2,6 +2,19 @@
 
 A log of decisions taken, newest first, with the evidence behind them.
 
+## 2026-11-25: raiders aim beside the ship
+
+A raider straight ahead shot straight down the line of sight: its bullet sat still on the
+screen, among the ship, the raider, the beam and the reticle, and the hit came from nowhere.
+Bullets (raiders' and escorts') are now aimed at a point beside the ship, 0.01-0.035 R off
+(uniform) in one of 16 directions across its side (h x u) and up, so each comes in off the
+line of sight and is seen crossing the screen. The ship is hit within 0.025 R, so held
+steady about 60% still hit (the test measures 45-75%): still a hazard, less arbitrary. The
+prototype first (SHOT.miss), then the game (game_ref.shoot_from, MISS_MIN, MISS_SPAN,
+MISS_DIRS; arm/game.s alike), one more random word a shot. The flak scenario runs 2000
+frames to see a bullet into the terrain with the new draws; the packed program is now just
+over a third of the program (the test's guard 34%).
+
 ## 2026-11-24: bombers lean, in the game
 
 The bomber now leans with its local vertical as the raiders do (one of the five rotations,

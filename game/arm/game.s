@@ -1134,8 +1134,9 @@ raider_shoots:
 @ R4 R5 R6 = a shooter's point (world; seen last frame), R0 = its odds (a
 @ frame, of 2^32): perhaps it fires (game_ref.shoot_from): if the ship flies, a
 @ bullet's slot is free and the ship within SHOT_RANGE, then with the odds: a
-@ bullet aimed at the ship, at max(the distance, the level's least speed)
-@ sixteenths a frame, the ship's velocity added; Planetoid's shooting sound.
+@ bullet aimed beside the ship (MISS_MIN on, in one of g_miss_dirs across its
+@ side and up), at max(the distance, the level's least speed) sixteenths a
+@ frame, the ship's velocity added; Planetoid's shooting sound.
 @ Corrupts R0-R10.
 shoot_from:
         stmfd   r13!, {r14}
@@ -1168,7 +1169,71 @@ shoot_from:
         ldr     r1, [r1, #GV_ODDS]
         cmp     r0, r1
         ldmhsfd r13!, {pc}
-        mov     r0, r7
+        bl      rand                    @ aimed beside the ship: one more word
+        mov     r8, r0
+        add     r0, r9, #FL_U           @ u and h (1.14)
+        ldmia   r0, {r0, r1, r2}
+        mov     r0, r0, asr #14
+        mov     r1, r1, asr #14
+        mov     r2, r2, asr #14
+        add     r3, r9, #FL_H
+        ldmia   r3, {r3, r4, r5}
+        mov     r3, r3, asr #14
+        mov     r4, r4, asr #14
+        mov     r5, r5, asr #14
+        ldr     r6, =sm
+        stmia   r6, {r0, r1, r2}        @ u at sm, side = h x u at sm + 12
+        qmul    r6, r4, r2, r6, r7
+        qmul    r7, r5, r1, r7, r14
+        sub     r6, r6, r7
+        mov     r6, r6, asr #14
+        ldr     r7, =sm + 12
+        str     r6, [r7]
+        qmul    r6, r5, r0, r6, r7
+        qmul    r7, r3, r2, r7, r14
+        sub     r6, r6, r7
+        mov     r6, r6, asr #14
+        ldr     r7, =sm + 16
+        str     r6, [r7]
+        qmul    r6, r3, r1, r6, r7
+        qmul    r7, r4, r0, r7, r14
+        sub     r6, r6, r7
+        mov     r6, r6, asr #14
+        ldr     r7, =sm + 20
+        str     r6, [r7]
+        and     r0, r8, #15             @ its direction: MISS_DIRS[low 4 bits]
+        ldr     r1, =g_miss_dirs
+        add     r1, r1, r0, lsl #3
+        ldmia   r1, {r6, r7}            @ cos, sin
+        mov     r0, r8, lsr #17         @ its size: MISS_MIN + (top 15 bits) MISS_SPAN >> 15
+        ldr     r1, =MISS_SPAN
+        qmul    r0, r0, r1, r2, r3
+        mov     r8, r0, asr #15
+        add     r8, r8, #MISS_MIN
+        mov     r5, #0                  @ the gap += ((cos side + sin u) >> 14) miss >> 14
+4:      ldr     r0, =sm + 12
+        ldr     r0, [r0, r5]
+        qmul    r0, r0, r6, r1, r2
+        ldr     r1, =sm
+        ldr     r1, [r1, r5]
+        qmul    r1, r1, r7, r2, r3
+        add     r0, r0, r1
+        mov     r0, r0, asr #14
+        qmul    r0, r0, r8, r1, r2
+        ldr     r1, =sw + 12
+        ldr     r2, [r1, r5]
+        add     r2, r2, r0, asr #14
+        str     r2, [r1, r5]
+        add     r5, r5, #4
+        cmp     r5, #12
+        blo     4b
+        ldr     r0, =sw + 12            @ its length
+        ldmia   r0, {r4, r5, r6}
+        qmul    r7, r4, r4, r1, r2
+        qmul    r8, r5, r5, r1, r2
+        add     r7, r7, r8
+        qmul    r8, r6, r6, r1, r2
+        add     r0, r7, r8
         bl      isqrt
         mov     r8, r0                  @ the distance
         ldr     r1, =gv                 @ the speed: at least the level's
@@ -4800,6 +4865,7 @@ wm_edge:
 gv:     .space  84
 fv:     .space  FV_BYTES                @ the foes'
 sw:     .space  48                      @ a bullet's: its two points; then r0, d (shot_hits)
+sm:     .space  24                      @ a bullet's aim: the ship's u, side (shoot_from)
 lv:     .space  72                      @ the laser: u, h, start, d, end, unit
 lw:     .space  12
 tv:     .space  48                      @ the ship's frame: h, side, u, its point

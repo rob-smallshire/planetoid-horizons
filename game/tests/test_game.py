@@ -157,8 +157,9 @@ def fire_setup(level: int, ahead: float = 0.3):
 def test_raider_fire_rules():
     """Planetoid's odds, a frame (10/256 an AI tick of 50/6 a second), for a raider seen within
     1 R of the flying ship, from level 2; never seen, at level 1, out of range, the ship dead;
-    at most two bullets, each aimed at the ship at the distance over 1.28 s or the level's
-    least speed (0.12 R/s at level 2, 0.03 more a level), living 3.2 s; Planetoid's sound."""
+    at most two bullets, each aimed beside the ship (0.01-0.035 R off, every way across it) at
+    the distance over 1.28 s or the level's least speed (0.12 R/s at level 2, 0.03 more a
+    level), living 3.2 s; Planetoid's sound."""
     assert GR.plan_of(world()[1], 1).shoot == 0 and GR.plan_of(world()[1], 2).shoot == 1
     assert [GR.plan_of(world()[1], n).shot_speed for n in (2, 3, 9, 12)] == [
         round(v * GR.S * GR.FRAME_DT * 16) for v in (0.12, 0.15, 0.33, 0.33)]
@@ -181,12 +182,25 @@ def test_raider_fire_rules():
     assert tries(1) == tries(2, seen=0) == tries(2, ahead=1.1) == tries(2, dead=5) == 0
     w, g, s, r = fire_setup(2, 0.3)                    # aimed: its speed and heading
     g.seen[5] = 1
-    while not g.shots[0][6]:
-        GR.maybe_shoot(g, w, 5, r, s)
-    v, gap = g.shots[0][3:6], [a - b for a, b in zip(GR.ship_point(s), GR.position(r))]
+    gap = [a - b for a, b in zip(GR.ship_point(s), GR.position(r))]
     dist = math.sqrt(sum(c * c for c in gap))
-    assert abs(math.sqrt(sum(c * c for c in v)) - dist) < 4          # 0.3 R in 1.28 s: the distance a frame (16ths)
-    assert sum(a * b for a, b in zip(v, gap)) > 0.9999 * dist * math.sqrt(sum(c * c for c in v))
+    misses, ways = [], set()
+    for _ in range(300):
+        g.shots[0][6] = 0
+        while not g.shots[0][6]:
+            GR.maybe_shoot(g, w, 5, r, s)
+        v = g.shots[0][3:6]
+        speed = math.sqrt(sum(c * c for c in v))
+        assert abs(speed - dist) < GR.MISS_MIN + GR.MISS_SPAN + 4      # 0.3 R in 1.28 s: the aim's distance a
+        t = sum(a * b for a, b in zip(v, gap)) / speed                  # frame (16ths); the ship's nearest to its path:
+        near = [a - t * b / speed for a, b in zip(gap, v)]
+        misses.append(math.sqrt(sum(c * c for c in near)))
+        ways.add(tuple(round(c / misses[-1], 1) for c in near))
+    lo, hi = GR.MISS_MIN, GR.MISS_MIN + GR.MISS_SPAN                    # beside it, never at it,
+    assert lo - 3 < min(misses) < lo + 10 and hi - 10 < max(misses) < hi + 3, (min(misses), max(misses))
+    hits = sum(m * m < GR.SHOT_HIT2 for m in misses) / len(misses)      # most still a hit held steady,
+    assert 0.45 < hits < 0.75, hits
+    assert len(ways) >= 12, ways                                        # from every side
     for _ in range(1000):                              # two at most
         GR.maybe_shoot(g, w, 5, r, s)
     assert all(b[6] for b in g.shots)
@@ -708,6 +722,7 @@ def scenario_flak(rad, w):
 
 
 scenario_flak.seen = lambda f: [1] * GR.NSEEN
+scenario_flak.frames = 2000     # (long enough for a bullet into the terrain, aimed beside the ship)
 
 
 def scenario_bombers(rad, w):

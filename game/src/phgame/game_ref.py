@@ -183,6 +183,9 @@ SHOT_ODDS = round(10 / 256 * 50 / 6 * FRAME_DT * (1 << 32))   # Planetoid's 10/2
 SHOT_RANGE = S                   # the ship within 1.0 R (each coordinate, then the distance)
 SHOT_RANGE2 = SHOT_RANGE * SHOT_RANGE
 SHOT_HIT2 = round(0.025 * S) ** 2
+MISS_MIN, MISS_SPAN = round(0.01 * S), round(0.025 * S)    # a bullet's aim: 0.01-0.035 R off the ship
+MISS_DIRS = [(round(math.cos(k * math.pi / 8) * (1 << 14)), round(math.sin(k * math.pi / 8) * (1 << 14)))
+             for k in range(16)]      # ... in one of 16 directions across its side and up (1.14)
 SHOT_NEAR = S // 4               # a step's ends this far from the ship's (a coordinate): no hit
 SHOT_FAR = 2 * S                 # a bullet this far out (a coordinate) is gone
 SCORE_SHOT = 25                  # Planetoid's: the bullet scores, then the ship dies
@@ -1345,7 +1348,10 @@ def shoot_from(g: Game, world: World, p, odds: int, ship) -> None:
     """A shooter at p (world units; seen last frame) fires, perhaps: if the ship flies, a
     bullet's slot is free and the ship within SHOT_RANGE, then with odds (a frame, of 2^32): a
     bullet aimed at the ship, at the larger of the distance over SHOT_ARRIVE and the level's
-    least speed, the ship's velocity added; Planetoid's shooting sound."""
+    least speed, the ship's velocity added; Planetoid's shooting sound. Aimed not at the ship but
+    beside it (the prototype's SHOT.miss): MISS_MIN to MISS_MIN + MISS_SPAN off, in one of the
+    MISS_DIRS across its side (h x u) and up, from one more random word (its top 15 bits the
+    size, its low 4 the direction), so a bullet comes in off the line of sight."""
     if ship is None or not flying(g):
         return
     slot = next((b for b in g.shots if b[6] == 0), None)
@@ -1354,10 +1360,17 @@ def shoot_from(g: Game, world: World, p, odds: int, ship) -> None:
     at = ship_gap(g, p, ship)
     if at is None:
         return
-    gap, dd = at
+    gap, _ = at
     if rand(g) >= odds:
         return
-    dist = isqrt(dd)
+    from . import flight_ref as F
+    r = rand(g)
+    miss = MISS_MIN + (m16(r >> 17, MISS_SPAN) >> 15)
+    cs, sn = MISS_DIRS[r & 15]
+    u, h = F.hi(ship.u), F.hi(ship.h)
+    side = F.cross14(h, u)
+    gap = [c + (m16((m16(cs, sc) + m16(sn, uc)) >> 14, miss) >> 14) for c, sc, uc in zip(gap, side, u)]
+    dist = isqrt(dot28(gap, gap))
     spd = max(dist, plan_of(world, g.level).shot_speed)   # (the distance over 16 frames, in sixteenths)
     v = [(m16(idiv(c << 14, dist, 15), spd) >> 14) + w for c, w in zip(gap, ship_velocity(ship))]
     slot[:] = [*(c * 16 for c in p), *v, SHOT_LIFE]
@@ -2150,7 +2163,8 @@ def write_asm_tables(dirpath, world: World) -> None:
                   TRACTOR_RANGE=TRACTOR_RANGE, TRACTOR_TAN=TRACTOR_TAN, TRACTOR_BASE=TRACTOR_BASE,
                   TRACTOR_PULL=TRACTOR_PULL, TRACTOR_CAPTURE=TRACTOR_CAPTURE, CARGO_BELOW=CARGO_BELOW,
                   DELIVER=DELIVER, MAX_SHOTS=MAX_SHOTS, SHOT_BYTES=4 * SHOT_WORDS, SHOT_LIFE=SHOT_LIFE,
-                  SHOT_ODDS=SHOT_ODDS, SHOT_RANGE=SHOT_RANGE, SHOT_RANGE2=SHOT_RANGE2, SHOT_HIT2=SHOT_HIT2,
+                  SHOT_ODDS=SHOT_ODDS, MISS_MIN=MISS_MIN, MISS_SPAN=MISS_SPAN,
+                  SHOT_RANGE=SHOT_RANGE, SHOT_RANGE2=SHOT_RANGE2, SHOT_HIT2=SHOT_HIT2,
                   SHOT_NEAR=SHOT_NEAR, SHOT_FAR=SHOT_FAR, SCORE_SHOT=SCORE_SHOT, SHIP_V_K=SHIP_V_K,
                   SND_FIRE=SND_FIRE, SND_SWARMER=SND_SWARMER, SND_CLUNK=SND_CLUNK, HULL2=HULL2, NSEEN=NSEEN, MAX_FOES=MAX_FOES,
                   FOE_BYTES=4 * FOE_WORDS, **{f"F_{k}": 4 * v for k, v in FOE_AT.items()},
@@ -2216,6 +2230,8 @@ def write_asm_tables(dirpath, world: World) -> None:
     lines.append("g_home:                                 @ the ship's start (hyperspace): u, h (1.28), alt,")
     lines.append(f"        .word   {q(home.u)}, {q(home.h)}, {home.alt}, {home.cam_alt}, {home.cam_clear}"
                  "  @ the camera's alt and clearance")
+    lines.append("g_miss_dirs:                            @ MISS_DIRS: cos, sin (1.14)")
+    lines += [f"        .word   {c}, {s}" for c, s in MISS_DIRS]
     lines.append("g_bob:")
     lines.append("        .word   " + q(BOB))
     lines.append("g_bursts:                               @ count, speed, colours (4 bytes, 0 past the last)")
