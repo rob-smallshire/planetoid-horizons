@@ -39,7 +39,8 @@ TITLE_LINES = (("PLANETOID", 5), ("HORIZONS", 35))   # (text, top row)
 TITLE_SX, TITLE_SY = 6.2, 3.9                 # the title's letters: pixels a unit, across and down
 TITLE_VP = (160, 150)                         # the extrusion's vanishing point
 TITLE_DEPTH = 0.045                           # the extrusion: its share of the way to the vanishing point
-CREDITS = "PLACEHOLDER CREDITS LINE"
+CREDITS = "ROB SMALLSHIRE"
+VERSION = "2026.1"                            # YYYY.N: the year, then the release within it
 CREDITS_TOP = 244
 CREDITS_SCALE = (2, 2)
 BAR = (306, 70, 313, 236)                     # the progress bar's box: x0, y0, x1, y1 (inclusive), kept clear
@@ -388,7 +389,7 @@ def draw_text(img, text: str, top: int, scale: tuple[int, int], col: int, shadow
                         img[y:y + sy, x:x + sx] = c
 
 
-def render(credits: str = CREDITS, show_bar: float | None = None) -> np.ndarray:
+def render(credits: str = CREDITS, version: str = VERSION, show_bar: float | None = None) -> np.ndarray:
     sc, cam = planetoid_scene()
     zb = depth_buffer(sc, cam)
     img = np.zeros((H, W), np.uint8)
@@ -397,7 +398,10 @@ def render(credits: str = CREDITS, show_bar: float | None = None) -> np.ndarray:
     bx0, by0, bx1, by1 = BAR
     img[by0 - 1:by1 + 2, bx0 - 2:bx1 + 3] = BLACK           # the bar's room, kept clear
     draw_title(img)
-    draw_text(img, credits, CREDITS_TOP, CREDITS_SCALE, GREEN)
+    sx = CREDITS_SCALE[0]                                   # the name under the picture, centred;
+    cw = (4 * len(credits) - 1) * sx                        # the version at the right, under the bar
+    draw_text(img, credits, CREDITS_TOP, CREDITS_SCALE, GREEN, left=(SCENE[0] + SCENE[2] - cw) // 2)
+    draw_text(img, version, CREDITS_TOP, CREDITS_SCALE, GREEN, left=BAR[2] + 2 - (4 * len(version) - 1) * sx)
     if show_bar is not None:                                # a preview of the loader's bar
         img[by0, bx0:bx1 + 1] = img[by1, bx0:bx1 + 1] = RED
         img[by0:by1 + 1, bx0] = img[by0:by1 + 1, bx1] = RED
