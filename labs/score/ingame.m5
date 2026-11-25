@@ -3,13 +3,14 @@
 # heartbeat, then nothing) before it comes round again. A minor, around
 # major sevenths: Fmaj7 Fmaj7 Am7 Am7 Fmaj7 Fmaj7 E7 E7.
 #
-# The attack layer: the same tempo and harmony, so the game can switch it in
-# and out at any moment (on when raiders, baiters and the like are near). A
-# galloping sixteenth bass, a march on the drums and a semitone alarm; over
-# the near-silence it drives on, on E with a Phrygian F.
+# The attack layer: the same harmony, switched in and out by the game at any
+# moment (on when raiders, baiters and the like are near), and with it the
+# tempo doubled: 88 to 176. A galloping sixteenth bass, a rock beat on the
+# drums and a semitone alarm; over the near-silence it drives on, on E with
+# a Phrygian F. 12 steps a quarter, so a step is still a tick or more at 176.
 
-piece ingame: tempo=84 steps=24 time=4/4 level=-4
-voices: arp arpE=arp(>18 v-12 pR1) bass bass2=bass(+12 v-10 k2) pad1 pad2 bell bellE=bell(>18 v-9 pL1) lead beat drive(layer=attack) driveH=drive(+12 v-10 k2) kick(fixed layer=attack) snare(fixed layer=attack) noise(fixed layer=attack) alarm(layer=attack)
+piece ingame: tempo=88 steps=12 time=4/4 level=-4
+voices: arp arpE=arp(>9 v-12 pR1) bass bass2=bass(+12 v-10 k2) pad1 pad2 bell bellE=bell(>9 v-9 pL1) lead beat drive(layer=attack) driveH=drive(+12 v-10 k2) kick(fixed layer=attack) snare(fixed layer=attack) noise(fixed layer=attack) alarm(layer=attack)
 
 pattern P:
   arp: @arpsoft pL2 o3 l16 [f a>c e f e c<a]4 | [a>c e g a g e c<]4 | [f a>c e f e c<a]4 | [e g+ b>d e d<b g+]4 |
@@ -33,10 +34,10 @@ pattern XS:
   drive: @sbass pC o2 l16 q1 [e e e>e<]12 [f f f>f<]4 | [e e e>e<]12 [f f f>f<]4 |
 
 pattern D:
-  kick: @kick [o3 c%1 <a%1 f%1 d%1 <a%4 r%16]32 |
+  kick: @kick [o3 c%1 <a%1 f%1 d%1 <a%2 r%6]32 |
   snare: @snare pC o3 [r4 a4]14 | r4 a4 a8 a16 a16 a8 a8 |
   noise: @noise pC v-3 o3 [r4 c4]16 |
-  alarm: @arp pR1 v-10 o4 l16 [e f]64 |
+  alarm: @arp pR1 v-10 o4 l8 [e f]32 |
 
 order: P,X,D Q,X,D S,XS,D | loop 1
 conductor: 1.1:-12 2.1:0

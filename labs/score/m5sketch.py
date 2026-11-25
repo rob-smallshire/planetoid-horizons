@@ -3,10 +3,11 @@ through Stratagem's own model of the player and the board, to WAV, to
 audition without the emulator.
 
     python3 labs/score/m5sketch.py title [battle ...] [--loops N] [--open]
-    python3 labs/score/m5sketch.py ingame --layer attack=9-28
+    python3 labs/score/m5sketch.py ingame --layer attack=9-28 --tempo 2=9-28
 
 A voice with layer=NAME is heard only in the bars --layer gives it (the
 game will switch layers on and off as it plays; the file is named for them).
+--tempo multiplies the tempo in bars, as the game would on an attack.
 
 reads labs/score/orchestra.m5 (the waves and instruments every piece shares)
 and labs/score/<piece>.m5, and writes labs/out/score/<piece>.wav.
@@ -547,7 +548,34 @@ def apply_layers(piece: Piece, notes: dict[str, list[Sounding]], layers: dict[st
         notes[spec.name] = kept
 
 
-def render_piece(name: str, loops: int, layers: dict[str, list[tuple[int, int]]]) -> tuple[Path, int, float]:
+def render(piece: Piece, played, total_steps: int, tempo_spans: list[tuple[float, int, int]]):
+    """The player model's ticks as audio (m5_synth.render's loop), its tempo
+    multiplied as the game would, in the bars of tempo_spans (factor, first,
+    last)."""
+    from scipy import signal
+    from stratagem import m5_synth
+    player = sequencer.SequencePlayer(played)
+    board = m5_synth.Board()
+    base = played.steps_per_tick
+    blocks, owed, elapsed, ticks = [], 0, 0, 0
+    while elapsed >> 16 < total_steps:
+        bar = (elapsed >> 16) // piece.bar_steps + 1
+        factor = next((f for f, a, b in tempo_spans if a <= bar <= b), 1)
+        object.__setattr__(played, "steps_per_tick", round(base * factor))     # (a frozen dataclass)
+        if played.steps_per_tick >= 65536:
+            raise ScoreError(f"at {factor} times the tempo, a step is shorter than a tick")
+        for register, value in player.tick():
+            board.write(register, value)
+        elapsed += played.steps_per_tick
+        ticks += 1
+        owed += music5000.SAMPLE_RATE
+        samples, owed = owed // m5_synth.TICKS_PER_SECOND, owed % m5_synth.TICKS_PER_SECOND
+        blocks.append(board.render(samples))
+    return signal.sosfilt(m5_synth.OUTPUT_FILTER, __import__("numpy").concatenate(blocks), axis=0), ticks
+
+
+def render_piece(name: str, loops: int, layers: dict[str, list[tuple[int, int]]],
+                 tempo_spans: list[tuple[float, int, int]] = ()) -> tuple[Path, int, float]:
     waves, instruments, piece = parse_files(SCORE_DIRPATH / "orchestra.m5", SCORE_DIRPATH / f"{name}.m5")
     install(waves, instruments)
     if len(piece.voices) > music5000.CHANNELS:
@@ -580,10 +608,9 @@ def render_piece(name: str, loops: int, layers: dict[str, list[tuple[int, int]]]
     size = encoded(once_notes, once_steps).size()
     played = encoded(notes, steps + tail)
     from stratagem import m5_synth
-    player = sequencer.SequencePlayer(played)
-    ticks = round((steps + tail) * ticks_per_step)
-    audio = m5_synth.render(player, ticks)
-    filepath = OUT_DIRPATH / ("-".join([name, *sorted(layers)]) + ".wav")
+    audio, ticks = render(piece, played, steps + tail, list(tempo_spans))
+    factors = sorted({f"x{f:g}" for f, _, _ in tempo_spans})
+    filepath = OUT_DIRPATH / ("-".join([name, *sorted(layers), *factors]) + ".wav")
     m5_synth.write_wav(audio, filepath)
     return filepath, size, ticks / 50
 
@@ -594,8 +621,16 @@ def main() -> None:
     parser.add_argument("--loops", type=int, default=2, help="times round the loop (default 2)")
     parser.add_argument("--layer", action="append", default=[], metavar="NAME=BARS",
                         help="a layer on in these bars as heard, e.g. attack=9-24,33-40 or attack=all")
+    parser.add_argument("--tempo", action="append", default=[], metavar="FACTOR=BARS",
+                        help="the tempo multiplied in these bars as heard, e.g. 2=9-28")
     parser.add_argument("--open", action="store_true", help="open the WAVs")
     args = parser.parse_args()
+    tempo_spans = []
+    for term in args.tempo:
+        factor, _, bars = term.partition("=")
+        for span in bars.split(","):
+            a, _, b = span.partition("-")
+            tempo_spans.append((float(factor), int(a), int(b or a)))
     layers = {}
     for term in args.layer:
         layer, _, bars = term.partition("=")
@@ -609,7 +644,7 @@ def main() -> None:
         layers[layer] = spans
     for name in args.pieces:
         try:
-            filepath, size, seconds = render_piece(name, args.loops, layers)
+            filepath, size, seconds = render_piece(name, args.loops, layers, tempo_spans)
         except ScoreError as e:
             sys.exit(f"{name}: {e}")
         print(f"{filepath} ({seconds:.1f}s; {size} bytes encoded)")
