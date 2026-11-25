@@ -2,6 +2,17 @@
 
 A log of decisions taken, newest first, with the evidence behind them.
 
+## 2026-11-25: the title's byline, raiders and layout
+
+Above the title, "Smallshire’s" in yellow Lobster (SIL Open Font License; game/data/fonts),
+as the marquee's maker's name above its title; the credits line below the picture gone (the
+version stays, under the bar). The planetoid centred midway between the title's foot and the
+screen's, the highest and lowest motherships moved to the sides. The raiders are the game's
+lander, at 2, 7 and 10 o'clock rather than on the quarter points: RotSprite run at each 15
+degrees the whole way round from the MODE 2 art straight onto MODE 1's pixels (sprites.json
+title_raiders; rotsprite's out_aspect), as quarter turns of the game's own +-30 degree MODE 2
+sprites stood its doubled pixels on end and broke the legs apart.
+
 ## 2026-11-25: the title lettered after the Defender marquee
 
 The title's lettering (phgame.title) follows the Defender cabinet's marquee, as Planetoid

@@ -211,25 +211,28 @@ ROTSPRITE_COVER = 0.45      # opaque if this much of it is covered (else none): 
 
 
 @lru_cache(maxsize=None)
-def rotsprite(art: tuple, height: int, theta_deg: float, pixel_aspect: float) -> list[str]:
+def rotsprite(art: tuple, height: int, theta_deg: float, pixel_aspect: float,
+              out_aspect: float | None = None) -> list[str]:
     """Pixel art in MODE 2 pixels (rows of colour keys, '.' none) at ``height`` rows, leaning
     theta (positive: the top right), RotSprite's way: each pixel made two square cells (a
     MODE 2 pixel is about two rows wide), Scale2x three times, rotated, then sampled back to
     the screen's pixels, each its most common colour (ties to the middle's) where enough of it is covered. The
     result has even or odd sides as the art scaled has, so it centres; upright at its own
-    height it is the art."""
+    height it is the art. (out_aspect: the screen's pixels' aspect, if not the art's: MODE 1's
+    for MODE 2 art, twice as fine across.)"""
     sh, sw = len(art), len(art[0])
     big = ["".join(c + c for c in row) for row in art]
     for _ in range(ROTSPRITE_SCALE2X):
         big = scale2x(big)
     gh, gw = len(big), len(big[0])
     k, a = height / sh, pixel_aspect
+    o = out_aspect or a
     th = math.radians(theta_deg)
     c, s = math.cos(th), math.sin(th)
     pw, ph = sw * a * k, sh * k
-    cols = math.ceil((abs(pw * c) + abs(ph * s)) / a)
+    cols = math.ceil((abs(pw * c) + abs(ph * s)) / o)
     rows = math.ceil(abs(pw * s) + abs(ph * c))
-    cols += (cols - round(sw * k)) % 2
+    cols += (cols - round(sw * a * k / o)) % 2
     rows += (rows - round(sh * k)) % 2
     n = ROTSPRITE_SAMPLES
 
@@ -243,7 +246,7 @@ def rotsprite(art: tuple, height: int, theta_deg: float, pixel_aspect: float) ->
             count = {}
             for v in range(n):
                 for u in range(n):
-                    x, y = (i + (u + 0.5) / n - cols / 2) * a, rows / 2 - (j + (v + 0.5) / n)
+                    x, y = (i + (u + 0.5) / n - cols / 2) * o, rows / 2 - (j + (v + 0.5) / n)
                     xs, ys = c * x - s * y, s * x + c * y       # back into the upright art
                     gx = round((xs / (a * k) + sw / 2) * gw / sw, 9)     # (rounded: mirror points alike)
                     gy = round((sh / 2 - ys / k) * gh / sh, 9)
@@ -270,6 +273,19 @@ def foe_set() -> dict:
     a = MODES["mode2"].pixel_aspect
     return {"bomber": [[None if d == 0 else rotsprite(BOMBER_ART, round(len(BOMBER_ART) * k), d, a)
                         for d in ROTATIONS_DEG] for k in FOE_STEPS]}
+
+
+TITLE_RAIDER_HEIGHT, TITLE_RAIDER_EVERY = 8, 15     # the title's raiders: 8 rows, every 15 degrees
+
+
+def title_raiders() -> dict:
+    """The title's raiders (game/src/phgame/title.py): the lander at TITLE_RAIDER_HEIGHT rows,
+    leaning every TITLE_RAIDER_EVERY degrees the whole way round (positive: the top right), by
+    rotsprite from its MODE 2 pixels onto MODE 1's (the title's: twice as fine across)."""
+    a, o = MODES["mode2"].pixel_aspect, MODES["mode1-rgbk"].pixel_aspect
+    return {"height": TITLE_RAIDER_HEIGHT, "every_deg": TITLE_RAIDER_EVERY,
+            "rows": [rotsprite(tuple(LANDER_ART), TITLE_RAIDER_HEIGHT, float(d), a, o)
+                     for d in range(0, 360, TITLE_RAIDER_EVERY)]}
 
 
 DESIGNS = {"mothership": _art(MOTHERSHIP_ART), "human": (_human, 1.0), "ship": (_ship, 2.3),

@@ -3,8 +3,9 @@
 The whole planetoid from afar (its stored geometry, the game's drawable edges, every
 face opaque), motherships orbiting at their height (the game's octahedra), humans on
 the surface and raiders about, with exact hidden-line removal (a supersampled depth
-buffer). Above it the title, solid letters in perspective after the arcade marquees'; below, a line of
-credits in them; down the right-hand side, room for the loader's progress bar.
+buffer). Above it the title, solid letters in perspective after the arcade marquees', and over
+that the byline in yellow script (Lobster); down the right-hand side, room for the loader's
+progress bar, the version under it.
 
 MODE 1: 320 x 256, four colours. Logical 0 black (space), 1 red (the planetoid),
 2 yellow, 3 green (the humans, raiders and motherships); the loader sets logical 3
@@ -37,17 +38,20 @@ MOTHERSHIP_ALT = 1.9                         # R, as the game's
 MS_HALF = 0.12 * 1.8                         # R, a mothership's centre to its apexes (the game's 0.12, enlarged)
 
 # The layout (MODE 1 pixels)
-CREDITS = "ROB SMALLSHIRE"
+BYLINE = "Smallshire\u2019s"                   # above the title, as the marquee's maker's name above its
+BYLINE_FONT_FILEPATH = DATA_DIRPATH / "fonts" / "Lobster-Regular.ttf"   # (SIL Open Font License: OFL.txt)
+BYLINE_TOP, BYLINE_ROWS = 1, 24                # its box: its ascenders' top to its descenders' foot
+BYLINE_COVER = 0.4                             # a pixel yellow if this much of it is covered (joins kept)
 VERSION = __version__                         # YYYY.N (_version.py, kept by bump-my-version)
-CREDITS_TOP = 244
-CREDITS_SCALE = (2, 2)
-BAR = (302, 70, 313, 236)                     # the progress bar's box: x0, y0, x1, y1 (inclusive), kept clear:
+VERSION_TOP = 246
+VERSION_SCALE = (2, 2)
+BAR = (302, 84, 313, 238)                     # the progress bar's box: x0, y0, x1, y1 (inclusive), kept clear:
                                               # a red outline, a black pixel inside it, and the fill
 BAR_FILL_BYTES = (BAR[0] + 2) // 4, (BAR[2] - 2) // 4   # the fill's bytes across, first and last: whole (4 pixels)
 assert (BAR[0] + 2) % 4 == 0 and (BAR[2] - 1) % 4 == 0
 BAR_FILL_ROWS = BAR[3] - BAR[1] - 3           # the fill's rows, up from y1 - 2 to y0 + 2
 assert BAR_FILL_ROWS < 255                    # (a byte in the loader's table; &FF ends it)
-SCENE = (0, 64, 300, 240)                     # the picture's box: x0, y0, x1, y1
+SCENE = (0, 84, 300, 255)                     # the picture's box: x0, y0, x1, y1
 
 # The game's 3 x 5 glyphs (the prototype's FONT), and a Z for HORIZONS
 FONT = {
@@ -65,18 +69,7 @@ FONT = {
 
 # The sprites, in MODE 1 pixels (MODE 2's doubled across): '.' clear, 'r' red, 'y' yellow, 'g' green
 HUMAN = ["yy", "yy", "gg", "gg", "gg", "yy", "yy"]          # 2 x 7: head, body, legs
-RAIDER = [                                                   # the game's raider (step 2), doubled across
-    "....yyyyyy....",
-    "..yyyyyyyyyy..",
-    "..yyyyyyyyyy..",
-    "yyggyyyyyyggyy",
-    "gggggggggggggg",
-    "ggyyggggggyygg",
-    "gggggggggggggg",
-    "gg..gg..gg..gg",
-    "gg....gg....gg",
-    "gg....gg....gg",
-]
+RAIDER = "raider"                                           # the game's raider, turned (raider_image)
 
 
 def _unit(v):
@@ -152,19 +145,20 @@ def planetoid_scene() -> tuple[Scene, Camera]:
     eye = view * 6.0
     up = np.array([0.0, 0.0, 1.0])
     cam = Camera(eye, [0, 0, 0], up, f_px=0, centre=(0, 0))
-    # frame: the planetoid's disc about 116 rows high, centred in the picture's box
+    # frame: the planetoid's disc about 116 rows high, centred across the picture's box, and
+    # down midway between the title's foot and the screen's
     x0, y0, x1, y1 = SCENE
     r_rows = 64
     cam.fy = r_rows * math.sqrt(36 - 1.05 ** 2) / 1.05
     cam.fx = cam.fy / PIXEL_ASPECT
-    cam.cx, cam.cy = (x0 + x1) / 2, (y0 + y1) / 2 + 6
+    cam.cx, cam.cy = (x0 + x1) / 2, (TITLE_BOX[3] + 1 + H) / 2
 
     # motherships: at their height, about the planetoid, some before it, one behind its limb
     r, u, f = cam.r, cam.u, -cam.f              # f: towards the eye
     placements = [(-0.92, 0.2, 0.3),          # left, before the limb
-                  (0.82, 0.62, -0.05),        # upper right
-                  (0.42, -0.42, 0.8),         # lower right, before the planetoid
-                  (-0.25, 0.97, -0.55)]       # top, half behind the limb
+                  (0.88, 0.5, -0.05),         # upper right
+                  (0.62, -0.18, 0.8),         # right, before the planetoid
+                  (-0.9, -0.42, -0.45)]       # lower left, half behind the limb
     for a, b, cz in placements:
         d = _unit(r * a + u * b + f * cz)
         v, faces, edges = octahedron(d * MOTHERSHIP_ALT, d, cam.eye)
@@ -186,7 +180,18 @@ def planetoid_scene() -> tuple[Scene, Camera]:
     return sc, cam
 
 
-RAIDERS_AT = ((180, 0.15, 0.18), (0, 0.15, 0.12), (-90, 0.2, 0.14))   # (angle on screen, towards the eye, height)
+RAIDERS_AT = ((150, 0.15, 0.18), (22, 0.15, 0.14), (-110, 0.2, 0.16))   # (angle on screen, towards the eye, height)
+
+
+def raider_image(turn: float) -> tuple[np.ndarray, tuple[float, float]]:
+    """The raider turned ``turn`` degrees anticlockwise: the nearest of sprites.json's
+    title_raiders (the lander every 15 degrees, by RotSprite onto MODE 1's pixels; theirs lean
+    clockwise): the colours (0 clear) and its anchor, the middle (x, y)."""
+    tr = json.loads((DATA_DIRPATH / "sprites.json").read_text())["title_raiders"]
+    rows = tr["rows"][round(-turn / tr["every_deg"]) % len(tr["rows"])]
+    cols = {".": 0, "R": RED, "G": GREEN, "Y": YELLOW}
+    a = np.array([[cols[c] for c in row] for row in rows], np.uint8)
+    return a, (a.shape[1] / 2, a.shape[0] / 2)
 
 
 def surface_r(sc: "Scene", d) -> float:
@@ -293,6 +298,15 @@ def draw_sprites(img, sc: Scene, cam: Camera, zb: np.ndarray) -> None:
         upx, upy = (x2 - x) * PIXEL_ASPECT, y2 - y         # the radial up, in square units
         n = math.hypot(upx, upy)
         upx, upy = upx / n, upy / n
+        if image is RAIDER:                                   # the game's, its anchor at the point
+            a, (ax, ay) = raider_image(math.degrees(math.atan2(-upx, -upy)))
+            h, w = a.shape
+            left, top = round(x - ax), round(y - ay)
+            for j in range(h):
+                for i in range(w):
+                    if a[j, i] and 0 <= left + i < W and 0 <= top + j < H:
+                        img[top + j, left + i] = a[j, i]
+            continue
         ang = math.atan2(upy, upx)                            # within 15 degrees of a quarter turn:
         snap = round(ang / (math.pi / 2)) * (math.pi / 2)     # on it (small sprites turn badly)
         if abs(ang - snap) < math.radians(15):
@@ -367,7 +381,7 @@ TITLE_GLYPHS = {
 # height above it and its distance from the plane, in strokes); each letter extruded
 # perpendicular to the plane, back (depth), so its underside shows below it, red; a black rule
 # (rule pixels; 0: none) about each letter and between its face and side; fitted to TITLE_BOX.
-TITLE_BOX = (8, 4, 312, 63)                    # x0, y0, x1, y1: the title fitted within
+TITLE_BOX = (8, 25, 312, 84)                    # x0, y0, x1, y1: the title fitted within
 TITLE_STYLE = dict(lines=("PLANETOID", "HORIZONS"), lead=5.6, tilt=35.0, eye=(1.0, 12.0), depth=2.4, rule=1)
 
 
@@ -460,7 +474,25 @@ def draw_text(img, text: str, top: int, scale: tuple[int, int], col: int, shadow
                         img[y:y + sy, x:x + sx] = c
 
 
-def render(credits: str = CREDITS, version: str = VERSION, show_bar: float | None = None) -> np.ndarray:
+def draw_byline(img) -> None:
+    """The byline, yellow Lobster, centred over the title, BYLINE_ROWS from its ascenders to its
+    descenders; drawn SS times finer and resolved to whole pixels (BYLINE_COVER covered)."""
+    from PIL import Image, ImageDraw, ImageFont
+    font = ImageFont.truetype(str(BYLINE_FONT_FILEPATH), 100 * SS)
+    asc, desc = font.getmetrics()
+    size = round(100 * SS * BYLINE_ROWS * SS / (asc + desc))
+    font = ImageFont.truetype(str(BYLINE_FONT_FILEPATH), size)
+    asc, desc = font.getmetrics()
+    m = Image.new("L", (W * SS, H * SS), 0)
+    dr = ImageDraw.Draw(m)
+    x0, _, x1, _ = dr.textbbox((0, 0), BYLINE, font=font)
+    left = (W * SS - (x1 - x0)) / 2 - x0
+    dr.text((left, BYLINE_TOP * SS + (BYLINE_ROWS * SS - asc - desc) / 2), BYLINE, font=font, fill=255)
+    a = np.asarray(m, float) / 255
+    img[a.reshape(H, SS, W, SS).mean(axis=(1, 3)) >= BYLINE_COVER] = YELLOW
+
+
+def render(version: str = VERSION, show_bar: float | None = None) -> np.ndarray:
     sc, cam = planetoid_scene()
     zb = depth_buffer(sc, cam)
     img = np.zeros((H, W), np.uint8)
@@ -469,10 +501,9 @@ def render(credits: str = CREDITS, version: str = VERSION, show_bar: float | Non
     bx0, by0, bx1, by1 = BAR
     img[by0 - 1:by1 + 2, bx0 - 2:bx1 + 3] = BLACK           # the bar's room, kept clear
     draw_title(img)
-    sx = CREDITS_SCALE[0]                                   # the name under the picture, centred;
-    cw = (4 * len(credits) - 1) * sx                        # the version at the right, under the bar
-    draw_text(img, credits, CREDITS_TOP, CREDITS_SCALE, GREEN, left=(SCENE[0] + SCENE[2] - cw) // 2)
-    draw_text(img, version, CREDITS_TOP, CREDITS_SCALE, GREEN, left=BAR[2] + 2 - (4 * len(version) - 1) * sx)
+    draw_byline(img)
+    sx = VERSION_SCALE[0]                                   # the version at the right, under the bar
+    draw_text(img, version, VERSION_TOP, VERSION_SCALE, GREEN, left=BAR[2] + 2 - (4 * len(version) - 1) * sx)
     img[by0, bx0:bx1 + 1] = img[by1, bx0:bx1 + 1] = RED      # the bar's outline (the loader fills it)
     img[by0:by1 + 1, bx0] = img[by0:by1 + 1, bx1] = RED
     if show_bar is not None:                                # a preview of the loader's fill
