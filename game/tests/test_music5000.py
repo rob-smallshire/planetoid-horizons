@@ -134,3 +134,28 @@ def test_the_title_plays_as_its_model(tmp_path):
         if player is intro and not player.voices:
             player = body
         assert board.registers() == bytes(want), f"tick {tick}"
+
+
+def test_the_attack_layer_and_tempo_as_the_model(tmp_path):
+    """The in-game piece (its attack layer, voices 11-16), the layer and the fast tempo (x1.5)
+    switched as the game would: off, on (fast), off again, on, at odd ticks; the 6502's
+    registers after every tick as the model's (sequencer.Layers): the layer fading in in 4 ticks
+    and out over 273, the clock faster while fast."""
+    from phgame.m5 import score
+    ingame = score.compile_piece("ingame")
+    assert ingame.layers == ["attack"] and ingame.voice_layers.count(1) == 6
+    binary = B.build(tmp_path, [ingame])
+    cpu, board = host(binary)
+    cpu.call(B.ENTRIES["m5_start"], x=0)
+    want = bytearray(board.registers())
+    player = S.SequencePlayer(ingame.parts[0], voice_layers=ingame.voice_layers)
+    layers = S.Layers()
+    schedule = [(0, 0), (101, 1), (403, 0), (811, 1), (900, 0)]
+    heard = []
+    for tick in range(1300):
+        on = next(o for t, o in reversed(schedule) if tick >= t)
+        cpu.call(B.ENTRIES["m5_tick"], a=on, y=on)
+        model_registers(want, layers.tick(player, on, bool(on)))
+        assert board.registers() == bytes(want), f"tick {tick}"
+        heard.append(max(board.registers()[0x60 + 10:0x60 + 16]))
+    assert max(heard[:100]) == 0 and max(heard[110:400]) > 0 and max(heard[700:811]) == 0

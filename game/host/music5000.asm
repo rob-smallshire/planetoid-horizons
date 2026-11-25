@@ -349,6 +349,14 @@ RELEASE = 3
     LDA #0
 .quieter
     STA music_argument
+    LDY voice_layer,X           \ (Planetoid Horizons) and by its layer's
+    LDA layer_quieter,Y         \ level (layer 0's: none), at most 255
+    CLC
+    ADC music_argument
+    BCC layered
+    LDA #255
+.layered
+    STA music_argument
     LDA voice_level,X
     SEC
     SBC music_argument
@@ -704,9 +712,11 @@ INCLUDE "m5_tables.asm"                \ (generated: phgame.m5.bank)
 .conductor_start    SKIP 2
 .piece_tempo        SKIP 2      \ Steps a tick, in 65536ths
 .piece_slots        SKIP SLOTS  \ Its notes' commonest lengths, in steps
+.voice_layer        SKIP MAX_VOICES \ (Planetoid Horizons) Each voice's layer (0: always)
 .piece_table_end
 
 .music_keep_pitch   EQUB 0      \ (Planetoid Horizons) set: music_play keeps the frequencies
+.layer_quieter      EQUB 0, 0, 0, 0 \ (Planetoid Horizons) Each layer's steps quieter (0: none)
 
 .music_state                    \ What a tick changes
 \ The clock and the conductor

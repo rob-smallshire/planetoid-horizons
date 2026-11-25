@@ -18,6 +18,7 @@ from . import music5000
 from . import sequencer
 
 GAME_DIRPATH = Path(__file__).resolve().parents[3]
+MAX_LAYERS = sequencer.MAX_LAYERS     # the player's (layer 0: always heard)
 SCORE_DIRPATH = GAME_DIRPATH / "data" / "score"    # (the composer's labs/score, pinned: updated deliberately)
 
 PANS = {"L": 8, "L1": 11, "L2": 12, "C": 13, "R2": 14, "R1": 15, "R": 0}
@@ -86,6 +87,7 @@ class VoiceSpec:
     pan: str | None = None
     instrument: str | None = None
     delay: int = 0                      # steps later: an echo
+    layer: str | None = None            # heard only while the game has this layer on
 
 
 @dataclass
@@ -140,6 +142,8 @@ def parse_voice_spec(term: str) -> VoiceSpec:
             spec.detune = int(option[1:])
         elif option[0] == "p":
             spec.pan = option[1:]
+        elif option.startswith("layer="):
+            spec.layer = option[6:]
         elif option[0] == ">":
             spec.delay = int(option[1:])
         elif option[0] == "@":
@@ -427,6 +431,8 @@ def flatten(piece: Piece, instruments) -> tuple[dict[str, list[Sounding]], int]:
             raise ScoreError(f"entry {entry_index + 1} isn't whole bars")
         time += length
     for spec in piece.voices:
+        if spec.source is not None and spec.layer is None:
+            spec.layer = next(v for v in piece.voices if v.name == spec.source).layer
         if spec.source is not None:
             notes[spec.name] = [replace(n, start=n.start + spec.delay, end=min(time, n.end + spec.delay),
                                         pitch=n.pitch + spec.transpose,
@@ -467,6 +473,8 @@ class Compiled:
     name: str
     parts: list[sequencer.Piece]
     loops: bool
+    layers: list[str] = field(default_factory=list)     # the game's layers, numbered from 1
+    voice_layers: list[int] = field(default_factory=list)   # each voice's (0: always heard)
 
 
 def orchestra(orchestra_filepath: Path | None = None, piece_filepath: Path | None = None):
@@ -500,9 +508,14 @@ def compile_piece(name: str, orchestra_filepath: Path | None = None) -> Compiled
         raise ScoreError(f"{len(piece.voices)} voices, but the board has {music5000.CHANNELS}")
     if piece.ticks_per_step < 1:
         raise ScoreError(f"at {piece.tempo} bpm and {piece.steps} steps a quarter, a step is shorter than a tick")
+    flatten(piece, instruments)                        # (doubled voices take their sources' layers)
+    layers = sorted({v.layer for v in piece.voices if v.layer})
+    if len(layers) > MAX_LAYERS:
+        raise ScoreError(f"{len(layers)} layers, but the player has {MAX_LAYERS}")
+    voice_layers = [layers.index(v.layer) + 1 if v.layer else 0 for v in piece.voices]
     if piece.loop is None:
         notes, steps = flatten(piece, instruments)
-        return Compiled(name, [encode_notes(piece, notes, steps, sequencer.END)], False)
+        return Compiled(name, [encode_notes(piece, notes, steps, sequencer.END)], False, layers, voice_layers)
     parts = []
     if piece.loop:
         intro = replace(piece, order=piece.order[:piece.loop])
@@ -511,7 +524,7 @@ def compile_piece(name: str, orchestra_filepath: Path | None = None) -> Compiled
     body = replace(piece, order=piece.order[piece.loop:], conductor=body_conductor(piece, instruments))
     notes, steps = flatten(body, instruments)
     parts.append(encode_notes(body, notes, steps, sequencer.LOOP))
-    return Compiled(name, parts, True)
+    return Compiled(name, parts, True, layers, voice_layers)
 
 
 def body_conductor(piece: Piece, instruments) -> list[tuple[str, float]]:

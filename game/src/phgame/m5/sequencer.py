@@ -582,9 +582,14 @@ class SequencePlayer:
     conductor_count: int = 1
     level: int = 0                  # the conductor's (8.8)
     slope: int = 0
+    voice_layers: list[int] = field(default_factory=list)      # (Planetoid Horizons) each voice's layer
+    layer_quieter: list[int] = field(default_factory=lambda: [0] * (MAX_LAYERS + 1))
+    tempo: int = 0                  # steps a tick, in 65536ths: the piece's, or faster
 
     def __post_init__(self):
         self.voices = [VoiceState(stream) for stream in self.piece.voices]
+        self.tempo = self.piece.steps_per_tick
+        self.voice_layers = list(self.voice_layers) + [0] * (len(self.voices) - len(self.voice_layers))
 
     def conduct(self) -> None:
         """A step passed: the conductor's level slopes, and its next events
@@ -674,7 +679,7 @@ class SequencePlayer:
         writes: list[tuple[int, int]] = []
         if not self.playing:
             return writes
-        self.clock += self.piece.steps_per_tick
+        self.clock += self.tempo
         stepped, self.clock = self.clock >> 16, self.clock & 0xFFFF
         if stepped:
             self.conduct()
@@ -706,7 +711,8 @@ class SequencePlayer:
                     state.phase = SUSTAIN
             elif state.phase == RELEASE and instrument:
                 state.level = max(0, state.level - instrument.release)
-            writes.append((AMPLITUDE + channel, max(0, state.level - max(0, state.quieter + conducted))))
+            quieter = max(0, state.quieter + conducted) + self.layer_quieter[self.voice_layers[channel]]
+            writes.append((AMPLITUDE + channel, max(0, state.level - quieter)))
         return writes
 
     def ticks(self) -> int:
@@ -722,6 +728,34 @@ class SequencePlayer:
 SCALE_NOTES = ["A3", "A4", "E5", "C6"]
 SCALE_STEPS = 20                    # a note's, less a step's gap
 SCALE_TICKS_PER_STEP = 1.25
+
+
+# (Planetoid Horizons) The game's layers: each a level, steps quieter in 8.8, moving each tick
+# towards silent or full as the game has it off or on (a fade in of LAYER_IN_TICKS, out of about
+# LAYER_OUT_TICKS); and the tempo, the piece's or FAST (x1.5: base + base >> 1). The bank's
+# m5_tick does the same, before the player's tick (phgame.m5.bank).
+MAX_LAYERS = 3
+LAYER_SILENT = 128 << 8
+LAYER_IN = LAYER_SILENT // 4                # 4 ticks: about a beat's fade in
+LAYER_OUT = 120                             # 273 ticks: about 2 bars at 88 bpm, out
+
+
+@dataclass
+class Layers:
+    """The game's layers and tempo as the bank's m5_tick keeps them."""
+    levels: list[int] = field(default_factory=lambda: [LAYER_SILENT] * MAX_LAYERS)
+
+    def tick(self, player: "SequencePlayer", on: int, fast: bool) -> list[tuple[int, int]]:
+        """A tick: the layers' levels (on: bit k-1 for layer k) and the tempo, then the player's."""
+        base = player.piece.steps_per_tick
+        player.tempo = base + (base >> 1) if fast else base
+        for k in range(MAX_LAYERS):
+            if on >> k & 1:
+                self.levels[k] = max(0, self.levels[k] - LAYER_IN)
+            else:
+                self.levels[k] = min(LAYER_SILENT, self.levels[k] + LAYER_OUT)
+            player.layer_quieter[k + 1] = self.levels[k] >> 8
+        return player.tick()
 
 
 def scale_piece() -> Piece:
@@ -756,11 +790,13 @@ def equbs(data: bytes) -> list[str]:
     return ["    EQUB " + ", ".join(f"&{b:02X}" for b in data[i:i + 16]) for i in range(0, len(data), 16)]
 
 
-def piece_source(name: str, piece: Piece) -> list[str]:
+def piece_source(name: str, piece: Piece, layers: list[int] | None = None) -> list[str]:
     """A piece's header, in the layout of the player's piece table (its
-    voices, their streams, the conductor's, its tempo and slots), the
-    addresses of its patterns' tables; then its streams and patterns."""
+    voices, their streams, the conductor's, its tempo and slots; and, in
+    Planetoid Horizons, each voice's layer, 0 always heard), the addresses of
+    its patterns' tables; then its streams and patterns."""
     voices = len(piece.voices)
+    layers = list(layers or []) + [0] * (MAX_VOICES - len(layers or []))
     assert voices <= MAX_VOICES
     pad = ["0"] * (MAX_VOICES - voices)
     label = f"score_{name}"
@@ -771,6 +807,7 @@ def piece_source(name: str, piece: Piece) -> list[str]:
              f"    EQUW {label}_conductor",
              f"    EQUW {piece.steps_per_tick}",
              "    EQUB " + ", ".join(str(slot) for slot in piece.slots),
+             "    EQUB " + ", ".join(str(layer) for layer in layers),
              f"    EQUW {label}_patterns_low, {label}_patterns_high"]
     for index, stream in enumerate(piece.voices):
         lines += [f".{label}_{index}"] + equbs(stream)
@@ -785,7 +822,8 @@ def piece_source(name: str, piece: Piece) -> list[str]:
 
 def common_source() -> list[str]:
     """The format's constants, and the player's tables."""
-    constants = {"SLOTS": SLOTS, "GAP": GAP, "PAN": PAN, "DETUNE": DETUNE, "INSTRUMENT": INSTRUMENT,
+    constants = {"MAX_LAYERS": MAX_LAYERS, "LAYER_SILENT_HIGH": LAYER_SILENT >> 8, "LAYER_IN": LAYER_IN,
+                 "LAYER_OUT": LAYER_OUT, "SLOTS": SLOTS, "GAP": GAP, "PAN": PAN, "DETUNE": DETUNE, "INSTRUMENT": INSTRUMENT,
                  "NOTE": NOTE, "PITCH": PITCH, "REST": REST, "HOLD": HOLD, "QUIETER": QUIETER, "CALL": CALL,
                  "RETURN": RETURN, "LEVEL": LEVEL, "SLOPE": SLOPE, "WAIT": WAIT, "END": END, "LOOP": LOOP,
                  "MAX_DEPTH": MAX_DEPTH}

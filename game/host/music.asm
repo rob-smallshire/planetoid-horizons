@@ -78,6 +78,7 @@ MUSIC_STOP = &FE
 .me1    LDA music_playing : BEQ me_out
         LDA sound_on : AND music_on : BEQ me_quiet
         LDA #0 : STA music_quiet
+        LDA music_layers : LDY music_fast
         JSR M5_TICK
         JMP me_out
 .me_quiet
@@ -107,6 +108,8 @@ MUSIC_STOP = &FE
 .oldevnt        EQUW 0
 .m5_mark        EQUS "M5PH"
 .music_request  EQUB &FF
+.music_layers   EQUB 0          \ the layers on (bit k - 1: layer k), as the game has them
+.music_fast     EQUB 0          \ 1: the tempo x1.5
 .music_playing  EQUB 0
 .music_quiet    EQUB 0          \ silenced while the sound or the music is off
 .music_ticks    EQUW 0          \ vsync events seen
