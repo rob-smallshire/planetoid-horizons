@@ -35,8 +35,9 @@ inst voxpad: wave=vox attack=2 decay=0 sustain=0 release=2 vibrato=25 depth=7
 inst lead: wave=saw attack=24 decay=1 sustain=-3 release=4 vibrato=20 depth=7
 inst sqlead: wave=square attack=24 decay=1 sustain=-3 release=4 vibrato=20 depth=7
 inst hollow: wave=hollow attack=10 decay=1 sustain=-4 release=3 vibrato=15 depth=14
-# Brass, held: the rescue's fanfare.
-inst brass: wave=brass attack=32 decay=2 sustain=-4 release=4 vibrato=12 depth=7
+# A bloom: a string machine fast enough to swell within a beat (the catch
+# and the rescue).
+inst bloom: wave=saw attack=8 decay=1 sustain=-3 release=2 vibrato=20 depth=7
 # The orchestral stab: hard in, gone in under half a second.
 inst stab: wave=brass attack=128 decay=5 sustain=-40 release=8
 # Drums.
@@ -45,8 +46,6 @@ inst hat: wave=metal attack=128 decay=32 sustain=-48 release=48
 inst ohat: wave=metal attack=128 decay=6 sustain=-48 release=12
 inst snare: wave=snap attack=128 decay=12 sustain=-48 release=16
 inst noise: wave=hiss attack=128 decay=10 sustain=-48 release=14
-# A crash: noise ringing a second and more.
-inst crash: wave=hiss attack=128 decay=2 sustain=-48 release=3
 # A soft preset-rhythm drum: a low thump, no pitch fall.
 inst thud: wave=thump attack=128 decay=8 sustain=-48 release=12
 # Colour.
