@@ -18,6 +18,8 @@ from .packing import packed_program
 
 GAME_DIRPATH = Path(__file__).resolve().parents[2]
 HW_DIRPATH = GAME_DIRPATH / "build" / "hw"
+MUSIC_BANK = 6                  # the music bank's sideways RAM bank (host/music.asm, phgame.m5.bank)
+MUSIC_PIECES = ("title", "ingame", "battle")     # its pieces, numbered in order
 
 
 def hello_aes(out_dirpath: Path = HW_DIRPATH) -> Path:
@@ -168,14 +170,16 @@ def play_aes(out_dirpath: Path = HW_DIRPATH, loops: int = 0, quick: bool = False
     a = packed_program(a, out_dirpath / ("arm-play-quick" if quick else "arm-play") / "packed")
     parts = program_parts(a)
     sprites = sprite_files()
+    music = music_file(out_dirpath / "music")
     hframe = DiscFile("HFRAME", h.data, h.io_load, h.io_load)
-    steps = ([(c.lstrip("*"), len(f.data)) for c, f in zip(sprite_loads(), sprites)]
+    steps = ([(f"SRLOAD MUSIC 8000 {MUSIC_BANK}", len(music.data))]
+             + [(c.lstrip("*"), len(f.data)) for c, f in zip(sprite_loads(), sprites)]
              + [("RUN HFRAME", len(hframe.data))]
              + [(f"LOAD {p.name}", len(p.data)) for p in parts[:-1]]
              + [(f"RUN {parts[-1].name}", len(parts[-1].data))])
     return make_adl(out_dirpath / filename,
                     [boot_file("*RUN LOADER"), title_loader(out_dirpath, h, steps), title_file(),
-                     hframe, *sprites, *parts],
+                     hframe, music, *sprites, *parts],
                     title="PLAY AES", boot_option=BOOT_EXEC)
 
 
@@ -242,6 +246,15 @@ def sprite_files() -> list[DiscFile]:
     from .sprites import LOAD_ADDRESS, game_sprites, host_files
     return [DiscFile(name, data, 0xFFFF0000 | LOAD_ADDRESS, 0xFFFF0000 | LOAD_ADDRESS)
             for (name, _), data in zip(sprite_names(), host_files(game_sprites()))]
+
+
+def music_file(out_dirpath: Path) -> DiscFile:
+    """MUSIC: the music bank (phgame.m5.bank): the Music 5000 player and the score's pieces,
+    compiled from labs/score (phgame.m5.score): 0 the title, 1 the in-game piece, 2 the
+    battle's. *SRLOADed first, into MUSIC_BANK; HFRAME's install starts the title."""
+    from .m5 import bank, score
+    b = bank.build(out_dirpath, [score.compile_piece(name) for name in MUSIC_PIECES])
+    return DiscFile("MUSIC", b.data, 0xFFFF8000, 0xFFFF8000)
 
 
 def sprite_loads() -> list[str]:

@@ -2,7 +2,7 @@
   "model": "master-128",
   "name": "Master 128, ARM Evaluation System (4 MB)",
   "release_date": "1986-08",
-  "description": "BBC Master 128 with the Acorn ARM Evaluation System (ARM1, 4 MB) on the external Tube: the Planetoid Horizons target",
+  "description": "BBC Master 128 with the Acorn ARM Evaluation System (ARM1, 4 MB) on the external Tube and a Hybrid Music 5000 on the 1 MHz bus: the Planetoid Horizons target",
   "machine_description": "Master 128, {coprocessor-cpu} Copro ({coprocessor-clock})",
   "extensions": [
     {
@@ -11,6 +11,9 @@
         "rom": "~/Code/b-em/roms/tube/ARMeval_100.rom",
         "ram": "4"
       }
+    },
+    {
+      "name": "hybrid-music-5000"
     }
   ]
 }

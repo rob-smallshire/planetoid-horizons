@@ -18,7 +18,7 @@ from . import music5000
 from . import sequencer
 
 GAME_DIRPATH = Path(__file__).resolve().parents[3]
-SCORE_DIRPATH = GAME_DIRPATH.parent / "labs" / "score"
+SCORE_DIRPATH = GAME_DIRPATH / "data" / "score"    # (the composer's labs/score, pinned: updated deliberately)
 
 PANS = {"L": 8, "L1": 11, "L2": 12, "C": 13, "R2": 14, "R1": 15, "R": 0}
 NOTE_OFFSETS = {"c": 0, "d": 2, "e": 4, "f": 5, "g": 7, "a": 9, "b": 11}

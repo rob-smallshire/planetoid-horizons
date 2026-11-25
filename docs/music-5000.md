@@ -1,6 +1,10 @@
 # A Music 5000 score
 
-Status: design, 25 November 2026. Nothing built yet.
+Status, 25 November 2026: the player, the compiler and the title's music while the game loads are
+built and tested; the in-game and battle pieces, the attack layer and its tempo, and the player's
+extensions (legato, portamento, markers, SN drums) are to come. The music is three pieces (the
+user's direction, not a cue system): 0 the title's, while the game loads and on the screens
+between games; 1 the in-game piece; 2 the battle's in space.
 
 Planetoid Horizons will play a score on the Hybrid Music 5000 (sold by Acorn as the
 Music 500), a 16-channel wavetable synthesiser on the 1 MHz bus. The SN76489 keeps
@@ -126,3 +130,30 @@ its MIT notice and credited. In outline:
   emulator.
 - What tests can't catch, so review must: a read of &FCFF, and initialisation that only
   works because Beebium starts the board at zero.
+
+## As built
+
+- **Files:** phgame.m5 (music5000.py, sequencer.py: Stratagem's, MIT; score.py: the compiler,
+  the composer's sketch parser lifted; bank.py: the bank), host/music5000.asm (the player,
+  Stratagem's), host/music.asm (the install and the vsync handler, in HFRAME).
+- **The score is pinned** in game/data/score (orchestra.m5, title.m5, ingame.m5, battle.m5),
+  copied from the composer's labs/score at a commit and updated deliberately, so the composer's
+  work in progress never breaks the build.
+- **Pieces of parts:** a loop point partway is an intro, played once, then a body, looped; the
+  bank starts a part's following one as it ends, the channels' frequencies kept.
+- **The load:** the loader *SRLOADs MUSIC (bank 6) first, then the sprites (banks 4 and 5), so
+  no tick ever pages a bank under an *SRLOAD; *RUN HFRAME then starts the title (if the bank's
+  mark, "M5PH" at &800C, is there) and hooks the vsync event; the ARM's program loads under it.
+  The tick misses no vsync through the load (50 a second of emulated time).
+- **Borrowed zero page:** the player's four bytes at &50 are saved and put back at the install
+  and at every tick, as are ROMSEL (and &F4) and JIM's page (and &EE). Left changed, the Tube's
+  host code, loading and starting the ARM's program, failed: the ARM never started and the
+  title filled with linefeeds.
+- **Keys:** 1 the sound on or off (all of it), 2 the music (heard only while the sound is on);
+  off, the board is silenced once and the player not ticked.
+- **The game:** the title's music stops as a game starts, and starts again on the screens
+  between games (session.asm: music_request).
+- **Tests:** tests/test_music5000.py (py65: the player as its model, register for register,
+  every tick, Stratagem's test pieces and the composed title through its join and loop);
+  tests/test_loader.py (the emulator, the preset fitting a Music 5000: the title's music sounds
+  on both sides while the ARM's program still loads, and no tick is lost).

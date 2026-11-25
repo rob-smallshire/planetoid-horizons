@@ -1,0 +1,48 @@
+# The orchestra every piece shares: 14 waves at most (the board's), 32
+# instruments at most (the player's). Waves are written once at start.
+
+# Synth waves: band-limited, so high notes don't alias badly.
+wave saw: 1:1 2:.5 3:.333 4:.25 5:.2 6:.167 7:.143 8:.125 9:.111 10:.1 11:.09 12:.083 13:.077 14:.071
+wave dull: 1:1 2:.35 3:.13 4:.06 5:.03                 # a saw through a closed filter
+wave square: 1:1 3:.333 5:.2 7:.143 9:.111 11:.09 13:.077
+wave pulse: 1:.707 2:.5 3:.236 5:.141 6:.167 7:.101 9:.079 10:.1 11:.064 13:.054 14:.071
+wave hollow: 1:1 2:.12 3:.45 5:.2 7:.08
+wave brass: 1:1 2:.85 3:.7 4:.55 5:.45 6:.35 7:.27 8:.2 9:.15 10:.1
+wave bassw: 1:1 2:.75 3:.55 4:.38 5:.25 6:.15 7:.08
+wave vox: 1:.6 2:1 3:.45 4:.2 5:.4 6:.15 8:.08
+wave sine: 1:1
+wave thump: 1:1 2:.45 3:.18
+# Percussion and colour: inharmonic (high partials far apart), and noise. The
+# board's output is a fourth-order low-pass at 2.1 kHz (-15 dB at 5 kHz), so
+# drums are pitched for their 500 Hz-3 kHz body: a hat's partials at o2 span
+# about 0.7-3.5 kHz.
+wave metal: 11:1 17:-.9 23:.8 29:-.7 37:.6 41:-.5 47:.45 53:-.4
+wave hiss: noise seed=3
+wave snap: 1:1 3:.7 4:-.5 6:.6 7:-.5 9:.45 11:.4 13:-.35 15:.3
+wave tine: 1:1 3:.35 7:.3 11:.2
+
+# Basses: struck, then held lower.
+inst pbass: wave=bassw attack=128 decay=4 sustain=-10 release=12
+inst sbass: wave=saw attack=128 decay=3 sustain=-8 release=10
+# Arpeggios: plucked pulses.
+inst arp: wave=pulse attack=128 decay=6 sustain=-20 release=10
+inst arpsoft: wave=dull attack=128 decay=3 sustain=-22 release=6
+# Pads: a string machine, slow in and out.
+inst pad: wave=dull attack=3 decay=0 sustain=0 release=2
+inst voxpad: wave=vox attack=2 decay=0 sustain=0 release=2 vibrato=25 depth=7
+# Leads.
+inst lead: wave=saw attack=24 decay=1 sustain=-3 release=4 vibrato=20 depth=7
+inst sqlead: wave=square attack=24 decay=1 sustain=-3 release=4 vibrato=20 depth=7
+inst hollow: wave=hollow attack=10 decay=1 sustain=-4 release=3 vibrato=15 depth=14
+# The orchestral stab: hard in, gone in under half a second.
+inst stab: wave=brass attack=128 decay=5 sustain=-40 release=8
+# Drums.
+inst kick: wave=thump attack=128 decay=10 sustain=-48 release=20
+inst hat: wave=metal attack=128 decay=32 sustain=-48 release=48
+inst ohat: wave=metal attack=128 decay=6 sustain=-48 release=12
+inst snare: wave=snap attack=128 decay=12 sustain=-48 release=16
+inst noise: wave=hiss attack=128 decay=10 sustain=-48 release=14
+# Colour.
+inst bell: wave=tine attack=128 decay=2 sustain=-40 release=3
+inst drone: wave=dull attack=1 decay=0 sustain=0 release=1
+inst glass: wave=sine attack=2 decay=0 sustain=0 release=2 vibrato=30 depth=7

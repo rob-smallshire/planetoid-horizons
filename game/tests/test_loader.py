@@ -52,13 +52,13 @@ def test_the_parts_tile_the_program(play_disc):
     table = loader[1][loader[1].index(b"LOAD TITLE FFFF3000\r") + 20:]   # (after the code)
     rows, commands = [], []
     while table[0] != 0xFF:
-        end = table.index(b"\r")
+        end = table.index(b"\r", 1)                   # (the rows' byte may be 13 itself)
         rows.append(table[0])
         commands.append(table[1:end].decode("ascii"))
         table = table[end + 1:]
     assert table == b"\xff"
     assert rows[0] == 0 and rows == sorted(rows) and rows[-1] == BAR_FILL_ROWS > rows[-2]
-    assert commands == ["SRLOAD SPRITES 8000 4", "SRLOAD SPRITE5 8000 5", "RUN HFRAME",
+    assert commands == ["SRLOAD MUSIC 8000 6", "SRLOAD SPRITES 8000 4", "SRLOAD SPRITE5 8000 5", "RUN HFRAME",
                         *(f"LOAD {n}" for n in parts[:-1]), f"RUN {parts[-1]}"]
 
 
@@ -138,3 +138,45 @@ def test_the_title_while_the_game_loads(play_disc, capsys):
     with capsys.disabled():
         print(f"\nplay disc: the title at {t_title:.1f} s, the bar full and the keys screen at {t_mode7:.1f} s "
               f"({samples} samples)")
+
+
+@pytest.mark.emulator
+@pytest.mark.skipif(not os.environ.get("BEEBIUM_AES_SERVER"), reason="BEEBIUM_AES_SERVER not set")
+def test_the_title_music_while_the_game_loads(play_disc):
+    """The music bank *SRLOADed first, HFRAME's install starts the title piece on the Music 5000
+    (the preset fits one): while the ARM's program still loads (MODE 1, the bar not yet full),
+    the board sounds (its field of the audio stream, both sides), and the vsync event has ticked
+    the player every vsync (none lost to the loads: 50 a second of emulated time)."""
+    import struct
+    from phgame import hostbuild
+    from phgame.emu import Machine
+    from phgame.hwdiscs import GAME_DIRPATH
+    dirpath = play_disc.filepath.parent
+    h = hostbuild.build(GAME_DIRPATH / "host" / "hframe.asm", dirpath / "h3", "hframe.bin")
+    ticks = lambda: int.from_bytes(bytes(m.host_peek(h.symbols["music_ticks"], 2)), "little")   # noqa: E731
+    with Machine(play_disc.filepath) as m:
+        hz = m.bbc.system.clock_speed_hz or 2_000_000
+        m.boot()
+        m.shift_break()
+        m.bbc.debugger.run_to(h.symbols["music_event"], timeout=600)      # the first tick
+        c0, t0 = m.bbc.debugger.cycle_count, ticks()
+        m.bbc.system.set_speed_multiplier(1.0)                           # (audio streams in real time)
+        m.bbc.debugger.ensure_running()
+        fmt = m.bbc.audio.format
+        assert fmt.source_count >= 3
+        frames = []
+        for chunk in m.bbc.audio.subscribe(chunk_size=1024):
+            for i in range(chunk.sample_count):
+                frames.append(struct.unpack_from(f"<{fmt.source_count * 2}h", chunk.samples, i * fmt.source_count * 4))
+            if len(frames) >= 3 * 48000:
+                break
+        m.bbc.debugger.ensure_stopped()
+        m.bbc.system.set_speed_multiplier(0.0)
+        seconds = (m.bbc.debugger.cycle_count - c0) / hz
+        assert m.host_peek(0x355, 1)[0] == 1                              # still loading: the title
+        last = frames[-48000:]                                            # (the stream starts with what
+        left = [f[4] for f in last]                                       # it had buffered: silence; and
+        right = [f[5] for f in last]                                      # the title fades in)
+        rms = lambda xs: (sum(x * x for x in xs) / len(xs)) ** 0.5        # noqa: E731
+        assert rms(left) > 30 and rms(right) > 30, (rms(left), rms(right))
+        assert abs((ticks() - t0) - 50 * seconds) <= 2, (ticks() - t0, seconds)

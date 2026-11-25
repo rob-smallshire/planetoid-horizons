@@ -83,8 +83,9 @@ ORG &1600               \ (just above the buffers: room for the session's screen
         LDA #LO(wrch) : STA WRCHV
         LDA #HI(wrch) : STA WRCHV+1
 .hooked
-        RTS
+        JMP music_install
 
+INCLUDE "music.asm"
 INCLUDE "line2.asm"
 INCLUDE "sprite.asm"
 INCLUDE "sound.asm"
