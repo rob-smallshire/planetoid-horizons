@@ -8,7 +8,8 @@ writes, to labs/out/score:
 
 - mothership-near-<name>.wav: proximity effects over the in-game patrol
   (drift then tune), a mothership approaching from 6 s, overhead from 20 to
-  26 s, gone by 36 s, the music ducking by up to DUCK_DB as it nears;
+  26 s, gone by 36 s, the music ducking by up to DUCK_DB as it nears
+  (mostly when close: the closeness squared);
 - mothership-calls.wav and mothership-calls-over-patrol.wav: three calls,
   wails that glide between their notes.
 
@@ -70,6 +71,18 @@ def throb(tick: int, t: float, state: dict):
     return 55 * 2 ** (c * 7 / 12), max(0, level(c) - round(dip)) if c > 0.01 else 0, "moan", CENTRE
 
 
+def throb3(tick: int, t: float, state: dict):
+    """The throb, and near the ship two channels more, borrowed from the
+    ducked music: one a few cents sharp (the two beating slowly), one an
+    octave down; their level rising from 60% of the way in."""
+    hz, amp, wave, _ = throb(tick, t, state)
+    extra = smoothstep((closeness(t) - 0.6) / 0.4)
+    borrowed = 0 if extra <= 0 else max(0, amp - round(40 * (1 - extra)))
+    return [(hz, amp, wave, CENTRE),
+            (hz * 2 ** (4 / 1200), borrowed, wave, LEFT_ISH),
+            (hz / 2, borrowed, wave, RIGHT_ISH)]
+
+
 def theremin(tick: int, t: float, state: dict):
     c = closeness(t)
     wobble = 0.8 * math.sin(2 * math.pi * 0.35 * t) + 0.12 * math.sin(2 * math.pi * 6.25 * t)
@@ -84,7 +97,7 @@ def siren(tick: int, t: float, state: dict):
     return 110 * 2 ** (tri + c * 0.5), level(c, 76, 120), "hollow", LEFT_ISH
 
 
-EFFECTS = {"growl": growl, "throb": throb, "theremin": theremin, "siren": siren}
+EFFECTS = {"growl": growl, "throb": throb, "throb3": throb3, "theremin": theremin, "siren": siren}
 
 
 # Calls: (seconds, semitones from the base) breakpoints, glided between.
@@ -126,30 +139,32 @@ def call_effect(starts: list[tuple[float, str]]):
     return effect
 
 
-DUCK_DB = 8                         # the music, quieter by this with a mothership overhead
+DUCK_DB = 24                        # the music, quieter by this with a mothership overhead
 
 
 def ducked(bed: np.ndarray) -> np.ndarray:
     """The music ducking as a mothership closes in (the conductor's level)."""
     t = np.arange(len(bed)) / music5000.SAMPLE_RATE
     c = np.vectorize(closeness)(t[::256])
-    gain = np.repeat(10 ** (-DUCK_DB * c / 20), 256)[:len(bed)]
+    gain = np.repeat(10 ** (-DUCK_DB * c ** 2 / 20), 256)[:len(bed)]     # (mostly when close)
     return bed * gain[:, None]
 
 
 def render_channel(effect, ticks: int) -> np.ndarray:
-    """One board channel driven tick by tick, through the board's filter."""
+    """Board channels driven tick by tick (an effect gives one, or a list),
+    through the board's filter."""
     from scipy import signal
     from stratagem import m5_synth
     numbers = {name: n for n, name in enumerate(music5000.WAVES)}
     board = m5_synth.Board()
     blocks, owed, state = [], 0, {}
     for tick in range(ticks):
-        hz, amp, wave, position = effect(tick, tick / TICKS_PER_SECOND, state)
-        board.frequency[0] = music5000.frequency_register(hz)
-        board.wave[0] = numbers[wave]
-        board.pending[0] = amp
-        board.left[0] = m5_synth.left_share(position)
+        channels = effect(tick, tick / TICKS_PER_SECOND, state)
+        for channel, (hz, amp, wave, position) in enumerate(channels if isinstance(channels, list) else [channels]):
+            board.frequency[channel] = music5000.frequency_register(hz)
+            board.wave[channel] = numbers[wave]
+            board.pending[channel] = amp
+            board.left[channel] = m5_synth.left_share(position)
         owed += music5000.SAMPLE_RATE
         samples, owed = owed // TICKS_PER_SECOND, owed % TICKS_PER_SECOND
         blocks.append(board.render(samples))
