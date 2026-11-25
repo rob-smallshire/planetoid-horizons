@@ -2,6 +2,17 @@
 
 A log of decisions taken, newest first, with the evidence behind them.
 
+## 2026-11-25: the title lettered after the Defender marquee
+
+The title's lettering (phgame.title) follows the Defender cabinet's marquee, as Planetoid
+followed Defender. The marquee's perspective undone (its letters' uprights meet at one point
+above the word's middle: the letters are upright, the face leaning back), its letterforms are
+condensed (about 1 wide by 1.25 high), heavy (a stroke about 31% of the width), their counters
+slits, the bowls' outer corners rounded. Ours are new glyphs on those proportions (TITLE_GLYPHS:
+the 13 letters the title needs), not traced. Both lines lie on one plane leaning back 35°
+(PLANETOID the farther), each letter extruded straight back from it so its underside shows red,
+outlined black so the letters' sides stay apart (TITLE_STYLE; previews chose depth 2.4 strokes).
+
 ## 2026-11-25: Planetoid's smart bomb, on Shift
 
 Swarmers were nearly impossible to destroy before they killed the ship, as in the 2D

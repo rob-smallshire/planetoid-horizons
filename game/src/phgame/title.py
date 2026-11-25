@@ -3,7 +3,7 @@
 The whole planetoid from afar (its stored geometry, the game's drawable edges, every
 face opaque), motherships orbiting at their height (the game's octahedra), humans on
 the surface and raiders about, with exact hidden-line removal (a supersampled depth
-buffer). Above it the title, in the game's 3 x 5 glyphs enlarged; below, a line of
+buffer). Above it the title, solid letters in perspective after the arcade marquees'; below, a line of
 credits in them; down the right-hand side, room for the loader's progress bar.
 
 MODE 1: 320 x 256, four colours. Logical 0 black (space), 1 red (the planetoid),
@@ -37,10 +37,6 @@ MOTHERSHIP_ALT = 1.9                         # R, as the game's
 MS_HALF = 0.12 * 1.8                         # R, a mothership's centre to its apexes (the game's 0.12, enlarged)
 
 # The layout (MODE 1 pixels)
-TITLE_LINES = (("PLANETOID", 5), ("HORIZONS", 35))   # (text, top row)
-TITLE_SX, TITLE_SY = 6.2, 3.9                 # the title's letters: pixels a unit, across and down
-TITLE_VP = (160, 150)                         # the extrusion's vanishing point
-TITLE_DEPTH = 0.045                           # the extrusion: its share of the way to the vanishing point
 CREDITS = "ROB SMALLSHIRE"
 VERSION = __version__                         # YYYY.N (_version.py, kept by bump-my-version)
 CREDITS_TOP = 244
@@ -315,68 +311,136 @@ def draw_sprites(img, sc: Scene, cam: Camera, zb: np.ndarray) -> None:
                     img[py, px] = cols[image[int(j)][int(i)]]
 
 
-# The title's letters: wide arcade capitals, thick strokes with 45-degree chamfered ends (so
-# every outer corner is cut), on a box 4 units wide (I: 1.3) and 6 high; each a list of
-# polylines through stroke centres
-_L, _R, _T, _B, _M, _C = 0.65, 3.35, 0.65, 5.35, 3.0, 2.0
+# The title's letters, after the arcade marquees' (the Defender cabinet's, its perspective undone:
+# upright, condensed, heavy, the counters slits, the bowls' outer corners rounded): in strokes,
+# TITLE_W wide (I: one) and TITLE_H high, y up from the baseline; each a list of (outline, fill)
+# drawn in order (fill 0 cuts a counter)
+TITLE_W, TITLE_H, TITLE_GAP = 3.2, 4.0, 0.42
+_W, _H, _R = TITLE_W, TITLE_H, 0.9               # (_R: a bowl's corner's radius)
+_M0, _M1 = 1.5, 2.5                               # the middle bar's bottom and top
+
+
+def _rrect(x0, y0, x1, y1, r=(0, 0, 0, 0)) -> list:
+    """A rectangle's outline, its corners (bottom left, bottom right, top right, top left)
+    rounded by those radii."""
+    out = []
+    for (cx, cy, rad, a0) in ((x0, y0, r[0], 180), (x1, y0, r[1], 270),
+                               (x1, y1, r[2], 0), (x0, y1, r[3], 90)):
+        sx = 1 if cx == x0 else -1
+        sy = 1 if cy == y0 else -1
+        if rad == 0:
+            out.append((cx, cy))
+            continue
+        ox, oy = cx + sx * rad, cy + sy * rad
+        for k in range(7):
+            a = math.radians(a0 + 90 * k / 6)
+            out.append((ox + rad * math.cos(a), oy + rad * math.sin(a)))
+    return out
+
+
+def _box(x0, y0, x1, y1) -> list:
+    return _rrect(x0, y0, x1, y1)
+
+
 TITLE_GLYPHS = {
-    'P': [[(_L, _B), (_L, _T), (_R, _T), (_R, _M), (_L, _M)]],
-    'L': [[(_L, _T), (_L, _B), (_R, _B)]],
-    'A': [[(_L, _B), (_L, _T), (_R, _T), (_R, _B)], [(_L, _M), (_R, _M)]],
-    'N': [[(_L, _B), (_L, _T), (_R, _B), (_R, _T)]],
-    'E': [[(_R, _T), (_L, _T), (_L, _B), (_R, _B)], [(_L, _M), (_R - 0.5, _M)]],
-    'T': [[(_L, _T), (_R, _T)], [(_C, _T), (_C, _B)]],
-    'O': [[(_L, _T), (_R, _T), (_R, _B), (_L, _B), (_L, _T)]],
-    'I': [[(0.65, _T), (0.65, _B)]],
-    'D': [[(_L, _T), (_R - 0.9, _T), (_R, _T + 0.9), (_R, _B - 0.9), (_R - 0.9, _B), (_L, _B), (_L, _T)]],
-    'H': [[(_L, _T), (_L, _B)], [(_R, _T), (_R, _B)], [(_L, _M), (_R, _M)]],
-    'R': [[(_L, _B), (_L, _T), (_R, _T), (_R, _M), (_L, _M)], [(_C, _M), (_R, _B)]],
-    'Z': [[(_L, _T), (_R, _T), (_L, _B), (_R, _B)]],
-    'S': [[(_R, _T), (_L, _T), (_L, _M), (_R, _M), (_R, _B), (_L, _B)]],
+    'E': [(_box(0, 0, _W, _H), 1), (_box(1, 1, _W, _M0), 0), (_box(1, _M1, _W, _H - 1), 0),
+          (_box(_W - 0.42, _M0, _W, _M1), 0)],
+    'L': [(_box(0, 0, 1, _H), 1), (_box(0, 0, _W, 1), 1)],
+    'T': [(_box(0, _H - 1, _W, _H), 1), (_box((_W - 1) / 2, 0, (_W + 1) / 2, _H), 1)],
+    'H': [(_box(0, 0, 1, _H), 1), (_box(_W - 1, 0, _W, _H), 1), (_box(0, _M0, _W, _M1), 1)],
+    'I': [(_box(0, 0, 1, _H), 1)],
+    'P': [(_box(0, 0, 1, _H), 1), (_rrect(0, _M0, _W, _H, (0, _R, _R, 0)), 1), (_box(1, _M1, _W - 1, _H - 1), 0)],
+    'R': [(_box(0, 0, 1, _H), 1), (_rrect(0, _M0, _W, _H, (0, _R, _R, 0)), 1), (_box(1, _M1, _W - 1, _H - 1), 0),
+          ([(1.35, _M0 + 0.01), (2.6, _M0 + 0.01), (_W, 0), (2.05, 0)], 1)],
+    'D': [(_rrect(0, 0, _W, _H, (0, _R, _R, 0)), 1), (_box(1, 1, _W - 1, _H - 1), 0)],
+    'O': [(_rrect(0, 0, _W, _H, (_R, _R, _R, _R)), 1), (_box(1, 1, _W - 1, _H - 1), 0)],
+    'A': [(_rrect(0, 0, _W, _H, (0, 0, _R, _R)), 1), (_box(1, _M1, _W - 1, _H - 1), 0), (_box(1, 0, _W - 1, _M0), 0)],
+    'N': [(_box(0, 0, 1, _H), 1), (_box(_W - 1, 0, _W, _H), 1), ([(0, _H), (1.15, _H), (_W, 0), (_W - 1.15, 0)], 1)],
+    'Z': [(_box(0, _H - 1, _W, _H), 1), (_box(0, 0, _W, 1), 1),
+          ([(_W - 1.2, _H - 1), (_W, _H - 1), (1.2, 1), (0, 1)], 1)],
+    'S': [(_rrect(0, _M0, _W, _H, (0, 0, 0, _R)), 1), (_box(1, _M1, _W, _H - 1), 0),
+          (_rrect(0, 0, _W, _M1, (0, _R, 0, 0)), 1), (_box(0, 1, _W - 1, _M0), 0)],
 }
-TITLE_HW, TITLE_CUT, TITLE_GAP = 0.5, 0.45, 1.0    # half a stroke's width, its ends' cut, between letters
+
+# The title on one plane leaning back (tilt, degrees from upright), both lines (lead: between
+# their baselines, in strokes), seen by an eye in front of the lower line's baseline (eye: its
+# height above it and its distance from the plane, in strokes); each letter extruded
+# perpendicular to the plane, back (depth), so its underside shows below it, red; a black rule
+# (rule pixels; 0: none) about each letter and between its face and side; fitted to TITLE_BOX.
+TITLE_BOX = (8, 4, 312, 63)                    # x0, y0, x1, y1: the title fitted within
+TITLE_STYLE = dict(lines=("PLANETOID", "HORIZONS"), lead=5.6, tilt=35.0, eye=(1.0, 12.0), depth=2.4, rule=1)
 
 
-def _stroke(a, b, hw: float, cut: float) -> list:
-    """A stroke from a to b: a bar hw either side, its ends hw beyond them, their corners cut."""
-    a, b = np.asarray(a, float), np.asarray(b, float)
-    d = _unit(b - a)
-    n = np.array([-d[1], d[0]])
-    return [tuple(p) for p in (a - d * hw + n * (hw - cut), a - d * (hw - cut) + n * hw,
-                                b + d * (hw - cut) + n * hw, b + d * hw + n * (hw - cut),
-                                b + d * hw - n * (hw - cut), b + d * (hw - cut) - n * hw,
-                                a - d * (hw - cut) - n * hw, a - d * hw - n * (hw - cut))]
-
-
-def draw_title(img) -> None:
-    """The title: each line centred, its letters yellow, extruded in red towards TITLE_VP; drawn
-    SS times finer and resolved to whole pixels (half covered or more)."""
-    from PIL import Image, ImageDraw
-    face = Image.new("L", (W * SS, H * SS), 0)
-    dr = ImageDraw.Draw(face)
-    for text, top in TITLE_LINES:
-        widths = [1.3 if ch == "I" else 4.0 for ch in text]
-        total = sum(widths) + TITLE_GAP * (len(text) - 1)
-        x = (W - total * TITLE_SX) / 2
+def _title_letters(st: dict) -> list:
+    """The title's letters on the plane (x right, y up it; the lower line's baseline at y = 0,
+    each line centred): per letter, its line, its centre's x and its (outline, fill)s."""
+    out = []
+    n = len(st["lines"])
+    for k, text in enumerate(st["lines"]):
+        base = (n - 1 - k) * st["lead"]
+        widths = [1.0 if ch == "I" else TITLE_W for ch in text]
+        x = -(sum(widths) + TITLE_GAP * (len(text) - 1)) / 2
         for ch, wd in zip(text, widths):
-            for line in TITLE_GLYPHS[ch]:
-                for a, b in zip(line, line[1:]):
-                    poly = _stroke(a, b, TITLE_HW, TITLE_CUT)
-                    dr.polygon([((x + px * TITLE_SX) * SS, (top + py * TITLE_SY) * SS) for px, py in poly], fill=255)
-            x += (wd + TITLE_GAP) * TITLE_SX
-    f = np.asarray(face) > 127
-    vx, vy = TITLE_VP[0] * SS, TITLE_VP[1] * SS
-    ext = np.zeros_like(f)
-    ys, xs = np.nonzero(f)
-    for k in range(1, 33):                              # the face slid towards the vanishing point
-        t = TITLE_DEPTH * k / 32
-        ex = np.round(xs + (vx - xs) * t).astype(int)
-        ey = np.round(ys + (vy - ys) * t).astype(int)
-        ext[ey, ex] = True
-    cover = lambda m: m.reshape(H, SS, W, SS).mean(axis=(1, 3))    # noqa: E731
-    fc, ec = cover(f), cover(f | ext)
-    img[(ec >= 0.5) & (fc < 0.5)] = RED
-    img[fc >= 0.5] = YELLOW
+            ops = [([(x + px, base + py) for px, py in poly], fill) for poly, fill in TITLE_GLYPHS[ch]]
+            out.append((k, x + wd / 2, ops))
+            x += wd + TITLE_GAP
+    return out
+
+
+def _grow(m):
+    """A mask grown a pixel every way."""
+    g = m.copy()
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            g |= np.roll(np.roll(m, dy, 0), dx, 1)
+    return g
+
+
+def draw_title(img, style: dict | None = None) -> None:
+    """The title: letter by letter (the farther line first, each line's outer letters first, as
+    their sides lie behind the inner letters' faces), each outlined black, its slab's sides red,
+    back to front, then its face yellow, in perspective, fitted to TITLE_BOX; drawn SS times finer
+    and resolved to whole pixels (half covered or more)."""
+    from PIL import Image, ImageDraw
+    st = dict(TITLE_STYLE, **(style or {}))
+    letters = _title_letters(st)
+    t = math.radians(st["tilt"])
+    eh, ed = st["eye"]
+
+    def proj(x, y, z):                                  # (x, y) on the plane, z back from it
+        wy = y * math.cos(t) - z * math.sin(t)          # up
+        wz = y * math.sin(t) + z * math.cos(t)          # away
+        return x / (ed + wz), -(wy - eh) / (ed + wz)
+
+    pts = [proj(x, y, z) for _, _, ops in letters for poly, _ in ops for x, y in poly for z in (0.0, st["depth"])]
+    xs, ys = [q[0] for q in pts], [q[1] for q in pts]
+    x0, y0, x1, y1 = TITLE_BOX
+    k = min((x1 + 1 - x0) / (max(xs) - min(xs)) * PIXEL_ASPECT, (y1 + 1 - y0) / (max(ys) - min(ys)))
+    ox = (x0 + x1 + 1) / 2 - k / PIXEL_ASPECT * (max(xs) + min(xs)) / 2
+    oy = y0 - k * min(ys)
+
+    def mask(ops, z):
+        m = Image.new("L", (W * SS, H * SS), 0)
+        dr = ImageDraw.Draw(m)
+        for poly, fill in ops:
+            dr.polygon([((ox + k * proj(x, y, z)[0] / PIXEL_ASPECT) * SS, (oy + k * proj(x, y, z)[1]) * SS)
+                        for x, y in poly], fill=255 * fill)
+        return np.asarray(m) > 127
+
+    cover = lambda m: m.reshape(H, SS, W, SS).mean(axis=(1, 3)) >= 0.5    # noqa: E731
+    n = 32
+    for _, _, ops in sorted(letters, key=lambda l: (l[0], -abs(l[1]))):
+        side = np.zeros((H * SS, W * SS), bool)
+        for j in range(n, 0, -1):                       # the slab, back to front
+            side |= mask(ops, st["depth"] * j / n)
+        fc = cover(mask(ops, 0.0))
+        ec = cover(side) | fc
+        if st["rule"]:
+            img[_grow(ec)] = BLACK
+        img[ec & ~fc] = RED
+        if st["rule"]:
+            img[_grow(fc) & ec & ~fc] = BLACK
+        img[fc] = YELLOW
 
 
 def draw_text(img, text: str, top: int, scale: tuple[int, int], col: int, shadow: int | None = None,
