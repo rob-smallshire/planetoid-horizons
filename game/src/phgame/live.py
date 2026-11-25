@@ -89,7 +89,8 @@ def build_live(out_dirpath: Path, loops: int = 1, name: str = "live", extra_defi
                          "G_PHASE": GR.BLOCK["PHASE"], "PHASE_TALLY": GR.TALLY, "G_PRESENT": GR.BLOCK["PRESENT"],
                          "CTX_LPTR": CTX["LPTR"], "CTX_FAR": CTX["FAR"], "G_GONE": GR.BLOCK["GONE"],
                          "G_MSGEOM": GR.BLOCK["MSGEOM"], "G_WHITE": GR.BLOCK["WHITE"], "MS_FAR": MS.FAR,
-                         "KEY_THRUST": F.KEY_THRUST, "KEY_LEFT": F.KEY_LEFT, "KEY_RIGHT": F.KEY_RIGHT}
+                         "KEY_THRUST": F.KEY_THRUST, "KEY_LEFT": F.KEY_LEFT, "KEY_RIGHT": F.KEY_RIGHT,
+                         "KEY_BOMB": GR.KEY_BOMB}
         if demo:
             extra_defines["DEMO"] = 1
         if session:

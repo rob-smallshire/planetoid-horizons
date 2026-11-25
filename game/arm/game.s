@@ -165,7 +165,10 @@ game_frame:
         ldr     r0, [r12, #G_HUD]
         eor     r0, r0, #1
         str     r0, [r12, #G_HUD]
-1:      ldr     r0, [r12, #G_PHASE]     @ the tally: only that, the world frozen
+1:      ldr     r0, [r12, #G_BLAST]     @ a smart bomb's flash: a frame less
+        subs    r0, r0, #1
+        strge   r0, [r12, #G_BLAST]
+        ldr     r0, [r12, #G_PHASE]     @ the tally: only that, the world frozen
         cmp     r0, #TALLY
         bne     gf_play
         bl      tally_frame
@@ -189,7 +192,16 @@ gf_play:
         ldr     r9, [r9, #GV_FLIGHT]
         cmp     r9, #0
         blne    vantage_frame
-        mov     r8, #0                  @ each raider in turn
+        ldr     r9, =gv                 @ Shift: a smart bomb, if the ship flies
+        ldr     r9, [r9, #GV_FLIGHT]
+        cmp     r9, #0
+        beq     1f
+        ldr     r0, [r9, #FL_KEYS]
+        tst     r0, #KEY_BOMB
+        beq     1f
+        bl      flying
+        bleq    smart_bomb
+1:      mov     r8, #0                  @ each raider in turn
 r_loop: add     r9, r12, #G_RAIDERS
         mov     r0, #RAIDER_BYTES
         qmul    r0, r0, r8, r1, r2
@@ -2493,8 +2505,8 @@ tally_frame:
         bl      start_level
         ldmfd   r13!, {pc}
 
-@ A life for each EXTRA_LIFE points the score has passed, while lives are
-@ left, with the reward sound (game_ref.extra_lives). Corrupts R0-R3.
+@ A life and a smart bomb for each EXTRA_LIFE points the score has passed,
+@ while lives are left, with the reward sound (game_ref.extra_lives). Corrupts R0-R3.
 extra_lives:
         ldr     r0, [r12, #G_LIVES]
         cmp     r0, #0
@@ -2505,6 +2517,9 @@ extra_lives:
         movlt   pc, r14
         add     r0, r0, #1
         str     r0, [r12, #G_LIVES]
+        ldr     r0, [r12, #G_BOMBS]     @ and a smart bomb
+        add     r0, r0, #1
+        str     r0, [r12, #G_BOMBS]
         ldr     r3, =EXTRA_LIFE
         add     r2, r2, r3
         str     r2, [r12, #G_NEXT_LIFE]
@@ -3629,6 +3644,111 @@ launch_foe:
         mov     r2, #0
         str     r2, [r1, r0, lsl #2]
         ldmfd   r13!, {r9, r10, pc}
+        .ltorg
+
+@ R9 -> the flight block: a smart bomb, if one is left (game_ref.smart_bomb):
+@ every raider and foe within SMART_RANGE of the ship destroyed as if shot, in
+@ two passes (a pod's swarmers too), raiders then foes by slot; the mines there
+@ gone; the background white BLAST_FRAMES. Corrupts R0-R10.
+smart_bomb:
+        stmfd   r13!, {r14}
+        ldr     r0, [r12, #G_BOMBS]
+        subs    r0, r0, #1
+        ldmltfd r13!, {pc}
+        str     r0, [r12, #G_BOMBS]
+        mov     r0, #BLAST_FRAMES
+        str     r0, [r12, #G_BLAST]
+        bl      ship_point              @ where the ship is
+        ldr     r0, =sbv
+        stmia   r0, {r4, r5, r6}
+        mov     r1, #2                  @ two passes (Planetoid's: a pod's swarmers too)
+        str     r1, [r0, #SB_PASS]
+sb_pass:
+        mov     r0, #0                  @ the raiders, by slot
+        ldr     r1, =sbv
+        str     r0, [r1, #SB_K]
+1:      add     r9, r12, #G_RAIDERS
+        mov     r1, #RAIDER_BYTES
+        qmul    r1, r1, r0, r2, r3
+        add     r9, r9, r1
+        ldr     r0, [r9, #R_STATE]
+        cmp     r0, #FREE
+        beq     2f
+        bl      game_position
+        bl      sb_near
+        bleq    kill_raider
+2:      ldr     r1, =sbv
+        ldr     r0, [r1, #SB_K]
+        add     r0, r0, #1
+        str     r0, [r1, #SB_K]
+        cmp     r0, #MAX_RAIDERS
+        blo     1b
+        mov     r0, #0                  @ the foes, by slot
+        str     r0, [r1, #SB_K]
+3:      add     r9, r12, #G_FOES
+        mov     r1, #FOE_BYTES
+        qmul    r1, r1, r0, r2, r3
+        add     r9, r9, r1
+        ldr     r0, [r9]                @ (its kind: 0, none)
+        cmp     r0, #0
+        beq     4f
+        bl      foe_position
+        bl      sb_near
+        bne     4f
+        ldr     r0, =sbv
+        ldr     r0, [r0, #SB_K]
+        bl      kill_foe
+4:      ldr     r1, =sbv
+        ldr     r0, [r1, #SB_K]
+        add     r0, r0, #1
+        str     r0, [r1, #SB_K]
+        cmp     r0, #MAX_FOES
+        blo     3b
+        ldr     r0, [r1, #SB_PASS]
+        subs    r0, r0, #1
+        str     r0, [r1, #SB_PASS]
+        bne     sb_pass
+        add     r10, r12, #G_MINES      @ the mines there: gone
+        mov     r8, #MAX_MINES
+5:      ldr     r0, [r10, #12]
+        cmp     r0, #0
+        beq     6f
+        ldmia   r10, {r4, r5, r6}
+        bl      sb_near
+        moveq   r0, #0
+        streq   r0, [r10, #12]
+6:      add     r10, r10, #MINE_BYTES
+        subs    r8, r8, #1
+        bne     5b
+        ldmfd   r13!, {pc}
+
+@ R4 R5 R6 = a point (world units) -> EQ if within SMART_RANGE of sbv's (each
+@ coordinate, then the distance), else NE. Corrupts R0-R6.
+sb_near:
+        ldr     r0, =sbv
+        ldmia   r0, {r1, r2, r3}
+        sub     r4, r4, r1
+        sub     r5, r5, r2
+        sub     r6, r6, r3
+        ldr     r0, =SMART_RANGE
+        .irp    rc, r4, r5, r6
+        cmp     \rc, r0
+        bge     9f
+        cmn     \rc, r0
+        ble     9f
+        .endr
+        qmul    r0, r4, r4, r1, r2
+        qmul    r1, r5, r5, r2, r3
+        add     r0, r0, r1
+        qmul    r1, r6, r6, r2, r3
+        add     r0, r0, r1
+        ldr     r1, =SMART_RANGE2
+        cmp     r0, r1
+        bge     9f
+        cmp     r0, r0
+        mov     pc, r14
+9:      movs    r0, #1
+        mov     pc, r14
         .ltorg
 
 @ R0 = a foe's slot: destroyed (game_ref.kill_foe): the raiders' sounds, its
@@ -4866,6 +4986,9 @@ gv:     .space  84
 fv:     .space  FV_BYTES                @ the foes'
 sw:     .space  48                      @ a bullet's: its two points; then r0, d (shot_hits)
 sm:     .space  24                      @ a bullet's aim: the ship's u, side (shoot_from)
+        .equ    SB_K, 12
+        .equ    SB_PASS, 16
+sbv:    .space  20                      @ a smart bomb: where the ship is, the slot, the pass
 lv:     .space  72                      @ the laser: u, h, start, d, end, unit
 lw:     .space  12
 tv:     .space  48                      @ the ship's frame: h, side, u, its point

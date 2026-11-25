@@ -42,6 +42,8 @@ OSBYTE    = &FFF4
 INKEY_SPACE = 256 - 99  \ (OSBYTE 129's negative INKEY codes)
 INKEY_ESCAPE = 256 - 113
 QUIT      = &0F         \ (the session) the keys byte for Escape: live.s's QUIT
+BOMB      = &07         \ the byte for Shift pressed: live.s's BOMB (a smart bomb)
+INKEY_SHIFT = 256 - 1
 
 LINE_ZP     = &80
 LINE_SCREEN = &3000
@@ -217,7 +219,12 @@ INCLUDE "session.asm"
         RTS
 
 .send_keys                      \ the game keys, a bit each, to the ARM through R2 (if it is free)
-        LDY #7
+        LDA #129 : LDX #INKEY_SHIFT : LDY #&FF : JSR OSBYTE  \ Shift pressed (not held): a smart
+        CPX shift_was : BEQ sk0                          \ bomb, BOMB sent in place of the keys
+        STX shift_was                                    \ once (live.s keeps the keys as they were)
+        CPX #&FF : BNE sk0
+        STX bomb_pending
+.sk0    LDY #7
 .sk1    STY k_i
         LDA #129 : LDX key_codes,Y : LDY #&FF : JSR OSBYTE   \ X = &FF: the key is down
         CPX #&FF : ROL k_mask
@@ -227,15 +234,20 @@ INCLUDE "session.asm"
         STA space_lock
         BEQ sk3
 .sk4    LDA k_mask : AND #&EF : STA k_mask
-.sk3    LDA k_mask : CMP #QUIT : BEQ sk6                 \ keys never QUIT nor GO (live.s: both
-        CMP #GO : BNE sk7                                \ reserved): Z dropped (Z with X: no bank)
+.sk3    LDA k_mask : CMP #QUIT : BEQ sk6                 \ keys never QUIT, BOMB nor GO (live.s:
+        CMP #BOMB : BEQ sk6                              \ reserved): Z dropped (Z with X: no bank)
+        CMP #GO : BNE sk7
 .sk6    AND #&FE : STA k_mask
 .sk7    LDA quit_on : BEQ sk8                            \ (the session) Escape: QUIT
         LDA #129 : LDX #INKEY_ESCAPE : LDY #&FF : JSR OSBYTE
         CPX #&FF : BNE sk8
         LDA #QUIT : STA k_mask
 .sk8    BIT R2STATUS : BVC sk2
-        LDA k_mask : STA R2DATA
+        LDA k_mask : CMP #QUIT : BEQ sk9                 \ (Escape first)
+        LDX bomb_pending : BEQ sk9
+        LDX #0 : STX bomb_pending
+        LDA #BOMB
+.sk9    STA R2DATA
 .sk2    RTS
 .key_codes                      \ bit 0 up: Z X K M Space C L H (negative INKEY codes)
         EQUB 256 - 98, 256 - 67, 256 - 71, 256 - 102, 256 - 99, 256 - 83, 256 - 87, 256 - 85
@@ -245,6 +257,8 @@ INCLUDE "session.asm"
 .k_i    EQUB 0
 .k_mask EQUB 0
 .space_lock EQUB 0              \ (session.asm: set as SPACE starts a game)
+.shift_was  EQUB 0              \ Shift last time (&FF down)
+.bomb_pending EQUB 0            \ a smart bomb to send (session.asm: none at a game's start)
 .quit_on    EQUB 0              \ (session.asm: set, Escape quits a game)
 
 .read_frame                     \ f_count lines from R1 into lx0 ly0 lx1 ly1

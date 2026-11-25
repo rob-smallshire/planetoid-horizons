@@ -2,6 +2,25 @@
 
 A log of decisions taken, newest first, with the evidence behind them.
 
+## 2026-11-25: Planetoid's smart bomb, on Shift
+
+Swarmers were nearly impossible to destroy before they killed the ship, as in the 2D
+original and more so in 3D. Planetoid's answer was its smart bomb (TAB: planet2.asm
+`smartbomb`, `detonate`, `bombscreen`): 3 at the start, one more with each extra life; each
+destroys the enemies on the screen (scored), sparing the humans, the background flashing
+white; a second pass catching the swarmers a pod has just released. Ours keeps its rules,
+but in 3D its reach is a radius about the ship, 0.4 R (to tune by play), rather than the
+screen; and the mines there go too. The motherships are spared (the levels' and space's
+targets). The prototype first (SMART, smartBomb), then the game (game_ref.smart_bomb,
+arm/game.s alike; the HUD's marks, hud_ref and arm/hud.s).
+
+The key is Shift (the user's choice; the BBC's two Shift keys are one in the keyboard
+matrix, INKEY -1). The host's keys byte was full (Z X K M Space C L H), and the bomb is an
+event, not a held key: the host sends BOMB (&07: Z X K alone, never sent as keys, as QUIT
+and GO) once for each press, in place of the keys that frame; the ARM (live.s) keeps the
+keys held and adds KEY_BOMB (256) for the game's frame, then clears it. The keys screen
+gains SHIFT - SMART BOMB beside L - FIRE; H and Escape move down a row.
+
 ## 2026-11-25: raiders aim beside the ship
 
 A raider straight ahead shot straight down the line of sight: its bullet sat still on the

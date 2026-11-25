@@ -134,6 +134,27 @@ def test_keys_fly_the_ship(new_game):
     assert p.ship().speed < 0.05 * F.MAX_SPEED
 
 
+@pytest.mark.xdist_group("quick")
+def test_shift_smart_bombs(new_game):
+    """Shift pressed (not held) is a smart bomb: the host sends BOMB once, the ARM the keys held
+    with KEY_BOMB for a frame; Space held through it still thrusts."""
+    p, kb = new_game, new_game.m.bbc.keyboard
+    assert p.until_frames(5, 10)
+    assert p.game().bombs == 3
+    from beebium.client.keyboard_map import SHIFT_KEY
+    kb.key_down(" ")
+    kb.matrix_down(*SHIFT_KEY)
+    assert p.until(lambda: p.game().bombs == 2, 3)
+    p.until_frames(25)                                      # (held 2 s, then let go: one bomb)
+    kb.matrix_up(*SHIFT_KEY)
+    p.until_frames(2)                                       # (seen let go)
+    assert p.game().bombs == 2
+    assert p.press("shift", lambda: p.game().bombs == 1, 3)
+    p.until_frames(5)
+    kb.key_up(" ")
+    assert p.game().bombs == 1 and p.ship().speed > 0
+
+
 def test_tally_screen(tmp_path):
     """Planetoid's tally on the host: level 12's motherships departing as the demo route is flown,
     then the tally; the last frame (250) is its words, numbers and humans (sprites), over the

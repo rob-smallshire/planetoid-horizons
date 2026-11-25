@@ -2087,7 +2087,7 @@ k_done: ldmfd   r13!, {pc}
 
 @ palette_lines: R10 = the context, R8 -> the game's block: the logical colours
 @ to set as the frame is shown, as pseudo-lines (x0 PALETTE, logical, physical):
-@ the background (white for the death's first frame), the ship's hull (red and
+@ the background (white for the death's first frame and a smart bomb's flash), the ship's hull (red and
 @ white by turns while it flashes), the shrapnel's metal (red from SHRAP_RED),
 @ the terrain (the level's land colour: game_ref.land_colour);
 @ then the frame's sounds (x0 SOUND, the sound's number, lowest first:
@@ -2110,6 +2110,9 @@ palette_lines:
         mov     r1, #0
         cmp     r3, #DEAD_FRAMES
         moveq   r1, #7
+        ldr     r2, [r8, #G_BLAST]      @ (and a smart bomb's flash)
+        cmp     r2, #0
+        movgt   r1, #7
         mov     r0, #PALETTE            @ (logical 0)
         orr     r0, r0, r1, lsl #16
         bl      emit_line

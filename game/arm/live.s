@@ -31,6 +31,8 @@
         .equ    GO, 0xFF                @ (SESSION) the host's word to play, through R2
         .equ    QUIT, 0x0F              @ (SESSION) the host's keys byte for Escape (Z X K M alone: never sent
                                         @ for keys; nor GO)
+        .equ    BOMB, 0x07              @ the host's for Shift pressed (Z X K alone: never sent for keys):
+                                        @ a smart bomb, KEY_BOMB with the keys held, a frame
         .equ    OVER_FRAMES, 25         @ (SESSION) GAME OVER up 2 s (Planetoid's 100 frames at 50 Hz)
         .equ    POSE_BYTES, 48          @ eye (3 words), then the basis (9): CTX + 4 onwards
 
@@ -172,17 +174,17 @@ frame:
         mov     r0, #TUBE               @ the host's keys, if it has sent new ones
         ldrb    r1, [r0, #R2STATUS]
         tst     r1, #0x80
-        .ifdef  SESSION
         beq     2f
         ldrb    r1, [r0, #R2DATA]
+        .ifdef  SESSION
         cmp     r1, #QUIT               @ Escape: the game abandoned
         beq     quit
+        .endif
+        cmp     r1, #BOMB               @ Shift: a smart bomb, the keys as they were
+        ldreq   r1, [r12, #FL_KEYS]
+        orreq   r1, r1, #KEY_BOMB
         str     r1, [r12, #FL_KEYS]
 2:
-        .else
-        ldrneb  r1, [r0, #R2DATA]
-        strne   r1, [r12, #FL_KEYS]
-        .endif
         .endif
         ldr     r0, =game_block         @ only while the ship flies (not dead, lives left),
         ldr     r1, [r0, #G_DEAD]       @ and not in the tally (the world frozen)
@@ -208,6 +210,10 @@ frame:
         ldr     r1, =radial_blob
         ldr     r2, =flight_block
         bl      game_frame
+        ldr     r0, =flight_block       @ (a smart bomb: this frame only)
+        ldr     r1, [r0, #FL_KEYS]
+        bic     r1, r1, #KEY_BOMB
+        str     r1, [r0, #FL_KEYS]
         ldmfd   r13!, {r7, r8}
         .else
         ldr     r0, =poses              @ the recorded orbit's next pose

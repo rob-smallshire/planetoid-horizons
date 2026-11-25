@@ -121,6 +121,13 @@ circles. There are no global directions.
   raider within 0.035 R, or terrain, where it also destroys raiders within
   0.07 R. It expires after 8 s. Lofted bombs are the way to reach
   motherships above the ceiling.
+* **Smart bomb** (Shift, a press: held, one; Planetoid's TAB, `smartbomb`): 3 at
+  the start, one more with each extra life (every 10,000). Each destroys every
+  raider and foe within 0.4 R of the ship (Planetoid's: those on the screen),
+  scored as if shot, a raider's captive let fall; twice, as Planetoid's two
+  passes, so the swarmers a pod releases go too; and the mines there. The
+  humans and the motherships are spared. The background flashes white for
+  0.16 s (Planetoid's 2 frames). Only while the ship flies; none left, nothing.
 
 ## Humans
 
@@ -371,7 +378,9 @@ debris_ref):
   height beneath the ship; a white marker the ship's altitude, blinking red
   when clearance is under 0.02 R.
 * **Score**: six yellow digits, top left. Below: lives (white marks), humans
-  remaining (H and two digits, green), a speed bar (cyan, magenta in
+  remaining (H and two digits, green), the smart bombs left (a magenta mark
+  each, 1 x 3 pixels, 3 apart from column 20 beside the humans, ten at most),
+  a speed bar (cyan, magenta in
   reverse), and ASSIST when the assist is on.
 * Messages: PAUSED, GAME OVER (the prototype: Enter restarts; the game: the Hall of Fame
   after 2 s, see "Between games"), PLANET LOST (no humans
@@ -386,6 +395,7 @@ debris_ref):
 | K / M | climb / descend |
 | Space / C | thrust / reverse thrust |
 | L | fire laser |
+| Shift | smart bomb (a press; Planetoid's TAB) |
 | ; | release bomb (the game: not yet; see decisions.md) |
 | H | the game: show or hide the scanner and HUD (the prototype: one human left, for testing) |
 | Z X H | the game's quick disc, for testing: H pressed while Z and X are held loses every human |
@@ -397,7 +407,7 @@ debris_ref):
 | Enter | restart (the prototype; the game has its screens between games instead) |
 
 The game's keys screen lists only the game's own keys (Z X K M Space C L H, the host's
-`key_codes`, and Escape): not the prototype's, nor the quick disc's Z X H.
+`key_codes`, Shift and Escape): not the prototype's, nor the quick disc's Z X H.
 
 ## Between games (the game only)
 

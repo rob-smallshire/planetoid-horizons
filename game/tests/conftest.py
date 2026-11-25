@@ -132,16 +132,17 @@ class Play:
                 return f, p
 
     def press(self, key: str, done, seconds: float = 5.0) -> bool:
-        """Hold ``key`` (a character, or "escape") until ``done`` (or ``seconds``), then let it go."""
-        from beebium.client.keyboard_map import ESCAPE_KEY
+        """Hold ``key`` (a character, "escape" or "shift") until ``done`` (or ``seconds``), then let it go."""
+        from beebium.client.keyboard_map import ESCAPE_KEY, SHIFT_KEY
         kb = self.m.bbc.keyboard
-        if key == "escape":
-            kb.matrix_down(*ESCAPE_KEY)
+        matrix = {"escape": ESCAPE_KEY, "shift": SHIFT_KEY}.get(key)
+        if matrix:
+            kb.matrix_down(*matrix)
         else:
             assert kb.key_down(key), repr(key)
         ok = self.until(done, seconds)
-        if key == "escape":
-            kb.matrix_up(*ESCAPE_KEY)
+        if matrix:
+            kb.matrix_up(*matrix)
         else:
             kb.key_up(key)
         return ok

@@ -156,6 +156,7 @@ def contact(ship, p, colour: int):
     return y16, x16, (r - S) >> STICK, colour
 
 
+SMART_SHOWN = 10                                    # the smart bombs marked, at most
 RANKS = (MAGENTA, RED, GREEN, YELLOW, WHITE)      # the contacts' colours in drawing order
 FOE_COLOURS = {GR.BOMBER: MAGENTA, GR.POD: RED, GR.SWARMER: RED, GR.BAITER: GREEN}
 
@@ -210,6 +211,9 @@ def hud_items(game, ship, ground: int, ms_centres: list | None = None) -> list:
         items += [(WHITE, (x, 13, x, 13)), (WHITE, (x - 1, 14, x + 1, 14))]
     left = sum(1 for st in game.humans if st != GR.LOST)
     items += [(GREEN, l) for l in text('H' + digits(left, 2), 4, 20)]
+    for i in range(min(game.bombs, SMART_SHOWN)):  # the smart bombs: a magenta mark each
+        x = 20 + 3 * i
+        items.append((MAGENTA, (x, 21, x, 23)))
     sb = (m16(abs(ship.speed), SPEED_K) + (1 << 14)) >> 15
     if sb > 0:
         items.append((MAGENTA if ship.speed < 0 else CYAN, (4, 28, 3 + sb, 28)))
@@ -306,7 +310,7 @@ def write_asm_tables(dirpath, ms_centres: list) -> None:
     lines += [f"        .equ    {k}, {v}" for k, v in dict(
         TALLY_ROW=OR.TALLY_ROW, BONUS_ROW=OR.BONUS_ROW, LEVEL_X=OR.LEVEL_X, BONUS_X=OR.BONUS_X, MAN_X=OR.MAN_X,
         MAN_Y=OR.MAN_Y, MAN_DX=OR.MAN_DX, MAN_DY=OR.MAN_DY, MAN_ROW=OR.MAN_ROW, TALLY_DIGITS=SP.TALLY_DIGITS,
-        TALLY_MAN=SP.TALLY_MAN, TEXT_FIRST=SP.TEXT_FIRST, TEXT0_X=SP.TEXT_AT[0][0], TEXT0_Y=SP.TEXT_AT[0][1],
+        SMART_SHOWN=SMART_SHOWN, TALLY_MAN=SP.TALLY_MAN, TEXT_FIRST=SP.TEXT_FIRST, TEXT0_X=SP.TEXT_AT[0][0], TEXT0_Y=SP.TEXT_AT[0][1],
         TEXT1_X=SP.TEXT_AT[1][0], TEXT1_Y=SP.TEXT_AT[1][1], TEXT2_X=SP.TEXT_AT[2][0], TEXT2_Y=SP.TEXT_AT[2][1],
         DESTROY_FRAMES=GR.DESTROY_FRAMES, TRACTOR_HI=_flight().SPACE_TOP - GR.TRACTOR_EDGE,
         TRACTOR_LO=_flight().SPACE_FLOOR + GR.TRACTOR_EDGE, MAX_SPRITES=SP.MAX_SPRITES).items()]

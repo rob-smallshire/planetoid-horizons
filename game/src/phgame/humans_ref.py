@@ -400,6 +400,7 @@ def write_asm_tables(dirpath, humans: list[Human], rad) -> None:
              f"        .equ    G_HD, {GR.BLOCK['HD']}",
              f"        .equ    G_HR, {GR.BLOCK['HR']}",
              f"        .equ    G_DEAD, {GR.BLOCK['DEAD']}",
+             f"        .equ    G_BLAST, {GR.BLOCK['BLAST']}",
              f"        .equ    G_LIVES, {GR.BLOCK['LIVES']}",
              f"        .equ    G_PARTICLES, {GR.BLOCK['PARTICLES']}",
              f"        .equ    G_FRAME, {GR.BLOCK['FRAME']}",

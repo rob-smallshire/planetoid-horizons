@@ -535,6 +535,45 @@ def on_beam(s, t: float) -> tuple:
     return tuple(round(c / n * (1 << 14)) for c in p), round(n * GR.A16)
 
 
+def test_smart_bomb():
+    """Shift (KEY_BOMB, a frame): Planetoid's smart bomb, 3 at the start, one more with each
+    extra life: every raider and foe within 0.4 R of the ship destroyed as if shot (a pod's
+    swarmers too: the second pass), the mines there gone, the background white 2 frames; those
+    farther, the humans and the motherships spared; none left, nothing."""
+    from phgame import flight_ref as F
+    from phgame.radial_ref import radius
+    rad, w = world()
+    g = GR.new_game(w)
+    GR.start_level(g, w, 4)
+    s = F.Ship.start(alt=1.25)
+    g.invuln = 0
+    assert g.bombs == GR.SMART_BOMBS == 3
+    near, far = g.raiders[0], g.raiders[1]
+    for r, ahead in ((near, 0.2), (far, 0.6)):
+        r.state, r.d, r.alt = GR.PATROL, ahead_dir(s, ahead / 1.25), s.alt
+    assert GR.launch_foe(g, GR.POD, *on_beam(s, 0.3)) >= 0
+    g.mines[0][:] = [a + (c * round(0.1 * GR.S) >> 14) for a, c in zip(GR.ship_point(s), F.hi(s.h))] + [GR.MINE_LIFE]
+    humans, hp, score = list(g.humans), list(g.hp), g.score
+    ground = radius(rad, F.hi(s.u))
+    GR.game_frame(g, w, s, ground, GR.KEY_BOMB)
+    assert g.bombs == 2 and near.state == GR.FREE and far.state != GR.FREE
+    assert not any(f[0] for f in g.foes) and g.mines[0][3] == 0          # the pod and its swarmers; the mine
+    assert g.score > score + GR.SCORE_RAIDER + GR.FOE_SCORES[GR.POD] + 4 * GR.FOE_SCORES[GR.SWARMER]
+    assert g.humans == humans and g.hp == hp
+    whites = []
+    for _ in range(3):
+        whites.append(GR.palette(g)[0] == (GR.BLACK, GR.WHITE))
+        GR.game_frame(g, w, s, ground, 0)
+    assert whites == [True, True, False]
+    for left in (1, 0, 0):                                               # the last two, then none
+        GR.game_frame(g, w, s, ground, GR.KEY_BOMB)
+        assert g.bombs == left
+    assert far.state != GR.FREE and g.blast == GR.BLAST_FRAMES - 1          # (none: the flash not again)
+    g.score = g.next_life                                                # an extra life: a bomb
+    GR.extra_lives(g)
+    assert g.bombs == 1
+
+
 def test_the_laser_hits_foes():
     """The laser's beam destroys the nearest raider or foe along it (Planetoid's scores: a
     bomber 250, a baiter 150), stopping there; a raider of equals."""
@@ -755,6 +794,24 @@ def scenario_pods(rad, w):
 
 
 scenario_pods.seen = lambda f: [1] * GR.NSEEN
+
+
+def scenario_smart(rad, w):
+    """Level 4: a raider and a pod near the ship, a raider farther, a mine near; Shift at
+    frames 20, 60, 100 and 140 (the last with none left); the ship hovers, then flies on."""
+    from phgame import flight_ref as F
+    g = GR.new_game(w)
+    GR.start_level(g, w, 4)
+    s = F.Ship.start(alt=1.25)
+    g.invuln = 0
+    for r, ahead in ((g.raiders[0], 0.2), (g.raiders[1], 0.6)):
+        r.state, r.d, r.alt = GR.PATROL, ahead_dir(s, ahead / 1.25), s.alt
+    GR.launch_foe(g, GR.POD, *on_beam(s, 0.3))
+    g.mines[0][:] = [a + (c * round(0.1 * GR.S) >> 14) for a, c in zip(GR.ship_point(s), F.hi(s.h))] + [GR.MINE_LIFE]
+    return g, s, lambda f: GR.KEY_BOMB if f in (20, 60, 100, 140) else F.KEY_THRUST if f > 150 else 0
+
+
+scenario_smart.frames = 300
 
 
 def scenario_baiters(rad, w):
@@ -1061,7 +1118,8 @@ def shot_events(g: GR.Game, w, before: list, score: int, dead: int) -> set:
 @pytest.mark.parametrize("scenario", [scenario_play, scenario_collide, scenario_rescue, scenario_shoot,
                                       scenario_levels, scenario_restore, scenario_fire, scenario_flak,
                                       scenario_bombers, scenario_pods, scenario_baiters, scenario_planet_lost,
-                                      scenario_battle, scenario_wrecks, scenario_clean, scenario_hull])
+                                      scenario_battle, scenario_wrecks, scenario_clean, scenario_hull,
+                                      scenario_smart])
 def test_scenarios(scenario):
     """The scenarios do what they are for, in the reference."""
     from phgame import flight_ref as F
@@ -1112,6 +1170,8 @@ def test_scenarios(scenario):
         assert {("expired",), ("terrain",), ("far",)} <= seen and len(fired) == 1, seen
     elif scenario is scenario_bombers:
         assert {("foe", GR.BOMBER), ("mine", True), ("mine hit",)} <= seen and g.lives < GR.LIVES - 1, seen
+    elif scenario is scenario_smart:
+        assert g.bombs == 0 and g.score > 0, (g.bombs, g.score)
     elif scenario is scenario_pods:
         assert {("foe", GR.SWARMER), ("foe shot", True), ("swarmer sound", True)} <= seen, seen
         assert g.score >= 1000 and g.lives < GR.LIVES
@@ -1160,7 +1220,8 @@ def test_scenarios(scenario):
 @pytest.mark.parametrize("scenario", [None, scenario_play, scenario_collide, scenario_rescue, scenario_shoot,
                                       scenario_levels, scenario_restore, scenario_fire, scenario_flak,
                                       scenario_bombers, scenario_pods, scenario_baiters, scenario_planet_lost,
-                                      scenario_battle, scenario_wrecks, scenario_clean, scenario_hull])
+                                      scenario_battle, scenario_wrecks, scenario_clean, scenario_hull,
+                                      scenario_smart])
 def test_arm_matches_the_reference(tmp_path, capsys, scenario):
     """The ARM's game frame and the reference's, frame by frame: their blocks, and the ship's
     fields a return sets. (No scenario: the game without a ship.)"""

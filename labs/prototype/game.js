@@ -433,6 +433,7 @@ function newGame() {
     humans,
     motherships: [], raiders: [], shots: [], foes: [], mines: [], bombs: [], lasers: [], particles: [], lost: 0, saved: 0, fireCool: 0, bombCool: 0,
     level: 0, phase: 'arrive', phaseT: 0, levelT: 0, ticks: 0, nextLife: 10000,
+    smartBombs: SMART.start, smartPending: false, blast: 0,
   };
   startLevel(1);
 }
@@ -917,10 +918,12 @@ function killShip() {
 function update() {
   if (G.paused || G.over) return;
   G.ticks += 1;
-  if (G.phase === 'tally') { updateTally(); return; }
+  if (G.phase === 'tally') { G.smartPending = false; updateTally(); return; }
   G.t += DT;
-  while (G.score >= G.nextLife) { G.lives += 1; G.nextLife += 10000; }   // Planetoid's: every 10,000
-  const s = G.ship;
+  while (G.score >= G.nextLife) { G.lives += 1; G.smartBombs += 1; G.nextLife += 10000; }   // Planetoid's: every
+  const s = G.ship;                                                    // 10,000, a smart bomb with it
+  const smart = G.smartPending; G.smartPending = false;                // (one press, one bomb: none held over)
+  G.blast = Math.max(0, G.blast - DT);
   G.fireCool -= DT; G.bombCool -= DT;
 
   if (s.dead > 0) {
@@ -970,6 +973,7 @@ function update() {
     // weapons
     if (keys.has('KeyL') && G.fireCool <= 0) { fireLaser(); G.fireCool = 0.2; }  // L: fire
     if (keys.has('Semicolon') && G.bombCool <= 0) { dropBomb(); G.bombCool = 0.6; }  // ;: bomb
+    if (smart) smartBomb();                                                          // Shift: smart bomb
     // terrain collision
     const below = terrainR(s.u);
     s.landed = s.alt <= below && Math.abs(s.speed) < SOFT_SPEED;
@@ -1077,6 +1081,25 @@ function killRaider(r) {
   G.score += 150;
   if (r.carrying) { const h = r.carrying; h.state = 'falling'; h.r = r.alt - 0.02; h.v = 0; h.dropFrom = h.r; h.carrier = null; }
   G.raiders = G.raiders.filter((x) => x !== r);
+}
+
+// Planetoid's smart bomb (planet2.asm smartbomb, detonate, bombscreen): TAB there, Shift here (a
+// press, not held); 3 at the start, one more with each extra life. Each destroys every raider and
+// foe within SMART.radius of the ship (Planetoid's: on the screen), scored as if shot, a captive
+// let fall; twice, as Planetoid's two passes, so a pod's swarmers go too; and the mines there. The
+// humans and the motherships are spared. The background flashes white (Planetoid's 2 frames).
+const SMART = { start: 3, radius: 0.4, flash: 0.16 };
+function smartBomb() {
+  if (G.smartBombs <= 0) return;
+  G.smartBombs -= 1;
+  G.blast = SMART.flash;
+  const at = mul(G.ship.u, G.ship.alt), near = (p) => len(sub(p, at)) < SMART.radius;
+  for (let pass = 0; pass < 2; pass++) {
+    for (const r of [...G.raiders]) if (near(mul(r.d, r.alt))) killRaider(r);
+    for (const f of [...G.foes]) if (!f.dead && near(mul(f.d, f.alt))) killFoe(f);
+  }
+  for (const m of G.mines) if (near(m.p)) m.t = 0;
+  sfx('boom');
 }
 
 function dropBomb() {
@@ -1268,7 +1291,7 @@ function updateHumans() {
 // ---------------------------------------------------------------------------
 // render
 function render() {
-  fb.fill(0);
+  fb.fill(G.blast > 0 ? WHITE : 0);                              // (white: a smart bomb's flash)
   if (G.phase === 'tally') { drawTally(); drawHud(); present(); return; }
   const s = G.ship;
   const ref = mul(s.u, s.camAlt);
@@ -1443,6 +1466,9 @@ function drawHud() {
   for (let i = 0; i < G.lives; i++) { const x = 6 + i * 6; plot(x, 13, WHITE, 0); plot(x - 1, 14, WHITE, 0); plot(x + 1, 14, WHITE, 0); }
   const alive = G.humans.filter((h) => h.state !== 'lost').length;
   text('H' + String(alive).padStart(2, '0'), 4, 20, GREEN);
+  for (let i = 0; i < Math.min(G.smartBombs, 10); i++) {          // the smart bombs: a magenta mark each
+    for (let y = 21; y <= 23; y++) plot(20 + 3 * i, y, MAGENTA, 0);
+  }
   // speed bar
   const sb = Math.round(20 * Math.abs(s.speed) / FLIGHT.maxSpeed);
   for (let i = 0; i < sb; i++) plot(4 + i, 28, s.speed < 0 ? MAGENTA : CYAN, 0);
@@ -1480,6 +1506,7 @@ window.addEventListener('keydown', (e) => {
       for (const r of G.raiders) if (r.target === h) r.target = null;
     }
   }
+  if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && !e.repeat) G.smartPending = true;   // a smart bomb
   if (e.code === 'Enter' && !e.repeat) newGame();
   keys.add(e.code);
 });

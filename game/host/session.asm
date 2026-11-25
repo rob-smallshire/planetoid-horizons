@@ -84,6 +84,7 @@ p_ptr     = &6C                 \ 2 bytes: the string being printed
         LDX #LO(s_mode2) : LDY #HI(s_mode2) : JSR print
         LDA #15 : LDX #1 : JSR OSBYTE
         LDA #1 : STA space_lock
+        LDA #0 : STA bomb_pending                       \ (no smart bomb from before)
 .sg1    BIT R2STATUS : BVC sg1
         LDA #GO : STA R2DATA
         RTS
@@ -227,8 +228,9 @@ ASSERT P% - hof = HOF_ENTRIES * HOF_BYTES
         EQUB 31, 8, 12, &83 : EQUS "   SPACE", &87, "- FORWARD THRUST"
         EQUB 31, 8, 13, &83 : EQUS "       C", &87, "- REVERSE THRUST"
         EQUB 31, 8, 15, &83 : EQUS "       L", &87, "- FIRE"
-        EQUB 31, 8, 17, &83 : EQUS "       H", &87, "- SCANNER ON/OFF"
-        EQUB 31, 8, 18, &83 : EQUS "  ESCAPE", &87, "- ABANDON GAME"
+        EQUB 31, 8, 16, &83 : EQUS "   SHIFT", &87, "- SMART BOMB"
+        EQUB 31, 8, 18, &83 : EQUS "       H", &87, "- SCANNER ON/OFF"
+        EQUB 31, 8, 19, &83 : EQUS "  ESCAPE", &87, "- ABANDON GAME"
         EQUB 31, 4, 23, &86, &88 : EQUS "Press SPACE BAR to continue"
         EQUB &FF
 .s_hof

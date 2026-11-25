@@ -150,6 +150,7 @@ CARGO_BELOW = round(0.025 * A16)  # cargo hangs this far below the ship
 DELIVER = round(0.06 * A16)      # flown this low with cargo: delivered
 
 KEY_FIRE, KEY_HUD = 64, 128     # the host's keys byte: L, H (after flight_ref's six)
+KEY_BOMB = 256                  # a smart bomb (Shift pressed: the host's BOMB, live.s sets it a frame)
 KEY_BOTH = 3                    # Z and X held together (flight_ref's left and right): with H, on the
                                 # quick disc, the planet lost (World.quick)
 LASER_RANGE = 0.5                # R: the beam's length, straight along the nose
@@ -183,6 +184,10 @@ SHOT_ODDS = round(10 / 256 * 50 / 6 * FRAME_DT * (1 << 32))   # Planetoid's 10/2
 SHOT_RANGE = S                   # the ship within 1.0 R (each coordinate, then the distance)
 SHOT_RANGE2 = SHOT_RANGE * SHOT_RANGE
 SHOT_HIT2 = round(0.025 * S) ** 2
+SMART_BOMBS = 3                  # Planetoid's smart bombs: 3 at the start, one more each extra life,
+SMART_RANGE = round(0.4 * S)     # each destroying the raiders, foes and mines within 0.4 R of the ship
+SMART_RANGE2 = SMART_RANGE * SMART_RANGE
+BLAST_FRAMES = 2                 # the background white (Planetoid's 2 frames)
 MISS_MIN, MISS_SPAN = round(0.01 * S), round(0.025 * S)    # a bullet's aim: 0.01-0.035 R off the ship
 MISS_DIRS = [(round(math.cos(k * math.pi / 8) * (1 << 14)), round(math.sin(k * math.pi / 8) * (1 << 14)))
              for k in range(16)]      # ... in one of 16 directions across its side and up (1.14)
@@ -385,6 +390,8 @@ class Game:
     phase: int = ARRIVE
     phase_t: int = 0                                # frames into the phase
     next_life: int = EXTRA_LIFE                     # the score that earns the next life
+    bombs: int = SMART_BOMBS                        # smart bombs left
+    blast: int = 0                                  # a smart bomb's flash: frames left
     men: int = 0                                    # the tally: the humans to count,
     tallied: int = 0                                # those counted,
     bonus: int = 0                                  # the bonus each
@@ -977,10 +984,11 @@ def vantage_frame(g: Game, ship) -> None:
 
 
 def extra_lives(g: Game) -> None:
-    """A life for each EXTRA_LIFE points the score has passed (while lives are left), with
-    Planetoid's reward sound."""
+    """A life and a smart bomb for each EXTRA_LIFE points the score has passed (while lives are
+    left), with Planetoid's reward sound."""
     while g.lives > 0 and g.score >= g.next_life:
         g.lives += 1
+        g.bombs += 1
         g.next_life += EXTRA_LIFE
         g.sounds |= 1 << SND_REWARD
 
@@ -1015,11 +1023,11 @@ DEBRIS_WHITE = 4                 # the debris white for its first 0.3 s (frames 
 
 def palette(g: Game) -> list:
     """The logical colours the host sets for this frame, (logical, physical): the background
-    (white for the death's first frame), the ship's hull (red and white by turns while it
+    (white for the death's first frame and a smart bomb's BLAST_FRAMES), the ship's hull (red and white by turns while it
     flashes), the shrapnel's metal (red from SHRAP_RED) and the terrain (the level's land; white
     on alternate frames while the beams last, and the debris white for its first DEBRIS_WHITE
     frames)."""
-    return [(BLACK, WHITE if g.dead == DEAD_FRAMES else BLACK),
+    return [(BLACK, WHITE if g.dead == DEAD_FRAMES or g.blast > 0 else BLACK),
             (SHIP_COLOUR, RED if g.dead > SHRAP_START and g.dead & 1 else WHITE),
             (METAL, RED if 0 < g.dead <= SHRAP_START - SHRAP_RED else WHITE),
             (TERRAIN, WHITE if g.phase == BEAMS and g.phase_t & 1 or 0 < g.debris <= DEBRIS_WHITE
@@ -1057,6 +1065,8 @@ def game_frame(g: Game, world: World, ship=None, ground: int = 0, keys: int = 0)
         else:
             g.hud ^= 1
     g.prev_keys = keys
+    if g.blast > 0:
+        g.blast -= 1
     if g.phase == TALLY:
         tally_frame(g, world)
         extra_lives(g)
@@ -1069,6 +1079,8 @@ def game_frame(g: Game, world: World, ship=None, ground: int = 0, keys: int = 0)
     level_frame(g, world, ship)
     if ship is not None:
         vantage_frame(g, ship)
+        if keys & KEY_BOMB and flying(g):
+            smart_bomb(g, ship)
     for k, r in enumerate(g.raiders):
         if r.state != FREE:
             raider_frame(g, world, k, r, ship)
@@ -1691,6 +1703,33 @@ def mines_frame(g: Game, ship) -> None:
             kill_ship(g, ship)
 
 
+def smart_bomb(g: Game, ship) -> None:
+    """A smart bomb (Planetoid's smartbomb, detonate, bombscreen), if one is left: every raider
+    and foe within SMART_RANGE of the ship (each coordinate, then the distance) destroyed as if
+    shot (scored; a captive let fall), twice, as Planetoid's two passes (so a pod's swarmers
+    too), raiders then foes by slot; the mines there gone; the background white BLAST_FRAMES."""
+    if g.bombs == 0:
+        return
+    g.bombs -= 1
+    g.blast = BLAST_FRAMES
+    at = ship_point(ship)
+
+    def near(p) -> bool:
+        off = [a - b for a, b in zip(p, at)]
+        return all(abs(c) < SMART_RANGE for c in off) and dot28(off, off) < SMART_RANGE2
+
+    for _ in range(2):
+        for r in g.raiders:
+            if r.state != FREE and near(position(r)):
+                kill_raider(g, r)
+        for j, f in enumerate(g.foes):
+            if f[0] != FREE_FOE and near(foe_position(f)):
+                kill_foe(g, j)
+    for m in g.mines:
+        if m[3] and near(m[0:3]):
+            m[3] = 0
+
+
 def kill_foe(g: Game, j: int) -> None:
     """Foe j destroyed (the prototype's killFoe): the raiders' sounds, its burst (a pod's red,
     magenta and white), Planetoid's score; a pod, however it dies, releases 5-12 swarmers where
@@ -1977,7 +2016,7 @@ BLOCK["BEAMS"] = section(BLOCK["SHRAP"] + 8 * NSHRAP)
 BLOCK["SOUNDS"] = section(BLOCK["BEAMS"] + 4 * BEAM_WORDS * MAX_BEAMS)
 BLOCK["LEVEL"] = section(BLOCK["SOUNDS"] + 4)
 _LEVEL_WORDS = ("PHASE", "PHASE_T", "NEXT_LIFE", "MEN", "TALLIED", "BONUS", "LEVEL_T", "BAIT_T", "GONE", "SHIFT",
-                "NEW_PLANET", "DEBRIS")
+                "NEW_PLANET", "DEBRIS", "BOMBS", "BLAST")
 for _k, _name in enumerate(_LEVEL_WORDS):
     BLOCK[_name] = BLOCK["LEVEL"] + 4 * (_k + 1)
 BLOCK["LEFT"] = section(BLOCK["DEBRIS"] + 4)
@@ -2030,7 +2069,7 @@ def block_words(g: Game) -> list[int]:
     out.append(g.sounds)
     out += [0] * (BLOCK["LEVEL"] // 4 - len(out))
     out += [g.level, g.phase, g.phase_t, g.next_life, g.men, g.tallied, g.bonus, g.level_t, g.bait_t, g.gone,
-            g.shift, g.new_planet, g.debris]
+            g.shift, g.new_planet, g.debris, g.bombs, g.blast]
     out += [0] * (BLOCK["LEFT"] // 4 - len(out))
     out += g.left
     out += [0] * (BLOCK["PRESENT"] // 4 - len(out))
@@ -2100,7 +2139,7 @@ def game_from_words(words: list[int]) -> Game:
     g.beams = [list(words[k + BEAM_WORDS * j:k + BEAM_WORDS * (j + 1)]) for j in range(MAX_BEAMS)]
     g.sounds = words[at("SOUNDS")]
     (g.level, g.phase, g.phase_t, g.next_life, g.men, g.tallied, g.bonus, g.level_t,
-     g.bait_t, g.gone, g.shift, g.new_planet, g.debris) = words[at("LEVEL"):at("LEVEL") + 13]
+     g.bait_t, g.gone, g.shift, g.new_planet, g.debris, g.bombs, g.blast) = words[at("LEVEL"):at("LEVEL") + 15]
     g.left = list(words[at("LEFT"):at("LEFT") + NSHIPS])
     g.present = list(words[at("PRESENT"):at("PRESENT") + NSHIPS])
     g.seen = list(words[at("SEEN"):at("SEEN") + NSEEN])
@@ -2149,7 +2188,9 @@ def write_asm_tables(dirpath, world: World) -> None:
                   RESPAWN_CLEAR=RESPAWN_CLEAR, SHIP_HIT2=SHIP_HIT2, FALL_ACCEL=FALL_ACCEL,
                   FALL_TERMINAL=FALL_TERMINAL, SAFE_DROP=SAFE_DROP, SCORE_RAIDER=SCORE_RAIDER,
                   MAX_PARTICLES=MAX_PARTICLES, PARTICLE_BYTES=4 * PARTICLE_WORDS,
-                  KEY_FIRE=KEY_FIRE, KEY_HUD=KEY_HUD, LASER_COOL=LASER_COOL, MAX_BEAMS=MAX_BEAMS,
+                  KEY_FIRE=KEY_FIRE, KEY_HUD=KEY_HUD, KEY_BOMB=KEY_BOMB, SMART_BOMBS=SMART_BOMBS,
+                  SMART_RANGE=SMART_RANGE, SMART_RANGE2=SMART_RANGE2, BLAST_FRAMES=BLAST_FRAMES,
+                  LASER_COOL=LASER_COOL, MAX_BEAMS=MAX_BEAMS,
                   BEAM_BYTES=4 * BEAM_WORDS, HEAD_STEP=HEAD_STEP, TAIL_STEP=TAIL_STEP,
                   LASER_SAMPLES=LASER_SAMPLES, LASER_REFINE=LASER_REFINE, LASER_HIT2=LASER_HIT2,
                   LASER_COS=LASER_COS, LASER_SIN=LASER_SIN, LASER_LEN=LASER_LEN, LASER_BIAS=LASER_BIAS,

@@ -245,7 +245,22 @@ hud_lines:
         mov     r2, #20
         mov     r3, #GREEN
         bl      text
-        ldr     r0, =hu                 @ the speed bar: cyan, magenta in reverse
+        ldr     r0, =hu                 @ the smart bombs: a magenta mark each,
+        ldr     r8, [r0, #HU_GAME]      @ (x, 21, x, 23), x from 20 by 3
+        ldr     r9, [r8, #G_BOMBS]
+        cmp     r9, #SMART_SHOWN
+        movgt   r9, #SMART_SHOWN
+        mov     r5, #20
+20:     subs    r9, r9, #1
+        blt     21f
+        orr     r1, r5, #21 << 8
+        orr     r1, r1, r5, lsl #16
+        orr     r1, r1, #23 << 24
+        mov     r0, #MAGENTA
+        bl      item
+        add     r5, r5, #3
+        b       20b
+21:     ldr     r0, =hu                 @ the speed bar: cyan, magenta in reverse
         ldr     r7, [r0, #HU_FLIGHT]
         ldr     r6, [r7, #FL_SPEED]
         movs    r0, r6

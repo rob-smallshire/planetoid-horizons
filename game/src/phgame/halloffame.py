@@ -22,8 +22,8 @@ RED, GREEN, YELLOW, CYAN, WHITE = 0x81, 0x82, 0x83, 0x86, 0x87
 DOUBLE, FLASH = 0x8D, 0x88
 
 KEYS = [(6, "K", "UP"), (7, "M", "DOWN"), (9, "Z", "BANK LEFT"), (10, "X", "BANK RIGHT"),
-        (12, "SPACE", "FORWARD THRUST"), (13, "C", "REVERSE THRUST"), (15, "L", "FIRE"), (17, "H", "SCANNER ON/OFF"),
-        (18, "ESCAPE", "ABANDON GAME")]
+        (12, "SPACE", "FORWARD THRUST"), (13, "C", "REVERSE THRUST"), (15, "L", "FIRE"), (16, "SHIFT", "SMART BOMB"),
+        (18, "H", "SCANNER ON/OFF"), (19, "ESCAPE", "ABANDON GAME")]
 
 
 class Screen:
