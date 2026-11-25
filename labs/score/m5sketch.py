@@ -4,6 +4,7 @@ audition without the emulator.
 
     python3 labs/score/m5sketch.py title [battle ...] [--loops N] [--open]
     python3 labs/score/m5sketch.py ingame --layer attack=9-28 --tempo 2=9-28
+    python3 labs/score/m5sketch.py ingame --random 8 --seed 3 --layer attack=17-32 --tempo 1.5=17-32
 
 A voice with layer=NAME is heard only in the bars --layer gives it (the
 game will switch layers on and off as it plays; the file is named for them).
@@ -34,6 +35,13 @@ The notation (docs/music-5000.md):
       bass+12: ...                     # a voice's line, transposed
     order: A A+5 B,L | loop 2          # B,L: played together; loop to the 2nd entry, or "| end"
     conductor: 1.1:-48 5.1:0           # bar.beat:dB, straight lines between
+    section drift: P,X,D P,T,X,D       # a section the game may choose at run time;
+    order: drift quiet | loop 1        #   order entries may name sections
+
+A section starts every voice afresh (instrument, volume, pan, detune: set
+them again), since the game may come to it from any other. --chain plays
+sections in turn, --random as the game might choose them (never the same
+twice running); the size printed is then of every section once.
 
 MML: a-g with + or # (sharp) or - (flat), a length (1 2 4 8 16 32, 3 6 12 24
 for triplets..., or %n for n steps) and dots; r rest; o octave; < > octave down, up; l default
@@ -141,7 +149,8 @@ class Piece:
     level_db: float = 0.0
     voices: list[VoiceSpec] = field(default_factory=list)
     patterns: dict[str, dict[str, list[str]]] = field(default_factory=dict)
-    order: list[tuple[str, int]] = field(default_factory=list)
+    order: list[tuple[str, int, bool]] = field(default_factory=list)   # (patterns, transpose, a section starts)
+    sections: dict[str, list[tuple[str, int, bool]]] = field(default_factory=dict)
     loop: int | None = None             # the entry looped to (0-based), None: played once
     conductor: list[tuple[str, float]] = field(default_factory=list)
 
@@ -213,6 +222,20 @@ def split_voice_terms(text: str) -> list[str]:
     return terms
 
 
+def order_entries(piece: Piece, text: str, section: bool = False) -> list[tuple[str, int, bool]]:
+    """Order entries: patterns (A, A+5, A,B together) or, outside a section,
+    whole sections, each starting its voices afresh."""
+    out = []
+    for entry in text.split():
+        m = re.fullmatch(r"([\w,]+?)([+-]\d+)?", entry)
+        name, transpose = m.group(1), int(m.group(2) or 0)
+        if not section and name in piece.sections:
+            out += [(n, t + transpose, i == 0) for i, (n, t, _) in enumerate(piece.sections[name])]
+        else:
+            out.append((name, transpose, section and not out))
+    return out
+
+
 def parse_files(orchestra_filepath: Path, piece_filepath: Path):
     waves: dict[str, bytes] = {}
     instruments: dict[str, music5000.Instrument] = {}
@@ -246,11 +269,12 @@ def parse_files(orchestra_filepath: Path, piece_filepath: Path):
                     piece.voices = [parse_voice_spec(t) for t in split_voice_terms(rest)]
                 elif keyword == "pattern":
                     pattern = piece.patterns[rest.rstrip(":").strip()] = {}
+                elif keyword == "section":
+                    name, entries = rest.split(":", 1)
+                    piece.sections[name.strip()] = order_entries(piece, entries, section=True)
                 elif keyword == "order:":
                     entries, _, tail = rest.partition("|")
-                    for entry in entries.split():
-                        m = re.fullmatch(r"([\w,]+?)([+-]\d+)?", entry)
-                        piece.order.append((m.group(1), int(m.group(2) or 0)))
+                    piece.order = order_entries(piece, entries)
                     tail = tail.split()
                     if tail and tail[0] == "loop":
                         piece.loop = int(tail[1]) - 1 if len(tail) > 1 else 0
@@ -443,7 +467,10 @@ def flatten(piece: Piece, instruments) -> tuple[dict[str, list[Sounding]], int]:
     states = {v.name: VoiceState() for v in piece.voices if v.source is None}
     notes: dict[str, list[Sounding]] = {name: [] for name in states}
     time = 0
-    for entry_index, (pattern_name, entry_transpose) in enumerate(piece.order):
+    for entry_index, (pattern_name, entry_transpose, starts_section) in enumerate(piece.order):
+        if starts_section:
+            # The game may jump here from any section: nothing carries over.
+            states = {name: VoiceState() for name in states}
         lengths = {}
         for pattern_name, key, lines in entry_lines(piece, pattern_name):
             m = re.fullmatch(r"(\w+?)([+-]\d+)?", key.strip())
@@ -574,16 +601,44 @@ def render(piece: Piece, played, total_steps: int, tempo_spans: list[tuple[float
     return signal.sosfilt(m5_synth.OUTPUT_FILTER, __import__("numpy").concatenate(blocks), axis=0), ticks
 
 
+def chain_sections(piece: Piece, chain: list[str]) -> Piece:
+    """The piece as the game would play these sections, one after another."""
+    order = []
+    for name in chain:
+        if name not in piece.sections:
+            raise ScoreError(f"no section {name!r} (there are {', '.join(piece.sections)})")
+        order += piece.sections[name]
+    return replace(piece, order=order, loop=None)
+
+
+def random_chain(piece: Piece, count: int, seed: int) -> list[str]:
+    """As the game might choose: the first section, then any but the last."""
+    import random
+    rng = random.Random(seed)
+    names = list(piece.sections)
+    chain = [names[0]]
+    while len(chain) < count:
+        chain.append(rng.choice([n for n in names if n != chain[-1]]))
+    return chain
+
+
 def render_piece(name: str, loops: int, layers: dict[str, list[tuple[int, int]]],
-                 tempo_spans: list[tuple[float, int, int]] = ()) -> tuple[Path, int, float]:
+                 tempo_spans: list[tuple[float, int, int]] = (), chain: list[str] | None = None,
+                 tag: str = "") -> tuple[Path, int, float]:
     waves, instruments, piece = parse_files(SCORE_DIRPATH / "orchestra.m5", SCORE_DIRPATH / f"{name}.m5")
+    if chain:
+        everything = [n for names in piece.sections.values() for n in names]
+        piece = replace(piece, order=everything)        # (encoded: every section once)
     install(waves, instruments)
     if len(piece.voices) > music5000.CHANNELS:
         raise ScoreError(f"{len(piece.voices)} voices, but the board has {music5000.CHANNELS}")
     # The piece as encoded (for its size), and as heard: through, then the loop again.
     once_notes, once_steps = flatten(piece, instruments)
     heard = piece
-    if piece.loop is not None and loops > 1:
+    if chain:
+        heard = chain_sections(piece, chain)
+        print("  " + " ".join(chain))
+    elif piece.loop is not None and loops > 1:
         heard = replace(piece, order=piece.order + piece.order[piece.loop:] * (loops - 1))
     notes, steps = flatten(heard, instruments)
     apply_layers(piece, notes, layers)
@@ -610,7 +665,7 @@ def render_piece(name: str, loops: int, layers: dict[str, list[tuple[int, int]]]
     from stratagem import m5_synth
     audio, ticks = render(piece, played, steps + tail, list(tempo_spans))
     factors = sorted({f"x{f:g}" for f, _, _ in tempo_spans})
-    filepath = OUT_DIRPATH / ("-".join([name, *sorted(layers), *factors]) + ".wav")
+    filepath = OUT_DIRPATH / ("-".join([name, *([tag] if tag else []), *sorted(layers), *factors]) + ".wav")
     m5_synth.write_wav(audio, filepath)
     return filepath, size, ticks / 50
 
@@ -623,6 +678,9 @@ def main() -> None:
                         help="a layer on in these bars as heard, e.g. attack=9-24,33-40 or attack=all")
     parser.add_argument("--tempo", action="append", default=[], metavar="FACTOR=BARS",
                         help="the tempo multiplied in these bars as heard, e.g. 2=9-28")
+    parser.add_argument("--chain", help="sections to play in turn, e.g. \"drift tune quiet\"")
+    parser.add_argument("--random", type=int, metavar="N", help="N sections, chosen as the game might")
+    parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--open", action="store_true", help="open the WAVs")
     args = parser.parse_args()
     tempo_spans = []
@@ -644,7 +702,13 @@ def main() -> None:
         layers[layer] = spans
     for name in args.pieces:
         try:
-            filepath, size, seconds = render_piece(name, args.loops, layers, tempo_spans)
+            chain, tag = None, ""
+            if args.chain:
+                chain, tag = args.chain.split(), "chain"
+            elif args.random:
+                _, _, piece = parse_files(SCORE_DIRPATH / "orchestra.m5", SCORE_DIRPATH / f"{name}.m5")
+                chain, tag = random_chain(piece, args.random, args.seed), f"random{args.seed}"
+            filepath, size, seconds = render_piece(name, args.loops, layers, tempo_spans, chain, tag)
         except ScoreError as e:
             sys.exit(f"{name}: {e}")
         print(f"{filepath} ({seconds:.1f}s; {size} bytes encoded)")

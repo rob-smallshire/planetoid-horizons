@@ -1,0 +1,23 @@
+# A human set down safely: a short, euphoric fanfare. The in-game piece's A
+# minor turned to A major, by the heroic lift bVI bVII I (F G A): brass on
+# the push, a snare roll into the A, a crash, and a sparkling arpeggio up
+# over the held chord. About three seconds; played once.
+#
+# It takes over from the in-game piece (which fades fast), and the game
+# then starts a fresh in-game section.
+
+piece rescue: tempo=132 steps=12 time=4/4 level=-2
+voices: br1 br2 br3 brLow=br3(-12 v-4) arp arpE=arp(>6 v-10 pR1) bass bass2=bass(+12 v-8 k2) kick(fixed) snare(fixed) crash(fixed)
+
+pattern R:
+  br1: @brass pL1 o5 q1 f8 f16 f16 g8 g16 g16 a2&a1 |
+  br2: @brass pC o5 q1 c8 c16 c16 d8 d16 d16 e2&e1 |
+  br3: @brass pR1 o4 q1 a8 a16 a16 b8 b16 b16 >c+2&c+1 |
+  arp: @bell pL2 r2 o4 a16 o5 c+16 e16 a16 o6 c+16 e16 a16 e16 | o6 c+16 o5 a16 e16 c+16 o4 a4 r2 |
+  bass: @pbass pC o2 q1 f8 f16 f16 g8 g16 g16 a8 >a8< a8 >a8< | a1 |
+  kick: @kick [o3 c%1 <a%1 f%1 d%1 <a%2 r%6 r4]2 | r1 |
+  snare: @snare pC o3 r4 a16 a16 a16 a16 a2 | r1 |
+  crash: @crash pR2 o3 r2 c2 | r1 |
+
+order: R | end
+conductor: 1.1:0 2.2:0 2.4:-10

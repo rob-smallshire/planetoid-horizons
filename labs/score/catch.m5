@@ -1,0 +1,19 @@
+# A falling human caught: half-euphoric, the first half of the rescue's
+# lift (F G, bVI bVII in A) and left hanging on G, to be finished when the
+# human is set down (rescue.m5: F G A). Brass, a rising sparkle, a snare
+# flam into the G. Under two seconds; played once, cutting in at once.
+
+piece catch: tempo=132 steps=12 time=4/4 level=-4
+voices: br1 br2 br3 brLow=br3(-12 v-4) arp arpE=arp(>6 v-10 pR1) bass kick(fixed) snare(fixed)
+
+pattern C:
+  br1: @brass pL1 o5 q1 f8 f16 f16 g2. |
+  br2: @brass pC o5 q1 c8 c16 c16 d2. |
+  br3: @brass pR1 o4 q1 a8 a16 a16 b2. |
+  arp: @bell pL2 r4 o4 g16 b16 o5 d16 g16 b16 g16 d16 o4 b16 g4 |
+  bass: @pbass pC o2 q1 f8 f16 f16 g8 >g8< g8 >g8< g8 >g8< |
+  kick: @kick o3 c%1 <a%1 f%1 d%1 <a%2 r%6 r2. |
+  snare: @snare pC o3 r8. a16 a2. |
+
+order: C | end
+conductor: 1.1:0 1.3:0 1.4.9:-10
