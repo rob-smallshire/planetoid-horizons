@@ -66,6 +66,7 @@ p_ptr     = &6C                 \ 2 bytes: the string being printed
         LDA #LO(ATTRACT_VSYNCS) : STA w_n               \ passed without
         LDA #HI(ATTRACT_VSYNCS) : STA w_n+1
 .ws1    LDA #19 : JSR OSBYTE                            \ a vsync
+        JSR sound_keys                                  \ (1 and 2: sound, music)
         JSR space_down : BCC ws2
         LDA space_up : BEQ ws3
         LDA #0 : STA space_up                           \ a press
@@ -231,6 +232,8 @@ ASSERT P% - hof = HOF_ENTRIES * HOF_BYTES
         EQUB 31, 8, 16, &83 : EQUS "   SHIFT", &87, "- SMART BOMB"
         EQUB 31, 8, 18, &83 : EQUS "       H", &87, "- SCANNER ON/OFF"
         EQUB 31, 8, 19, &83 : EQUS "  ESCAPE", &87, "- ABANDON GAME"
+        EQUB 31, 8, 21, &83 : EQUS "       1", &87, "- SOUND ON/OFF"
+        EQUB 31, 8, 22, &83 : EQUS "       2", &87, "- MUSIC ON/OFF"
         EQUB 31, 4, 23, &86, &88 : EQUS "Press SPACE BAR to continue"
         EQUB &FF
 .s_hof

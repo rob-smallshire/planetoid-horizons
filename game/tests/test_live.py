@@ -155,6 +155,29 @@ def test_shift_smart_bombs(new_game):
     assert p.game().bombs == 1 and p.ship().speed > 0
 
 
+@pytest.mark.xdist_group("quick")
+def test_sound_and_music_keys(new_game):
+    """1 turns the sound on and off (the MOS's suppression, *FX210: &0262), 2 the music (HFRAME's
+    music_on, heard only while the sound is on too), in flight and on the keys screen; each a
+    press, not held; kept from game to game."""
+    p = new_game
+    suppressed = lambda: p.m.host_peek(0x0262, 1)[0]                        # noqa: E731
+    music = lambda: p.m.host_peek(p.disc.hframe["music_on"], 1)[0]        # noqa: E731
+    assert p.until_frames(3, 10)
+    assert suppressed() == 0 and music() == 1
+    assert p.press("1", lambda: suppressed() != 0, 3)
+    p.until_frames(2)
+    assert suppressed() != 0                                               # (held: once)
+    assert p.press("2", lambda: music() == 0, 3)
+    p.until_frames(2)
+    p.to_screens()
+    assert p.press("1", lambda: suppressed() == 0, 3)                     # on the keys screen
+    p.run(0.2)
+    assert p.press("2", lambda: music() == 1, 3)
+    p.run(0.2)
+    assert suppressed() == 0 and music() == 1
+
+
 def test_tally_screen(tmp_path):
     """Planetoid's tally on the host: level 12's motherships departing as the demo route is flown,
     then the tally; the last frame (250) is its words, numbers and humans (sprites), over the

@@ -406,6 +406,8 @@ debris_ref):
 | D | drop line on/off |
 | P | pause (the prototype) |
 | Escape | the game: abandon the game, at once, the score nothing (Planetoid's), to the Hall of Fame |
+| 1 | the game: sound on or off, all of it (\*FX210; a press, at any time but naming) |
+| 2 | the game: the Music 5000 score on or off (heard only while the sound is on) |
 | Enter | restart (the prototype; the game has its screens between games instead) |
 
 The game's keys screen lists only the game's own keys (Z X K M Space C L H, the host's
@@ -419,7 +421,7 @@ between games"). The browser prototype has none.
 * **Loaded**: the title gives way to the **keys screen**, laid out as Planetoid's own: the
   banner (Planetoid's: yellow, double height, on red) "Planetoid Horizons"; "KEYS:"; each key,
   yellow, right-aligned to column 16, " - " and its action in capitals, in groups (K UP, M
-  DOWN; Z BANK LEFT, X BANK RIGHT; SPACE THRUST, C REVERSE; L FIRE; H SCANNER ON/OFF, ESCAPE ABANDON GAME); "Press SPACE BAR to continue", flashing.
+  DOWN; Z BANK LEFT, X BANK RIGHT; SPACE FORWARD THRUST, C REVERSE THRUST; L FIRE, SHIFT SMART BOMB; H SCANNER ON/OFF, ESCAPE ABANDON GAME; 1 SOUND ON/OFF, 2 MUSIC ON/OFF); "Press SPACE BAR to continue", flashing.
 * **Attract**: the keys screen and the **Hall of Fame** in turn, 16 s each, until SPACE (a
   press: SPACE held over from before counts only once let go).
 * **SPACE** starts a game (MODE 2): level 1, three lives, no score. Held on, it is not

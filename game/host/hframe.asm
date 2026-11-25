@@ -44,6 +44,8 @@ INKEY_ESCAPE = 256 - 113
 QUIT      = &0F         \ (the session) the keys byte for Escape: live.s's QUIT
 BOMB      = &07         \ the byte for Shift pressed: live.s's BOMB (a smart bomb)
 INKEY_SHIFT = 256 - 1
+INKEY_1 = 256 - 49
+INKEY_2 = 256 - 50
 
 LINE_ZP     = &80
 LINE_SCREEN = &3000
@@ -218,7 +220,29 @@ INCLUDE "session.asm"
         PLA : TAY : PLA : TAX : PLA
         RTS
 
+.sound_keys                     \ 1 pressed: sound on or off (all of it: *FX210, the SN's channels
+        LDA #129 : LDX #INKEY_1 : LDY #&FF : JSR OSBYTE \ flushed); 2 pressed: the music on or off
+        CPX one_was : BEQ sn1                           \ (heard only while the sound is on too)
+        STX one_was
+        CPX #&FF : BNE sn1
+        LDA sound_on : EOR #1 : STA sound_on
+        EOR #1 : TAX : LDY #0 : LDA #210 : JSR OSBYTE   \ suppressed (X = 1) or not
+        LDX #4
+.sn0    TXA : PHA : LDA #21 : JSR OSBYTE : PLA : TAX    \ each channel's buffer flushed
+        INX : CPX #8 : BNE sn0
+.sn1    LDA #129 : LDX #INKEY_2 : LDY #&FF : JSR OSBYTE
+        CPX two_was : BEQ sn2
+        STX two_was
+        CPX #&FF : BNE sn2
+        LDA music_on : EOR #1 : STA music_on
+.sn2    RTS
+.sound_on   EQUB 1              \ (kept from game to game)
+.music_on   EQUB 1
+.one_was    EQUB 0              \ 1 and 2 last time (&FF down)
+.two_was    EQUB 0
+
 .send_keys                      \ the game keys, a bit each, to the ARM through R2 (if it is free)
+        JSR sound_keys
         LDA #129 : LDX #INKEY_SHIFT : LDY #&FF : JSR OSBYTE  \ Shift pressed (not held): a smart
         CPX shift_was : BEQ sk0                          \ bomb, BOMB sent in place of the keys
         STX shift_was                                    \ once (live.s keeps the keys as they were)
