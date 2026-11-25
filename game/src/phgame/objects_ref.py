@@ -498,7 +498,7 @@ def frame_lines(g, rad, pose: dict, ships: list, game, ship, ground: int, boxes:
     from . import flight_ref as F
     shown = game.hud and not (ship is not None and F.vantage_hides_hud(ship))
     hud = HUD.marked_items(HUD.hud_items(game, ship, ground)) if shown else []
-    tail = palette_lines(game) + sound_lines(game)
+    tail = tail_lines(game)
     if game.phase == GR.TALLY:
         return fit(hud, tail, cap)
     boxes = boxes or Boxes(g, pose)
@@ -583,6 +583,12 @@ def palette_lines(game) -> list:
 
 
 SOUND = 253                     # a pseudo-line (x0 SOUND, Planetoid's sound number, 0, 0): played
+MUSIC = 252                     # a pseudo-line (x0 MUSIC, game_ref.music_byte, 0, 0): the music's state
+
+
+def tail_lines(game) -> list:
+    """The frame's tail: the palette's lines, the music's state (x0 MUSIC), the sounds."""
+    return palette_lines(game) + [(MUSIC, GR.music_byte(game), 0, 0)] + sound_lines(game)
 
 
 def sound_lines(game) -> list:

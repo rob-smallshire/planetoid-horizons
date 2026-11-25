@@ -407,7 +407,7 @@ debris_ref):
 | P | pause (the prototype) |
 | Escape | the game: abandon the game, at once, the score nothing (Planetoid's), to the Hall of Fame |
 | 1 | the game: sound on or off, all of it (\*FX210; a press, at any time but naming) |
-| 2 | the game: the Music 5000 score on or off (heard only while the sound is on) |
+| 2 | the game: the Music 5000 score on or off (heard only while the sound is on; docs/music-5000.md: the title's piece between games, the in-game piece in flight, its attack layer and tempo x1.5 in encounters, the battle's from the planet lost) |
 | Enter | restart (the prototype; the game has its screens between games instead) |
 
 The game's keys screen lists only the game's own keys (Z X K M Space C L H, the host's

@@ -190,6 +190,8 @@ SMART_RANGE = round(0.75 * S)    # each destroying the raiders, foes and mines w
                                  # the range brackets show green (0.5 R along the beam) within 0.5 R above or below
 SMART_RANGE2 = SMART_RANGE * SMART_RANGE
 BLAST_FRAMES = 2                 # the background white (Planetoid's 2 frames)
+ENCOUNTER_HOLD = round(4.0 / FRAME_DT)   # the music's attack: held 4 s after the last encounter
+MUSIC_INGAME, MUSIC_BATTLE, MUSIC_ATTACK = 1, 2, 4      # the music's state, a byte a frame
 MISS_MIN, MISS_SPAN = round(0.01 * S), round(0.025 * S)    # a bullet's aim: 0.01-0.035 R off the ship
 MISS_DIRS = [(round(math.cos(k * math.pi / 8) * (1 << 14)), round(math.sin(k * math.pi / 8) * (1 << 14)))
              for k in range(16)]      # ... in one of 16 directions across its side and up (1.14)
@@ -394,6 +396,7 @@ class Game:
     next_life: int = EXTRA_LIFE                     # the score that earns the next life
     bombs: int = SMART_BOMBS                        # smart bombs left
     blast: int = 0                                  # a smart bomb's flash: frames left
+    encounter: int = 0                              # the music's attack: frames left of its hold
     men: int = 0                                    # the tally: the humans to count,
     tallied: int = 0                                # those counted,
     bonus: int = 0                                  # the bonus each
@@ -1072,6 +1075,7 @@ def game_frame(g: Game, world: World, ship=None, ground: int = 0, keys: int = 0)
     if g.phase == TALLY:
         tally_frame(g, world)
         extra_lives(g)
+        music_frame(g, ship)
         return
     for p in g.popups:
         if p[4] > 0:
@@ -1120,6 +1124,7 @@ def game_frame(g: Game, world: World, ship=None, ground: int = 0, keys: int = 0)
     g.white = [int(g.flash[m] > 0 or g.phase == SPACE and g.hp[m] <= FRANTIC and g.frame & 1 == 1)
                for m in range(len(g.white))]
     extra_lives(g)
+    music_frame(g, ship)
 
 
 def ship_frame(g: Game, world: "World", ship, ground: int, keys: int) -> None:
@@ -1715,10 +1720,7 @@ def smart_bomb(g: Game, ship) -> None:
     g.bombs -= 1
     g.blast = BLAST_FRAMES
     at = ship_point(ship)
-
-    def near(p) -> bool:
-        off = [a - b for a, b in zip(p, at)]
-        return all(abs(c) < SMART_RANGE for c in off) and dot28(off, off) < SMART_RANGE2
+    near = lambda p: near_ship(p, at)                    # noqa: E731
 
     for _ in range(2):
         for r in g.raiders:
@@ -1730,6 +1732,41 @@ def smart_bomb(g: Game, ship) -> None:
     for m in g.mines:
         if m[3] and near(m[0:3]):
             m[3] = 0
+
+
+def near_ship(p, at) -> bool:
+    """Is the point p within SMART_RANGE of the ship's, at (each coordinate, then the distance)?"""
+    off = [a - b for a, b in zip(p, at)]
+    return all(abs(c) < SMART_RANGE for c in off) and dot28(off, off) < SMART_RANGE2
+
+
+def music_frame(g: Game, ship) -> None:
+    """The music's attack (docs/music-5000.md): held ENCOUNTER_HOLD frames from an encounter,
+    the ship flying: a raider, a foe, a mine or a bullet within SMART_RANGE of it (as a smart
+    bomb's), or a baiter or a swarmer about; else a frame less."""
+    if ship is not None and flying(g) and encounter(g, ship_point(ship)):
+        g.encounter = ENCOUNTER_HOLD
+    elif g.encounter > 0:
+        g.encounter -= 1
+
+
+def encounter(g: Game, at) -> bool:
+    if any(r.state != FREE and near_ship(position(r), at) for r in g.raiders):
+        return True
+    for f in g.foes:
+        if f[0] in (BAITER, SWARMER) or f[0] != FREE_FOE and near_ship(foe_position(f), at):
+            return True
+    if any(m[3] and near_ship(m[0:3], at) for m in g.mines):
+        return True
+    return any(b[6] and near_ship([c >> 4 for c in b[0:3]], at) for b in g.shots)
+
+
+def music_byte(g: Game) -> int:
+    """The music's state for the host (objects_ref's MUSIC line): the in-game piece, or from the
+    planet lost the battle's; with the attack while it is held (the in-game piece's)."""
+    if g.phase >= BEAMS:
+        return MUSIC_BATTLE
+    return MUSIC_INGAME | (MUSIC_ATTACK if g.encounter > 0 else 0)
 
 
 def kill_foe(g: Game, j: int) -> None:
@@ -2026,10 +2063,10 @@ BLOCK["BEAMS"] = section(BLOCK["SHRAP"] + 8 * NSHRAP)
 BLOCK["SOUNDS"] = section(BLOCK["BEAMS"] + 4 * BEAM_WORDS * MAX_BEAMS)
 BLOCK["LEVEL"] = section(BLOCK["SOUNDS"] + 4)
 _LEVEL_WORDS = ("PHASE", "PHASE_T", "NEXT_LIFE", "MEN", "TALLIED", "BONUS", "LEVEL_T", "BAIT_T", "GONE", "SHIFT",
-                "NEW_PLANET", "DEBRIS", "BOMBS", "BLAST")
+                "NEW_PLANET", "DEBRIS", "BOMBS", "BLAST", "ENCOUNTER")
 for _k, _name in enumerate(_LEVEL_WORDS):
     BLOCK[_name] = BLOCK["LEVEL"] + 4 * (_k + 1)
-BLOCK["LEFT"] = section(BLOCK["DEBRIS"] + 4)
+BLOCK["LEFT"] = section(BLOCK[_LEVEL_WORDS[-1]] + 4)
 BLOCK["PRESENT"] = section(BLOCK["LEFT"] + 4 * NSHIPS)
 BLOCK["SEEN"] = section(BLOCK["PRESENT"] + 4 * NSHIPS)
 BLOCK["SHOTS"] = section(BLOCK["SEEN"] + 4 * NSEEN)
@@ -2079,7 +2116,7 @@ def block_words(g: Game) -> list[int]:
     out.append(g.sounds)
     out += [0] * (BLOCK["LEVEL"] // 4 - len(out))
     out += [g.level, g.phase, g.phase_t, g.next_life, g.men, g.tallied, g.bonus, g.level_t, g.bait_t, g.gone,
-            g.shift, g.new_planet, g.debris, g.bombs, g.blast]
+            g.shift, g.new_planet, g.debris, g.bombs, g.blast, g.encounter]
     out += [0] * (BLOCK["LEFT"] // 4 - len(out))
     out += g.left
     out += [0] * (BLOCK["PRESENT"] // 4 - len(out))
@@ -2149,7 +2186,8 @@ def game_from_words(words: list[int]) -> Game:
     g.beams = [list(words[k + BEAM_WORDS * j:k + BEAM_WORDS * (j + 1)]) for j in range(MAX_BEAMS)]
     g.sounds = words[at("SOUNDS")]
     (g.level, g.phase, g.phase_t, g.next_life, g.men, g.tallied, g.bonus, g.level_t,
-     g.bait_t, g.gone, g.shift, g.new_planet, g.debris, g.bombs, g.blast) = words[at("LEVEL"):at("LEVEL") + 15]
+     g.bait_t, g.gone, g.shift, g.new_planet, g.debris, g.bombs, g.blast,
+     g.encounter) = words[at("LEVEL"):at("LEVEL") + 16]
     g.left = list(words[at("LEFT"):at("LEFT") + NSHIPS])
     g.present = list(words[at("PRESENT"):at("PRESENT") + NSHIPS])
     g.seen = list(words[at("SEEN"):at("SEEN") + NSEEN])
@@ -2200,6 +2238,8 @@ def write_asm_tables(dirpath, world: World) -> None:
                   MAX_PARTICLES=MAX_PARTICLES, PARTICLE_BYTES=4 * PARTICLE_WORDS,
                   KEY_FIRE=KEY_FIRE, KEY_HUD=KEY_HUD, KEY_BOMB=KEY_BOMB, SMART_BOMBS=SMART_BOMBS,
                   SMART_RANGE=SMART_RANGE, SMART_RANGE2=SMART_RANGE2, BLAST_FRAMES=BLAST_FRAMES,
+                  ENCOUNTER_HOLD=ENCOUNTER_HOLD, MUSIC_INGAME=MUSIC_INGAME, MUSIC_BATTLE=MUSIC_BATTLE,
+                  MUSIC_ATTACK=MUSIC_ATTACK,
                   LASER_COOL=LASER_COOL, MAX_BEAMS=MAX_BEAMS,
                   BEAM_BYTES=4 * BEAM_WORDS, HEAD_STEP=HEAD_STEP, TAIL_STEP=TAIL_STEP,
                   LASER_SAMPLES=LASER_SAMPLES, LASER_REFINE=LASER_REFINE, LASER_HIT2=LASER_HIT2,

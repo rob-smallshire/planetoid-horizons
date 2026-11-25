@@ -48,8 +48,9 @@ p_ptr     = &6C                 \ 2 bytes: the string being printed
 
 .attract                        \ A = the first screen (0 the keys, 1 the Hall of Fame); the two
         STA a_screen            \ in turn every ATTRACT_VSYNCS, until SPACE is pressed; the
-        LDA music_playing : BNE at0                     \ title's music again, if it had stopped
-        LDA #0 : STA music_request
+        LDA music_piece : BEQ at0                       \ title's music again, if it isn't playing
+        LDA #0 : STA music_request : STA music_piece
+        STA music_layers : STA music_fast
 .at0
 .at1    LDA a_screen : BNE at2
         LDX #LO(s_keys) : LDY #HI(s_keys) : JSR print
@@ -85,7 +86,9 @@ p_ptr     = &6C                 \ 2 bytes: the string being printed
         CPX #&FF : RTS
 
 .start_game                     \ MODE 2; the keys typed meanwhile forgotten; GO to the ARM; the
-        LDA #MUSIC_STOP : STA music_request             \ title's music stopped
+        LDA #MUSIC_STOP : STA music_request             \ title's music stopped (the game's first
+        LDA #&FF : STA music_piece                      \ frame asks for its own)
+        LDA #0 : STA music_layers : STA music_fast
         LDX #LO(s_mode2) : LDY #HI(s_mode2) : JSR print
         LDA #15 : LDX #1 : JSR OSBYTE
         LDA #1 : STA space_lock

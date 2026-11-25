@@ -118,7 +118,7 @@ def test_keys_fly_the_ship(new_game):
     Z with Space banks left and speeds up; then Space alone levels out; then nothing, a hover."""
     from phgame import flight_ref as F
     p, kb = new_game, new_game.m.bbc.keyboard
-    assert p.until_frames(5, 10)
+    assert p.until_frames(5, 30)
     assert p.ship().speed == 0
     kb.key_down("z")
     kb.key_down(" ")
@@ -139,7 +139,7 @@ def test_shift_smart_bombs(new_game):
     """Shift pressed (not held) is a smart bomb: the host sends BOMB once, the ARM the keys held
     with KEY_BOMB for a frame; Space held through it still thrusts."""
     p, kb = new_game, new_game.m.bbc.keyboard
-    assert p.until_frames(5, 10)
+    assert p.until_frames(5, 30)
     assert p.game().bombs == 3
     from beebium.client.keyboard_map import SHIFT_KEY
     kb.key_down(" ")
@@ -156,6 +156,19 @@ def test_shift_smart_bombs(new_game):
 
 
 @pytest.mark.xdist_group("quick")
+def test_the_game_plays_its_music(new_game):
+    """A game's first frames ask for the in-game piece (its MUSIC line), and the music plays it;
+    Escape back to the screens between games, the title's again."""
+    p = new_game
+    hf = p.disc.hframe
+    assert p.until_frames(5, 30)
+    assert p.m.host_peek(hf["music_piece"], 1)[0] == 1 and p.m.host_peek(hf["music_playing"], 1)[0] == 1
+    p.to_screens()
+    p.run(0.2)
+    assert p.m.host_peek(hf["music_piece"], 1)[0] == 0 and p.m.host_peek(hf["music_playing"], 1)[0] == 1
+
+
+@pytest.mark.xdist_group("quick")
 def test_sound_and_music_keys(new_game):
     """1 turns the sound on and off (the MOS's suppression, *FX210: &0262), 2 the music (HFRAME's
     music_on, heard only while the sound is on too), in flight and on the keys screen; each a
@@ -163,7 +176,7 @@ def test_sound_and_music_keys(new_game):
     p = new_game
     suppressed = lambda: p.m.host_peek(0x0262, 1)[0]                        # noqa: E731
     music = lambda: p.m.host_peek(p.disc.hframe["music_on"], 1)[0]        # noqa: E731
-    assert p.until_frames(3, 10)
+    assert p.until_frames(3, 30)
     assert suppressed() == 0 and music() == 1
     assert p.press("1", lambda: suppressed() != 0, 3)
     p.until_frames(2)

@@ -56,6 +56,7 @@ FULL_CLEAR = 255
 MARKER    = 255         \ a line with x0 MARKER: a colour (y0) for the lines after it
 PALETTE   = 254         \ a line with x0 PALETTE: logical colour y0 to be physical x1 when shown
 SOUND     = 253         \ a line with x0 SOUND: Planetoid's sound y0, played (sound.asm)
+MUSIC     = 252         \ a line with x0 MUSIC: the music's state y0 (game_ref.music_byte: music.asm)
 TERRAIN   = 13          \ the terrain's logical colour (game_ref.TERRAIN): red, or as a PALETTE line sets it
 MAX_RUNS  = 200
 MAX_SPRITES = 64
@@ -138,8 +139,10 @@ INCLUDE "session.asm"
         LDA ly0,X : JSR line_colour : LDX f_i : INX : JMP next_line  \ for the lines after it
 .nl0    CMP #PALETTE : BNE nl2                           \ a palette setting: for the flip
         LDY ly0,X : LDA lx1,X : STA pal_new,Y : INX : JMP next_line
-.nl2    CMP #SOUND : BNE nl1                             \ a sound: played
+.nl2    CMP #SOUND : BNE nl3                             \ a sound: played
         LDA ly0,X : JSR play_sound : LDX f_i : INX : JMP next_line
+.nl3    CMP #MUSIC : BNE nl1                             \ the music's state
+        LDA ly0,X : JSR music_state : LDX f_i : INX : JMP next_line
 .nl1    STA l_x0
         LDA ly0,X : STA l_y0
         LDA lx1,X : STA l_x1

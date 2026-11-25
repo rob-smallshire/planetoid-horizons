@@ -1,10 +1,10 @@
 # A Music 5000 score
 
-Status, 25 November 2026: the player, the compiler and the title's music while the game loads are
-built and tested; the in-game and battle pieces, the attack layer and its tempo, and the player's
-extensions (legato, portamento, markers, SN drums) are to come. The music is three pieces (the
-user's direction, not a cue system): 0 the title's, while the game loads and on the screens
-between games; 1 the in-game piece; 2 the battle's in space.
+Status, 25 November 2026: built and tested, the player, the compiler, and all three pieces in
+the game: 0 the title's, while the game loads and on the screens between games; 1 the in-game
+piece, its attack layer and tempo following the action; 2 the battle's, from the planet lost.
+To come: the player's extensions (legato, portamento, markers, SN drums), echo tails across a
+loop, and the composer's revisions after play.
 
 Planetoid Horizons will play a score on the Hybrid Music 5000 (sold by Acorn as the
 Music 500), a 16-channel wavetable synthesiser on the 1 MHz bus. The SN76489 keeps
@@ -157,3 +157,11 @@ its MIT notice and credited. In outline:
   every tick, Stratagem's test pieces and the composed title through its join and loop);
   tests/test_loader.py (the emulator, the preset fitting a Music 5000: the title's music sounds
   on both sides while the ARM's program still loads, and no tick is lost).
+- **The in-game music follows the action.** The ARM decides (game_ref.music_frame, arm/game.s):
+  an encounter is a raider, a foe, a mine or a bullet within SMART_RANGE of the flying ship (what
+  a smart bomb would take), or a baiter or a swarmer anywhere (a raider carrying a human far off
+  is not: the user); it holds the attack ENCOUNTER_HOLD frames (4 s) from the last. Each frame's
+  tail carries the music's state (a MUSIC pseudo-line, game_ref.music_byte: the in-game piece or,
+  from the planet lost, the battle's; the attack bit while held); the host asks for the piece if it
+  changed, and sets the attack layer on and the tempo x1.5 while the bit is set: the layer fades in
+  in 4 ticks and out over 273, the tempo changes at once.

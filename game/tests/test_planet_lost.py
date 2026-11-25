@@ -185,8 +185,7 @@ def test_the_vantage():
     lines = OR.frame_lines(g2, rad, pose, ships, g, s, ground, cap=None, segs=segments())
     from phgame.render_ref import render_frame
     assert len(render_frame(g2, pose)) > 80 and F.vantage_hides_hud(s)
-    assert len(lines) <= 254 and lines[-len(OR.palette_lines(g) + OR.sound_lines(g)):] == \
-        OR.palette_lines(g) + OR.sound_lines(g)
+    assert len(lines) <= 254 and lines[-len(OR.tail_lines(g)):] == OR.tail_lines(g)
     assert (255, HUD.BLUE, 0, 0) not in lines                          # (no HUD)
     run(rad, w, g, s, 4 + GR.SHATTER_FRAMES)                           # the battle: back
     assert g.phase == GR.SPACE
