@@ -24,6 +24,18 @@ the 13 letters the title needs), not traced. Both lines lie on one plane leaning
 (PLANETOID the farther), each letter extruded straight back from it so its underside shows red,
 outlined black so the letters' sides stay apart (TITLE_STYLE; previews chose depth 2.4 strokes).
 
+## 2026-11-25: a crash into the terrain bursts at once; the HUD split, game left, ship right
+
+* **A different demise for a crash.** Shot or rammed, the ship dies as Planetoid's: the screen
+  white a frame, the ship flashing red and white a second, then its shrapnel. Flown into the
+  terrain, that pause and flashing read as wrong (the user): it bursts at once, the shrapnel and
+  its sound that frame (game_ref.crash_ship: G_DEAD from SHRAP_START), the rest as before. The
+  prototype's death was already an instant explosion.
+* **The HUD's left is the game's state, its right the ship's.** Left: the score, lives and the
+  humans left (H). Right: the altimeter (moved from column 134 to 152, at the edge), and between
+  it and the scanner, from column 124, the smart bombs (eight marks shown at most, clear of the
+  scale) and the speed bar. Lives stay left, as the game's (the ships in reserve).
+
 ## 2026-11-25: Planetoid's smart bomb, on Shift
 
 Swarmers were nearly impossible to destroy before they killed the ship, as in the 2D

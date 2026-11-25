@@ -3,7 +3,11 @@
 * `sprites.json`: the browser prototype's pre-rendered MODE 2 sprites (raider,
   human, ship, ship-up, ship-down, mothership with lights on and off; and the
   game's ship, ship3d, from labs shipmodel: 9 views by 5 banks), at every
-  size step and 5 rotations, as palette-index rows with anchors. To regenerate:
+  size step and 5 rotations, as palette-index rows with anchors; `foes`, the
+  bombers' leans (RotSprite, by size step and rotation, the upright none); and
+  `title_raiders`, the title's raider (Planetoid's lander, 8 rows) every 15
+  degrees the whole way round, by RotSprite straight onto MODE 1's pixels (as
+  colour keys: `.` none, `G` green, `Y` yellow). To regenerate:
 
       cd labs/geometry
       uv run phgeom game-sprites -o ../../game/data/sprites.json
@@ -26,3 +30,6 @@
 
       cd labs/geometry
       uv run phgeom line-lists ../out/planetoid-1.brep.json -o ../../game/data/terrain-mode2.bin
+
+* `fonts/Lobster-Regular.ttf`: Lobster (Pablo Impallari), for the title's
+  byline (phgame.title), under the SIL Open Font License (`fonts/OFL.txt`).
