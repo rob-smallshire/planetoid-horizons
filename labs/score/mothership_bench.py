@@ -11,7 +11,9 @@ writes, to labs/out/score:
   26 s, gone by 36 s, the music ducking by up to DUCK_DB as it nears
   (mostly when close: the closeness squared);
 - mothership-calls.wav and mothership-calls-over-patrol.wav: three calls,
-  wails that glide between their notes.
+  wails that glide between their notes;
+- carrier-<name>.wav: a raider carrying a human past the ship (alone: there
+  is no music in flight now), rising with the raider's altitude.
 
 The bench's own wave (cluster) goes beyond the board's 14; moan, chosen for
 the throb, is now the orchestra's (in place of tine).
@@ -149,6 +151,66 @@ def ducked(bed: np.ndarray) -> np.ndarray:
     return bed * gain[:, None]
 
 
+# A raider carrying a human, passing the ship: closeness 0-1 (near from 2 s,
+# closest 9-12 s, gone by 18 s), its altitude rising as it carries the human
+# up, and its place left to right. The sound's pitch rises with altitude.
+
+PANS = [8, 11, 12, 13, 14, 15, 0]       # left to right
+
+
+def carrier(t: float) -> tuple[float, float, int]:
+    if t < 9:
+        c = smoothstep((t - 2) / 7)
+    elif t < 12:
+        c = 1.0
+    else:
+        c = 1 - smoothstep((t - 12) / 6)
+    altitude = smoothstep((t - 2) / 16)
+    x = min(1.0, max(0.0, (t - 2) / 16))
+    return c, altitude, PANS[round(x * 6)]
+
+
+def keen(tick: int, t: float, state: dict):
+    """Two tones a semitone apart, beating, one wavering: rising an octave
+    with the raider's altitude."""
+    c, a, pan = carrier(t)
+    hz = 262 * 2 ** a
+    waver = 0.15 * math.sin(2 * math.pi * 5 * t)
+    amp = level(c, 80, 120)
+    return [(hz, amp, "hollow", pan), (hz * 2 ** ((1 + waver) / 12), amp, "hollow", pan)]
+
+
+def cry(tick: int, t: float, state: dict):
+    """A voice falling, again and again, like a cry for help: higher as the
+    human is carried up."""
+    c, a, pan = carrier(t)
+    period, local = 1.3, t % 1.3
+    base = 392 * 2 ** (a * 7 / 12)
+    if local < 0.05:
+        env = local / 0.05
+    elif local < 0.65:
+        env = 1.0
+    elif local < 0.85:
+        env = 1 - (local - 0.65) / 0.2
+    else:
+        env = 0.0
+    fall = -5 * min(1.0, local / 0.65)
+    amp = round(level(c, 84, 124) * env) if c > 0.01 else 0
+    return (base * 2 ** ((fall + 0.2 * math.sin(2 * math.pi * 6.25 * local)) / 12), amp, "moan", pan)
+
+
+def whine(tick: int, t: float, state: dict):
+    """Pure tones a tritone apart, trembling: glassy, wrong."""
+    c, a, pan = carrier(t)
+    hz = 523 * 2 ** (a * 5 / 12)
+    dip = round(26 * (0.5 - 0.5 * math.cos(2 * math.pi * 7 * t)))
+    amp = max(0, level(c, 80, 120) - dip) if c > 0.01 else 0
+    return [(hz, amp, "sine", pan), (hz * 2 ** 0.5, amp, "sine", pan)]
+
+
+CARRIERS = {"keen": keen, "cry": cry, "whine": whine}
+
+
 def render_channel(effect, ticks: int) -> np.ndarray:
     """Board channels driven tick by tick (an effect gives one, or a list),
     through the board's filter."""
@@ -177,6 +239,10 @@ def main() -> None:
         sound = render_channel(effect, ticks)
         filepath = OUT_DIRPATH / f"mothership-near-{name}.wav"
         m5_synth.write_wav(ducked(bed)[:len(sound)] + sound[:len(bed)], filepath)
+        print(filepath)
+    for name, effect in CARRIERS.items():
+        filepath = OUT_DIRPATH / f"carrier-{name}.wav"
+        m5_synth.write_wav(render_channel(effect, 20 * TICKS_PER_SECOND), filepath)
         print(filepath)
     calls = [(1.0, "ulla"), (5.0, "moan"), (9.0, "horn")]
     alone = render_channel(call_effect(calls), 12 * TICKS_PER_SECOND)
