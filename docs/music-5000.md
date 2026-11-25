@@ -1,0 +1,128 @@
+# A Music 5000 score
+
+Status: design, 25 November 2026. Nothing built yet.
+
+Planetoid Horizons will play a score on the Hybrid Music 5000 (sold by Acorn as the
+Music 500), a 16-channel wavetable synthesiser on the 1 MHz bus. The SN76489 keeps
+Acornsoft Planetoid's sound effects exactly as now. The user's Stratagem was, we think,
+the first BBC Micro game with a Music 5000 score; this would be the second.
+
+Sources:
+- the beebium-music-5000 agent (Beebium's emulation: beebium docs/music-5000.md and
+  docs/music5000/hardware-model.md);
+- the statagem-developer agent (Stratagem's format and player: ~/Code/stratagem,
+  docs/music-5000.md, tools/stratagem/sequencer.py, music5000.py, asm/music5000.asm,
+  MIT, Copyright (c) 2026 Robert Smallshire);
+- the planetoid-horizons-score agent (the composer; musical direction is theirs and
+  the user's).
+
+## The board
+
+- **Paging:** write a page to &FCFF, then write &FD00-&FDFF. The board answers to pages
+  &30-&3F (2 KiB of RAM, 256 bytes a page; bit 0 of the page is ignored). &FCFF is
+  write-only. **Never read it**, not even by a read-modify-write: on real hardware a read
+  loads it from the floating bus and deselects the board. Beebium doesn't model that, so
+  only review catches it. The MOS keeps a copy at &EE: write &EE, then &FCFF.
+- **Write-only:** the board never drives the bus. It can't be read back and can't be
+  detected (see Fallback).
+- **Waves:** 14 tables of 128 bytes at RAM &000-&6FF. Each sample is a sign bit (set:
+  positive) and a 7-bit log magnitude (chord in bits 6-4, step in bits 3-0; the DAC law
+  is 2^C (2S + 33) - 33). Waves should start at a zero crossing.
+- **Registers:** page &3E, &FD00 + row + channel, for 16 channels:
+  - +&00/&10/&20: the frequency, low/middle/high (a 24-bit phase increment, about 358 a
+    hertz). Bit 0 of the low byte must be 0; set, it means phase-set.
+  - +&50: the wave, in the upper nibble.
+  - +&60: the amplitude (log, &80 full, 0 silent, 16 steps about 6 dB).
+  - +&70: control. Bit 5 modulate (we leave it clear: 16 plain channels); bits 3-0 the
+    stereo position (seven distinct; 13 is centre).
+- **Timing:** the DSP rereads every register every sample (46875 Hz). Frequency changes
+  are immediate and phase-continuous, so vibrato and slides don't click. An amplitude
+  takes effect only at the channel's next wave wrap, so it doesn't click but lags by up
+  to a period. A channel at frequency 0 never wraps, so its amplitude never changes:
+  silence a voice by writing amplitude 0 while it is still running.
+- **1 MHz bus:** writes need about 2.4 us apart. Ordinary STA code is about 3 us apart,
+  which is fine. Each write costs about 11-15 cycles with the bus stretch.
+- **Master:** ACCCON bit 5 (IFJ) must stay clear, or &FC00-&FDFF goes to the cartridge
+  bus. Our ACCCON writes only touch bits 0 and 2, so it stays as the MOS left it.
+- **Initialisation:** a real board powers up random, and BREAK clears only the normal
+  register bank. So at start: clear all 2 KiB, write the waves, then set every channel
+  running (a non-zero frequency) at amplitude 0.
+- **Level:** one channel at full amplitude is about 1/16 of the board's full scale.
+  Keep a full score's amplitudes around &70-&78 for headroom. Low notes are thin on small
+  speakers; Stratagem loudens and doubles its bass.
+
+## The format and player: Stratagem's, reused
+
+The score format, encoder, player model and 6502 player come from Stratagem, kept under
+its MIT notice and credited. In outline:
+
+- **A musical clock:** each piece has steps (e.g. 30 a quarter, so triplets and
+  quintuplets are exact) and a tempo in steps a tick (a 16-bit fraction, added each tick;
+  a carry is a step). Repeats encode as the same bytes at any tempo.
+- **A byte stream per voice:**
+  - a note is an interval from the voice's last pitch and one of the piece's 8 commonest
+    lengths; a short rest after a note folds into it as its gap (MML's q);
+  - commands set the gap, pan, detune, instrument and quieter (a per-voice level), and
+    give rests, holds, long intervals and absolute pitches;
+  - patterns are called with a return; a stream ends or loops.
+- **A conductor stream** sets the piece's level and slope, so fades and swells are a few
+  straight lines.
+- **Patterns:** Re-Pair compression over all the voices' tokens, nesting at most 4 deep.
+  Since notes are intervals, a transposed phrase is the same bytes. Stratagem's 40-bar,
+  16-voice overture is 1.7 KB.
+- **Instruments:** up to 32, on the 14 static waves (each a sum of harmonics, encoded
+  once at start). An instrument is a wave, an amplitude envelope in software (attack,
+  decay, sustain, release, in amplitude steps a tick), a stereo position, a delayed
+  vibrato, and a pitch unit for detune and vibrato. Amplitude is written every tick for
+  every voice; that's kept, because writing only changes risks clicks.
+- **Limits:** 16 voices, 32 instruments, 14 waves, 96 pitches from C1.
+
+## In Planetoid Horizons
+
+- **Source:** the composer writes MML-style text per voice, in named tracker-style
+  patterns with an order list and a loop point, kept in the repo. A Python compiler
+  turns each voice straight into Stratagem's per-voice events (the composer's voice
+  assignments kept; Stratagem's allocator not used), pads the voices to one length,
+  and encodes them. Nothing generated is hand-edited.
+- **Where it runs:** the 6502 host, in sideways RAM bank 6 (the sprites take 4 and 5),
+  50 times a second from the vsync event (EVNTV). Tempo is therefore steady whatever the
+  frame rate. Our host waits for a flip by polling the MOS's vsync count at &0240, not
+  OSBYTE 19, so the event can tick directly (Stratagem had to defer its tick).
+- **Interrupt safety:** the tick can land mid-draw, when shadow RAM is selected and a
+  sprite bank is paged in at &8000. So:
+  - the player's variables, score and pointers live in its bank or below &3000, never
+    in &3000-&7FFF;
+  - the handler saves &F4 (the ROMSEL copy), selects bank 6 (&F4, then &FE30), ticks, and
+    puts both back;
+  - it saves &EE on entry and on exit writes it back to both &EE and &FCFF.
+- **Cost:** about 2,500 cycles a tick on average with 16 voices, about 7,500 at worst,
+  and about 13,800 on the tick where a piece loops. Over a 12.5 fps frame (4 vsyncs,
+  about 160,000 cycles) that is about 6%, with interrupts off while it runs. Fewer voices
+  cost proportionally less.
+- **Cues:** the ARM knows the game's state, so it chooses the cues and sends them to the
+  host in the frame stream, alongside the SN sounds. What the player must do (the
+  composer's list):
+  1. start and stop a cue by number, cutting or fading out (the conductor's level);
+  2. stingers (wave completed, extra life, planet lost, game over) that either take over
+     or play over a looping bed, on channels the bed leaves free;
+  3. a duck level and voice mask the game can set, to thin the music while the SN
+     effects are busy (or keep the music to the screens between play);
+  4. a loop point within a cue, and an end the host can poll (e.g. to pace the tally's
+     bonus count).
+- **Fallback:** the board can't be detected, and writes to an absent board are harmless.
+  A setting turns the score on or off (on by default); the SN effects are unaffected.
+
+## Testing
+
+- **The player against its model:** the 6502 player runs in py65 (a game dependency
+  already) against Stratagem's exact Python model, comparing every register write, tick
+  by tick, through each cue and into its loop.
+- **On the target:** the emulator preset gains `{"name": "hybrid-music-5000"}` beside the
+  ARM coprocessor (beebium-aes has the board; it attaches to the Master's 1 MHz bus).
+  Beebium streams the board's audio over gRPC (AudioService, field 2), so a disc test can
+  check that the score sounds: pitch, level and balance.
+- **For the composer:** an offline renderer (Stratagem's m5_synth.py: the model's
+  register writes to WAV, its filter fitted to Beebium's) to audition cues without the
+  emulator.
+- What tests can't catch, so review must: a read of &FCFF, and initialisation that only
+  works because Beebium starts the board at zero.
