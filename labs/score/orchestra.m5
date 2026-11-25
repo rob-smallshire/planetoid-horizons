@@ -29,6 +29,7 @@ inst arp: wave=pulse attack=128 decay=6 sustain=-20 release=10
 inst arpsoft: wave=dull attack=128 decay=3 sustain=-22 release=6
 # Pads: a string machine, slow in and out.
 inst pad: wave=dull attack=3 decay=0 sustain=0 release=2
+inst strings: wave=saw attack=3 decay=0 sustain=-2 release=2
 inst voxpad: wave=vox attack=2 decay=0 sustain=0 release=2 vibrato=25 depth=7
 # Leads.
 inst lead: wave=saw attack=24 decay=1 sustain=-3 release=4 vibrato=20 depth=7
@@ -42,7 +43,11 @@ inst hat: wave=metal attack=128 decay=32 sustain=-48 release=48
 inst ohat: wave=metal attack=128 decay=6 sustain=-48 release=12
 inst snare: wave=snap attack=128 decay=12 sustain=-48 release=16
 inst noise: wave=hiss attack=128 decay=10 sustain=-48 release=14
+# A soft preset-rhythm drum: a low thump, no pitch fall.
+inst thud: wave=thump attack=128 decay=8 sustain=-48 release=12
 # Colour.
 inst bell: wave=tine attack=128 decay=2 sustain=-40 release=3
 inst drone: wave=dull attack=1 decay=0 sustain=0 release=1
+# Wind: noise swelling over two and a half seconds, and dying as slowly.
+inst wind: wave=hiss attack=1 decay=0 sustain=0 release=1 vibrato=10 depth=14
 inst glass: wave=sine attack=2 decay=0 sustain=0 release=2 vibrato=30 depth=7
