@@ -2090,13 +2090,15 @@ k_done: ldmfd   r13!, {pc}
 @ the background (white for the death's first frame and a smart bomb's flash), the ship's hull (red and
 @ white by turns while it flashes), the shrapnel's metal (red from SHRAP_RED),
 @ the terrain (the level's land colour: game_ref.land_colour);
-@ then the frame's sounds (x0 SOUND, the sound's number, lowest first:
+@ then the music's state (x0 MUSIC, game_ref.music_byte: the in-game piece, or
+@ the battle's from the planet lost; the attack while held); then the frame's
+@ sounds (x0 SOUND, the sound's number, lowest first:
 @ objects_ref.sound_lines); then the lines' count. The lines before are cut to
 @ leave them room in the frame's 254 (objects_ref.fit). Corrupts R0-R3.
 palette_lines:
         stmfd   r13!, {r14}
-        ldr     r3, [r8, #G_SOUNDS]     @ the room: 254 less the palette's 4 and the sounds
-        mov     r0, #254 - 4
+        ldr     r3, [r8, #G_SOUNDS]     @ the room: 254 less the palette's 4, the music's
+        mov     r0, #254 - 5            @ and the sounds
 1:      movs    r3, r3, lsr #1
         subcs   r0, r0, #1
         bne     1b
@@ -2156,6 +2158,17 @@ palette_lines:
         ldrb    r1, [r0, r1]
 7:      ldr     r0, =PALETTE | (TERRAIN << 8)
         orr     r0, r0, r1, lsl #16
+        bl      emit_line
+        ldr     r1, [r8, #G_PHASE]      @ the music's state
+        cmp     r1, #BEAMS
+        movge   r1, #MUSIC_BATTLE
+        bge     8f
+        ldr     r1, [r8, #G_ENCOUNTER]
+        cmp     r1, #0
+        movgt   r1, #MUSIC_INGAME | MUSIC_ATTACK
+        movle   r1, #MUSIC_INGAME
+8:      mov     r0, #MUSIC
+        orr     r0, r0, r1, lsl #8
         bl      emit_line
         ldr     r3, [r8, #G_SOUNDS]     @ then the frame's sounds, lowest number first
         mov     r0, #SOUND              @ (x0 SOUND, the sound's number)
