@@ -271,3 +271,34 @@ def test_the_borrowed_throb_as_its_model(tmp_path):
         borrowed.append(model.borrowed)
     assert any(borrowed) and not borrowed[-1]
     assert cpu.mem[binary.symbols["voice_port"]] == 0                          # (given back)
+
+
+def test_the_whine_as_its_model(tmp_path):
+    """The game's bank (the title, flight's silence, the battle's), its throb and its whine on
+    channels 12 and 13: a carrier nearing, rising as it climbs and passing from left to right,
+    then gone (shot, or its human dropped); the 6502 as BankModel, register for register, every
+    tick; the two a tritone apart; silent again when it's gone."""
+    from phgame.hwdiscs import MUSIC_PIECES, music_throb, music_whine
+    from phgame.m5 import score
+    pieces = [score.silence(n) if n == "flight" else score.compile_piece(n) for n in MUSIC_PIECES]
+    throb, whine = music_throb(), music_whine()
+    binary = B.build(tmp_path, pieces, throb=throb, whine=whine)
+    model = B.BankModel.of(pieces, throb=throb, whine=whine)
+    cpu, board = host(binary)
+    cpu.call(B.ENTRIES["m5_start"], x=1)
+    model.play(1)
+    want = bytearray(board.registers())
+    loudest, pans = 0, set()
+    for tick in range(900):
+        k = 0 if tick < 50 or tick >= 800 else min(63, (tick - 50) // 5)
+        carrier = (k, min(63, tick // 12), min(6, tick // 110))
+        for i, v in enumerate(carrier):
+            cpu.mem[B.WHINE_AT + i] = v
+        cpu.call(B.ENTRIES["m5_tick"], x=closeness(tick) // 2)
+        model_registers(want, model.tick(0, 0, closeness(tick) // 2, carrier))
+        assert board.registers() == bytes(want), f"tick {tick} (carrier {carrier})"
+        regs = board.registers()
+        loudest = max(loudest, regs[0x60 + whine.first])
+        pans.add(regs[0x70 + whine.first])
+    assert loudest > 0x70 and {8, 13, 0} <= pans
+    assert board.registers()[0x60 + whine.first] == board.registers()[0x60 + whine.second] == 0

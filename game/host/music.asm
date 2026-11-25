@@ -29,6 +29,7 @@ M5_TICK   = &8003
 M5_SILENCE = &8006
 M5_PLAY   = &8009
 M5_MARK   = &800C       \ its mark (phgame.m5.bank.MARK)
+M5_WHINE  = &8013       \ the whine's carrier, 3 bytes (phgame.m5.bank)
 M5_ZP     = &50         \ its zero page, 4 bytes (phgame.m5.bank.M5_ZP), borrowed
 MUSIC_STOP = &FE
 
@@ -80,6 +81,9 @@ MUSIC_STOP = &FE
 .me1    LDA music_playing : BEQ me_out
         LDA sound_on : AND music_on : BEQ me_quiet
         LDA #0 : STA music_quiet
+        LDA music_whine : STA M5_WHINE                  \ the whine's carrier: closeness, height,
+        LDA music_whine + 1 : STA M5_WHINE + 1          \ side
+        LDA music_whine + 2 : STA M5_WHINE + 2
         LDA #0 : TAY : LDX music_near                   \ (no layers, not fast: the throb's
         JSR M5_TICK                                     \ closeness)
         JMP me_out
@@ -119,6 +123,7 @@ MUSIC_STOP = &FE
 .music_request  EQUB &FF
 .music_piece    EQUB 0          \ the piece last asked for (&FF: none yet)
 .music_near     EQUB 0          \ the nearest mothership's closeness (0-63): its throb
+.music_whine    EQUB 0, 0, 0    \ the nearest carrier's closeness, height, side: its whine
 .music_playing  EQUB 0
 .music_quiet    EQUB 0          \ silenced while the sound or the music is off
 .music_ticks    EQUW 0          \ vsync events seen

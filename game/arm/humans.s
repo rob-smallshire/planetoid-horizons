@@ -2098,8 +2098,8 @@ k_done: ldmfd   r13!, {pc}
 @ leave them room in the frame's 254 (objects_ref.fit). Corrupts R0-R3.
 palette_lines:
         stmfd   r13!, {r14}
-        ldr     r3, [r8, #G_SOUNDS]     @ the room: 254 less the palette's 4, the music's
-        mov     r0, #254 - 5            @ and the sounds
+        ldr     r3, [r8, #G_SOUNDS]     @ the room: 254 less the palette's 4, the music's,
+        mov     r0, #254 - 6            @ the whine's and the sounds
 1:      movs    r3, r3, lsr #1
         subcs   r0, r0, #1
         bne     1b
@@ -2168,6 +2168,14 @@ palette_lines:
         orr     r0, r0, r1, lsl #8
         ldr     r1, [r8, #G_NEAR]       @ (x1: the nearest mothership's closeness)
         orr     r0, r0, r1, lsl #16
+        bl      emit_line
+        ldr     r1, [r8, #G_WHINE]      @ the nearest carrier's: closeness, height, side
+        mov     r0, #WHINE
+        orr     r0, r0, r1, lsl #8
+        ldr     r1, [r8, #G_WHINE_ALT]
+        orr     r0, r0, r1, lsl #16
+        ldr     r1, [r8, #G_WHINE_PAN]
+        orr     r0, r0, r1, lsl #24
         bl      emit_line
         ldr     r3, [r8, #G_SOUNDS]     @ then the frame's sounds, lowest number first
         mov     r0, #SOUND              @ (x0 SOUND, the sound's number)

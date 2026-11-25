@@ -191,3 +191,12 @@ its MIT notice and credited. In outline:
   dedicated: no borrowing, no duck; the extra two silent below 60% close). The ARM sends only
   the piece (flight's or, from the planet lost, the battle's) and the closeness; the encounter
   hold and the stinger flags are gone. No throb in space (the user): the battle's music at full.
+- **The carrier whine** (the composer's whine, at 90197e5). The ARM gives each frame the nearest
+  raider carrying a human (game_ref.whine_of, arm/game.s whine_frame; a WHINE pseudo-line, 251:
+  its closeness, 0 at 1.0 R to 63 at 0.25 R, smoothstepped; its height, 0 at 1 R to 63 at a dock;
+  its side, 0 left to 6 right, by thresholds on the sine of its bearing, no divide); none, or in
+  space, zeros. The host copies them into the bank (&8013-&8015) before each tick; the bank drives
+  channels 12 and 13: two sines a tritone apart, C5 rising a fourth with its height, panned to its
+  side, 80 to 120 with its closeness less a 7 Hz tremolo (bank.Whine, whine_tables). A carrier
+  shot, its human dropped or its mothership reached: no carrier, silent at the next wave cycle.
+  Flight's channels: the whine's 12-13, the throb's 14-16. 1.0 R and 0.25 R are to tune by ear.

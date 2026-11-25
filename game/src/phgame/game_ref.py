@@ -194,6 +194,10 @@ MUSIC_FLIGHT, MUSIC_BATTLE = 1, 2       # the music's piece, a byte a frame: non
 NEAR_FAR, NEAR_CLOSE = round(1.5 * S), round(0.5 * S)   # the motherships' throb: from silent to overhead
 NEAR_K = round(63 * 65536 / (NEAR_FAR - NEAR_CLOSE))    # (the span to 0-63, 16.16)
 NEAR_SMOOTH = [round(63 * q * q * (189 - 2 * q) / 250047) for q in range(64)]   # 63 smoothstep(q / 63)
+WHINE_FAR, WHINE_CLOSE = round(1.0 * S), round(0.25 * S)   # a carrier's whine: from silent to beside
+WHINE_K = round(63 * 65536 / (WHINE_FAR - WHINE_CLOSE))
+WHINE_TOP = round(1.9 * S) - round(0.12 * S)    # a carrier's height's top: a mothership's dock (world units)
+WHINE_ALT_K = round(63 * 65536 / (WHINE_TOP - S))
 MISS_MIN, MISS_SPAN = round(0.01 * S), round(0.025 * S)    # a bullet's aim: 0.01-0.035 R off the ship
 MISS_DIRS = [(round(math.cos(k * math.pi / 8) * (1 << 14)), round(math.sin(k * math.pi / 8) * (1 << 14)))
              for k in range(16)]      # ... in one of 16 directions across its side and up (1.14)
@@ -399,6 +403,9 @@ class Game:
     bombs: int = SMART_BOMBS                        # smart bombs left
     blast: int = 0                                  # a smart bomb's flash: frames left
     near: int = 0                                   # the nearest mothership's closeness (0-63)
+    whine: int = 0                                  # the nearest carrier's closeness (0-63),
+    whine_alt: int = 0                              # its height (0 at 1 R, 63 at a dock),
+    whine_pan: int = 0                              # its side (0 left, 3 ahead or behind, 6 right)
     men: int = 0                                    # the tally: the humans to count,
     tallied: int = 0                                # those counted,
     bonus: int = 0                                  # the bonus each
@@ -1743,8 +1750,39 @@ def near_ship(p, at) -> bool:
 
 
 def music_frame(g: Game, ship) -> None:
-    """The nearest mothership's closeness, for its throb (near_of; docs/music-5000.md)."""
+    """The nearest mothership's closeness, for its throb (near_of), and the nearest carrier's,
+    for its whine (whine_of; docs/music-5000.md)."""
     g.near = near_of(g, ship)
+    g.whine, g.whine_alt, g.whine_pan = whine_of(g, ship)
+
+
+def whine_of(g: Game, ship) -> tuple[int, int, int]:
+    """The nearest raider carrying a human (none, or from the planet lost: 0, 0, 0): its
+    closeness, 0 (WHINE_FAR or farther) to 63 (WHINE_CLOSE or nearer), smoothstepped; its
+    height, 0 (1 R or lower) to 63 (WHINE_TOP); its side, 0 (left) to 6 (right): round((s + 1) 3),
+    s the sine of its bearing off the ship's heading, counted against the thresholds (no
+    divide)."""
+    if ship is None or g.phase >= BEAMS:
+        return 0, 0, 0
+    _, side, _ = ship_axes(ship)
+    at = ship_point(ship)
+    best = None
+    for r in g.raiders:
+        if r.state != FREE and r.carrying >= 0:
+            off = [a - b for a, b in zip(position(r), at)]
+            if all(abs(c) < WHINE_FAR for c in off):
+                d = isqrt(dot28(off, off))
+                if d < (best[0] if best else WHINE_FAR):
+                    best = (d, r, off)
+    if best is None:
+        return 0, 0, 0
+    d, r, off = best
+    k = NEAR_SMOOTH[min(63, m16(WHINE_FAR - d, WHINE_K) >> 16)]
+    a = (r.alt >> 4) - S
+    alt = 0 if a <= 0 else min(63, m16(min(a, 32767), WHINE_ALT_K) >> 16)
+    sd = dot28(off, side) >> 14
+    pan = sum(1 for i in range(1, 7) if 6 * sd >= (2 * i - 7) * d)
+    return k, alt, pan
 
 
 def near_of(g: Game, ship) -> int:
@@ -2065,7 +2103,7 @@ BLOCK["BEAMS"] = section(BLOCK["SHRAP"] + 8 * NSHRAP)
 BLOCK["SOUNDS"] = section(BLOCK["BEAMS"] + 4 * BEAM_WORDS * MAX_BEAMS)
 BLOCK["LEVEL"] = section(BLOCK["SOUNDS"] + 4)
 _LEVEL_WORDS = ("PHASE", "PHASE_T", "NEXT_LIFE", "MEN", "TALLIED", "BONUS", "LEVEL_T", "BAIT_T", "GONE", "SHIFT",
-                "NEW_PLANET", "DEBRIS", "BOMBS", "BLAST", "NEAR")
+                "NEW_PLANET", "DEBRIS", "BOMBS", "BLAST", "NEAR", "WHINE", "WHINE_ALT", "WHINE_PAN")
 for _k, _name in enumerate(_LEVEL_WORDS):
     BLOCK[_name] = BLOCK["LEVEL"] + 4 * (_k + 1)
 BLOCK["LEFT"] = section(BLOCK[_LEVEL_WORDS[-1]] + 4)
@@ -2118,7 +2156,7 @@ def block_words(g: Game) -> list[int]:
     out.append(g.sounds)
     out += [0] * (BLOCK["LEVEL"] // 4 - len(out))
     out += [g.level, g.phase, g.phase_t, g.next_life, g.men, g.tallied, g.bonus, g.level_t, g.bait_t, g.gone,
-            g.shift, g.new_planet, g.debris, g.bombs, g.blast, g.near]
+            g.shift, g.new_planet, g.debris, g.bombs, g.blast, g.near, g.whine, g.whine_alt, g.whine_pan]
     out += [0] * (BLOCK["LEFT"] // 4 - len(out))
     out += g.left
     out += [0] * (BLOCK["PRESENT"] // 4 - len(out))
@@ -2189,7 +2227,7 @@ def game_from_words(words: list[int]) -> Game:
     g.sounds = words[at("SOUNDS")]
     (g.level, g.phase, g.phase_t, g.next_life, g.men, g.tallied, g.bonus, g.level_t,
      g.bait_t, g.gone, g.shift, g.new_planet, g.debris, g.bombs, g.blast,
-     g.near) = words[at("LEVEL"):at("LEVEL") + 16]
+     g.near, g.whine, g.whine_alt, g.whine_pan) = words[at("LEVEL"):at("LEVEL") + 19]
     g.left = list(words[at("LEFT"):at("LEFT") + NSHIPS])
     g.present = list(words[at("PRESENT"):at("PRESENT") + NSHIPS])
     g.seen = list(words[at("SEEN"):at("SEEN") + NSEEN])
@@ -2242,6 +2280,7 @@ def write_asm_tables(dirpath, world: World) -> None:
                   SMART_RANGE=SMART_RANGE, SMART_RANGE2=SMART_RANGE2, BLAST_FRAMES=BLAST_FRAMES,
                   MUSIC_FLIGHT=MUSIC_FLIGHT, MUSIC_BATTLE=MUSIC_BATTLE,
                   NEAR_FAR=NEAR_FAR, NEAR_CLOSE=NEAR_CLOSE, NEAR_K=NEAR_K,
+                  WHINE_FAR=WHINE_FAR, WHINE_K=WHINE_K, WHINE_ALT_K=WHINE_ALT_K,
                   LASER_COOL=LASER_COOL, MAX_BEAMS=MAX_BEAMS,
                   BEAM_BYTES=4 * BEAM_WORDS, HEAD_STEP=HEAD_STEP, TAIL_STEP=TAIL_STEP,
                   LASER_SAMPLES=LASER_SAMPLES, LASER_REFINE=LASER_REFINE, LASER_HIT2=LASER_HIT2,

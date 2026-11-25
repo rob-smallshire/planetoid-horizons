@@ -252,11 +252,11 @@ def music_file(out_dirpath: Path) -> DiscFile:
     """MUSIC: the music bank (phgame.m5.bank): the Music 5000 player and the score's pieces,
     compiled from game/data/score (phgame.m5.score; the composer's labs/score, pinned): 0 the
     title, 1 flight's (none: score.silence), 2 the battle's; and the motherships' throb
-    (music_throb). *SRLOADed first, into MUSIC_BANK;
+    (music_throb) and the carrier whine (music_whine). *SRLOADed first, into MUSIC_BANK;
     HFRAME's install starts the title."""
     from .m5 import bank, music5000, score
     pieces = [score.silence(name) if name == "flight" else score.compile_piece(name) for name in MUSIC_PIECES]
-    b = bank.build(out_dirpath, pieces, throb=music_throb())
+    b = bank.build(out_dirpath, pieces, throb=music_throb(), whine=music_whine())
     return DiscFile("MUSIC", b.data, 0xFFFF8000, 0xFFFF8000)
 
 
@@ -265,6 +265,12 @@ def music_throb():
     in flight the board is the effects' (the user dropped the in-game music), so its own."""
     from .m5 import bank, music5000
     return bank.Throb(15, 13, 14, music5000.WAVE_NUMBERS["moan"], dedicated=True)
+
+
+def music_whine():
+    """The carrier whine on channels 12 and 13 (flight's: the board the effects')."""
+    from .m5 import bank, music5000
+    return bank.Whine(11, 12, music5000.WAVE_NUMBERS["sine"])
 
 
 def sprite_loads() -> list[str]:

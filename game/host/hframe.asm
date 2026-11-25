@@ -57,6 +57,7 @@ MARKER    = 255         \ a line with x0 MARKER: a colour (y0) for the lines aft
 PALETTE   = 254         \ a line with x0 PALETTE: logical colour y0 to be physical x1 when shown
 SOUND     = 253         \ a line with x0 SOUND: Planetoid's sound y0, played (sound.asm)
 MUSIC     = 252         \ a line with x0 MUSIC: the music's state y0 (game_ref.music_byte: music.asm)
+WHINE     = 251         \ a line with x0 WHINE: the nearest carrier's closeness, height, side
 TERRAIN   = 13          \ the terrain's logical colour (game_ref.TERRAIN): red, or as a PALETTE line sets it
 MAX_RUNS  = 200
 MAX_SPRITES = 64
@@ -133,7 +134,8 @@ INCLUDE "session.asm"
         LDA #TERRAIN : JSR line_colour                   \ the terrain's colour; the rest after markers
         LDX #0
 .next_line
-        CPX f_count : BEQ frame_drawn
+        CPX f_count : BNE nl_more : JMP frame_drawn
+.nl_more
         STX f_i
         LDA lx0,X : CMP #MARKER : BNE nl0                \ a colour marker: the colour (its y0)
         LDA ly0,X : JSR line_colour : LDX f_i : INX : JMP next_line  \ for the lines after it
@@ -141,9 +143,14 @@ INCLUDE "session.asm"
         LDY ly0,X : LDA lx1,X : STA pal_new,Y : INX : JMP next_line
 .nl2    CMP #SOUND : BNE nl3                             \ a sound: played
         LDA ly0,X : JSR play_sound : LDX f_i : INX : JMP next_line
-.nl3    CMP #MUSIC : BNE nl1                             \ the music's state (x1: the nearest
+.nl3    CMP #MUSIC : BNE nl4                             \ the music's state (x1: the nearest
         LDA lx1,X : STA music_near                       \ mothership's closeness)
         LDA ly0,X : JSR music_state : LDX f_i : INX : JMP next_line
+.nl4    CMP #WHINE : BNE nl1                             \ the nearest carrier's, for its whine
+        LDA ly0,X : STA music_whine
+        LDA lx1,X : STA music_whine + 1
+        LDA ly1,X : STA music_whine + 2
+        INX : JMP next_line
 .nl1    STA l_x0
         LDA ly0,X : STA l_y0
         LDA lx1,X : STA l_x1

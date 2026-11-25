@@ -343,10 +343,127 @@ wf_next:
         ldmfd   r13!, {r10, r12, pc}
         .ltorg
 
-@ The nearest mothership's closeness, for its throb (game_ref.music_frame).
-@ Corrupts R0-R10.
+@ The nearest mothership's closeness, for its throb, and the nearest carrier's,
+@ for its whine (game_ref.music_frame). Corrupts R0-R10.
 music_frame:
-        b       near_frame
+        stmfd   r13!, {r14}
+        bl      near_frame
+        bl      whine_frame
+        ldmfd   r13!, {pc}
+
+@ The nearest raider carrying a human (game_ref.whine_of): into G_WHINE its
+@ closeness (0-63, smoothstepped), G_WHINE_ALT its height (0 at 1 R, 63 at a
+@ dock), G_WHINE_PAN its side (0 left to 6 right); none, or without a ship or
+@ from the planet lost, 0s. Corrupts R0-R10.
+whine_frame:
+        stmfd   r13!, {r14}
+        mov     r0, #0
+        str     r0, [r12, #G_WHINE]
+        str     r0, [r12, #G_WHINE_ALT]
+        str     r0, [r12, #G_WHINE_PAN]
+        ldr     r9, =gv
+        ldr     r9, [r9, #GV_FLIGHT]
+        cmp     r9, #0
+        beq     whf_done
+        ldr     r0, [r12, #G_PHASE]
+        cmp     r0, #BEAMS
+        bge     whf_done
+        bl      ship_axes               @ tv: h, side, u, its point
+        ldr     r0, =whv                @ the nearest so far: WHINE_FAR, none
+        ldr     r1, =WHINE_FAR
+        mov     r2, #0
+        stmia   r0, {r1, r2}
+        add     r9, r12, #G_RAIDERS
+        mov     r8, #MAX_RAIDERS
+whf_raider:
+        ldr     r0, [r9, #R_STATE]
+        cmp     r0, #FREE
+        beq     whf_next
+        ldr     r0, [r9, #R_CARRY]
+        cmp     r0, #0
+        blt     whf_next
+        bl      game_position           @ R4 R5 R6
+        ldr     r0, =tv + 36
+        ldmia   r0, {r1, r2, r3}
+        sub     r4, r4, r1
+        sub     r5, r5, r2
+        sub     r6, r6, r3
+        ldr     r0, =WHINE_FAR
+        .irp    rc, r4, r5, r6
+        cmp     \rc, r0
+        bge     whf_next
+        cmn     \rc, r0
+        ble     whf_next
+        .endr
+        qmul    r0, r4, r4, r1, r2
+        qmul    r1, r5, r5, r2, r3
+        add     r0, r0, r1
+        qmul    r1, r6, r6, r2, r3
+        add     r0, r0, r1
+        stmfd   r13!, {r4, r5, r6}
+        bl      isqrt
+        ldmfd   r13!, {r4, r5, r6}
+        ldr     r1, =whv
+        ldr     r2, [r1]
+        cmp     r0, r2
+        bhs     whf_next
+        str     r0, [r1]                @ the nearest: its distance, it, its offset
+        str     r9, [r1, #4]
+        add     r2, r1, #8
+        stmia   r2, {r4, r5, r6}
+whf_next:
+        add     r9, r9, #RAIDER_BYTES
+        subs    r8, r8, #1
+        bne     whf_raider
+        ldr     r10, =whv
+        ldr     r9, [r10, #4]
+        cmp     r9, #0
+        beq     whf_done
+        ldr     r7, [r10]               @ d
+        ldr     r0, =WHINE_FAR          @ its closeness
+        sub     r0, r0, r7
+        ldr     r1, =WHINE_K
+        qmul    r0, r0, r1, r2, r3
+        mov     r0, r0, lsr #16
+        cmp     r0, #63
+        movhi   r0, #63
+        ldr     r1, =g_near_smooth
+        ldr     r0, [r1, r0, lsl #2]
+        str     r0, [r12, #G_WHINE]
+        ldr     r0, [r9, #R_ALT]        @ its height
+        mov     r0, r0, asr #4
+        sub     r0, r0, #8192
+        cmp     r0, #0
+        movle   r0, #0
+        ble     1f
+        ldr     r1, =32767
+        cmp     r0, r1
+        movgt   r0, r1
+        ldr     r1, =WHINE_ALT_K
+        qmul    r0, r0, r1, r2, r3
+        mov     r0, r0, lsr #16
+        cmp     r0, #63
+        movhi   r0, #63
+1:      str     r0, [r12, #G_WHINE_ALT]
+        add     r1, r10, #8             @ its side: (offset . side) >> 14, against
+        ldr     r2, =tv + 12            @ d's thresholds (2i - 7) d, i 1-6
+        dot28   r0, r1, r2, r3, r4, r5, r6
+        mov     r0, r0, asr #14
+        add     r0, r0, r0, lsl #1      @ 6 sd
+        mov     r0, r0, lsl #1
+        mov     r1, #0                  @ the side's count
+        add     r2, r7, r7, lsl #2      @ -5d
+        rsb     r2, r2, #0
+        mov     r3, #6
+2:      cmp     r0, r2
+        addge   r1, r1, #1
+        add     r2, r2, r7, lsl #1      @ (the next: 2d more)
+        subs    r3, r3, #1
+        bne     2b
+        str     r1, [r12, #G_WHINE_PAN]
+whf_done:
+        ldmfd   r13!, {pc}
+        .ltorg
 
 @ The nearest present mothership's closeness to the ship (game_ref.near_of),
 @ into G_NEAR: 0 (NEAR_FAR or farther) to 63 (NEAR_CLOSE or nearer),
@@ -5066,6 +5183,7 @@ sm:     .space  24                      @ a bullet's aim: the ship's u, side (sh
         .equ    SB_K, 12
         .equ    SB_PASS, 16
 sbv:    .space  20                      @ a smart bomb: where the ship is, the slot, the pass
+whv:    .space  20                      @ the whine's nearest carrier: d, it, its offset
 lv:     .space  72                      @ the laser: u, h, start, d, end, unit
 lw:     .space  12
 tv:     .space  48                      @ the ship's frame: h, side, u, its point

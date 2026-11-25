@@ -583,13 +583,15 @@ def palette_lines(game) -> list:
 
 
 SOUND = 253                     # a pseudo-line (x0 SOUND, Planetoid's sound number, 0, 0): played
-MUSIC = 252                     # a pseudo-line (x0 MUSIC, game_ref.music_byte, 0, 0): the music's state
+MUSIC = 252                     # a pseudo-line (x0 MUSIC, game_ref.music_byte, near, 0): the music's state
+WHINE = 251                     # (x0 WHINE, the nearest carrier's closeness, height, side): its whine
 
 
 def tail_lines(game) -> list:
     """The frame's tail: the palette's lines, the music's state (x0 MUSIC; x1 the nearest
-    mothership's closeness), the sounds."""
-    return palette_lines(game) + [(MUSIC, GR.music_byte(game), game.near, 0)] + sound_lines(game)
+    mothership's closeness), the nearest carrier's (x0 WHINE), the sounds."""
+    return (palette_lines(game) + [(MUSIC, GR.music_byte(game), game.near, 0),
+                                   (WHINE, game.whine, game.whine_alt, game.whine_pan)] + sound_lines(game))
 
 
 def sound_lines(game) -> list:

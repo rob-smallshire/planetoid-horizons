@@ -12,6 +12,8 @@ RAM (host/music.asm) needs nothing else of it:
     &8009  m5_play    X = a piece's number: start it (the board as it is)
     &800C  "M5PH"     its mark, which host/music.asm checks before using the bank
     &8010  m5_sting   X = a stinger's number: the music cut (CUT_TICKS: fading out, then it)
+    &8013  m5_whine   3 bytes: the nearest carrier's closeness, height and side (host/music.asm
+                      sets them before each tick), for the whine
 
 A piece is parts (score.Compiled): an intro and a looped body, or one part; or sections, each
 played once and followed by another of them at random (never the same twice running). A part
@@ -39,6 +41,7 @@ MUSIC_BANK = 6
 M5_ZP = 0x50
 ENTRIES = {"m5_start": 0x8000, "m5_tick": 0x8003, "m5_silence": 0x8006, "m5_play": 0x8009,
            "m5_sting": 0x8010}
+WHINE_AT = 0x8013                   # the whine's carrier: closeness, height, side (the host's, each tick)
 MARK = "M5PH"                       # at &800C: the bank is the music's (host/music.asm)
 NEXT_END, NEXT_RANDOM, NEXT_RESUME = 0xFF, 0xFE, 0xFD     # a part's following one, but an index
 CUT_TICKS = 4                       # a stinger's cut: 3 ticks fading out, then it
@@ -160,7 +163,6 @@ def throb_source(throb: Throb | None) -> list[str]:
         ".m5_throb_on EQUB 0",
         ".m5_borrowed EQUB 0",
         ".m5_phase EQUW 0",
-        ".m5_amp EQUB 0",
         ".m5_t EQUB 0",
     ]
     for name in ("f", "fs", "fl"):
@@ -213,7 +215,8 @@ def parts_of(pieces, stingers=(), resume: str | None = None) -> tuple[list[Part]
     return parts, first, names.index(resume) if resume else 0
 
 
-def bank_source(parts: list[Part], first: list[int], resume: int, throb: Throb | None = None) -> str:
+def bank_source(parts: list[Part], first: list[int], resume: int, throb: Throb | None = None,
+                whine: "Whine | None" = None) -> str:
     """The bank's top-level source: the jump table, the bank's own code (BankModel's, in 6502),
     the player, the parts' tables."""
     def table(label, values):
@@ -238,6 +241,7 @@ def bank_source(parts: list[Part], first: list[int], resume: int, throb: Throb |
         "    JMP m5_play",
         f'    EQUS "{MARK}"                \\ the mark (&800C: host/music.asm checks it)',
         "    JMP m5_sting                \\ (&8010)",
+        ".m5_whine EQUB 0, 0, 0          \\ (&8013) the whine's carrier: closeness, height, side",
         ".m5_start                       \\ X = a piece: the board cleared, its waves, the piece",
         "    LDA #0 : STA m5_cut",
         "    LDA m5_first,X : TAX",
@@ -348,7 +352,8 @@ def bank_source(parts: list[Part], first: list[int], resume: int, throb: Throb |
         "    LDA #1 : STA music_keep_pitch",
         "    JSR m5_part_play",
         ".m5_ticked",
-        "    JMP m5_throb",
+        "    JSR m5_throb",
+        "    JMP m5_whine_tick",
         ".m5_random                      \\ X = a part: X = one of its group at random, not the last",
         "    LDA m5_gcount,X : STA m5_n  \\ section (rng = 5 rng + 1, its top four bits)",
         "    LDA m5_gfirst,X : STA m5_g",
@@ -390,12 +395,14 @@ def bank_source(parts: list[Part], first: list[int], resume: int, throb: Throb |
         ".m5_sting_part EQUB 0           \\ the stinger it cuts to",
         ".m5_on EQUB 0",
         ".m5_near EQUB 0                 \\ the nearest mothership's closeness (0-63)",
+        ".m5_amp EQUB 0                  \\ (the throb's and the whine's)",
         ".m5_fast EQUB &FF               \\ (&FF: to be set)",
         ".m5_base EQUW 0                 \\ the part's tempo",
         ".m5_half EQUW 0",
         ".m5_levels_low EQUB 0, 0, 0     \\ each layer's level, 8.8 steps quieter: silent at first",
         ".m5_levels_high EQUB LAYER_SILENT_HIGH, LAYER_SILENT_HIGH, LAYER_SILENT_HIGH",
         *throb_source(throb),
+        *whine_source(whine),
         f'INCLUDE "{PLAYER_FILEPATH}"',
         ".m5_parts_low",
         "    EQUB " + ", ".join(f"LO(score_{p.label})" for p in parts),
@@ -414,7 +421,7 @@ def bank_source(parts: list[Part], first: list[int], resume: int, throb: Throb |
 
 
 def build(out_dirpath: Path, pieces, stingers=(), resume: str | None = None,
-          throb: Throb | None = None) -> hostbuild.HostBinary:
+          throb: Throb | None = None, whine: "Whine | None" = None) -> hostbuild.HostBinary:
     """The bank into out_dirpath, from these pieces (numbered in order): each a player's piece
     (played once or looped, as encoded), or a score.Compiled; stingers (names) cut in and, at
     their ends, resume the piece named resume at a random section."""
@@ -427,10 +434,95 @@ def build(out_dirpath: Path, pieces, stingers=(), resume: str | None = None,
         lines += S.piece_source(p.label, p.piece, p.layers)
     (out_dirpath / "m5_pieces.asm").write_text("\n".join(lines) + "\n")
     top_filepath = out_dirpath / "mbank.asm"
-    top_filepath.write_text(bank_source(parts, first, resume_number, throb))
+    top_filepath.write_text(bank_source(parts, first, resume_number, throb, whine))
     binary = hostbuild.build(top_filepath, out_dirpath, "MUSIC")
-    assert binary.symbols["bank_start"] == min(ENTRIES.values())
+    assert binary.symbols["bank_start"] == min(ENTRIES.values()) and binary.symbols["m5_whine"] == WHINE_AT
     return binary
+
+
+@dataclass(frozen=True)
+class Whine:
+    """A raider carrying a human, near: its whine (the composer's whine, mothership_bench.py at
+    90197e5) on channels first and second, two sines a tritone apart, C5 rising a fourth to F5
+    with its height, panned to its side, trembling at 7 Hz, louder as it nears."""
+    first: int
+    second: int
+    wave: int                       # the orchestra's sine
+
+
+WHINE_RATE = round(65536 * 7 / 50)  # the tremolo: 7 Hz, 65536ths of a cycle a tick
+WHINE_PANS = (8, 11, 12, 13, 14, 15, 0)   # by side, left to right
+
+
+def whine_tables() -> dict[str, list[int]]:
+    """By closeness k (c = k / 63) its level (0 at c 0.01 or less, else 80 to 120); by height a
+    (0-63) its two frequencies (523 2^(5a / (12 63)) Hz, and a tritone above); by the tremolo's
+    phase its dip (0 to 26 steps)."""
+    from .music5000 import frequency_register
+    t = {"level": [], "f": [], "ft": []}
+    for k in range(64):
+        c = k / 63
+        t["level"].append(0 if c <= 0.01 else round(80 + 40 * c))
+        hz = 523 * 2 ** (5 * (k / 63) / 12)
+        t["f"].append(frequency_register(hz))
+        t["ft"].append(frequency_register(hz * 2 ** 0.5))
+    t["dip"] = [round(26 * (0.5 - 0.5 * math.cos(2 * math.pi * i / 64))) for i in range(64)]
+    return t
+
+
+def whine_source(whine: Whine | None) -> list[str]:
+    """The whine's code (BankModel.whine_tick, in 6502) and tables; without one, none."""
+    if whine is None:
+        return [".m5_whine_tick", "    RTS"]
+    t = whine_tables()
+
+    def table(label, values):
+        return [f".{label}"] + ["    EQUB " + ", ".join(str(v) for v in values[i:i + 16]) for i in range(0, len(values), 16)]
+    A, B_ = whine.first, whine.second
+    lines = [
+        ".m5_whine_tick                  \\ the whine (m5_whine: its carrier), after the throb",
+        "    LDY m5_whine : BNE m5_wh_run",
+        "    LDA m5_whine_on : BNE m5_wh_run   \\ (off: once more at 0, then nothing)",
+        "    RTS",
+        ".m5_wh_run",
+        f"    CLC : LDA m5_wh_phase : ADC #LO({WHINE_RATE}) : STA m5_wh_phase",
+        f"    LDA m5_wh_phase + 1 : ADC #HI({WHINE_RATE}) : STA m5_wh_phase + 1",
+        "    LDA whine_level,Y : BEQ m5_wh_amp",
+        "    STA m5_amp",
+        "    LDA m5_wh_phase + 1 : LSR A : LSR A : TAX",
+        "    LDA m5_amp : SEC : SBC whine_dip,X : BCS m5_wh_amp",
+        "    LDA #0",
+        ".m5_wh_amp",
+        "    STA m5_amp",
+        "    LDY m5_whine + 1            \\ its height: the pitches",
+        f"    LDA whine_f_low,Y : STA FREQ_LOW + {A}",
+        f"    LDA whine_f_middle,Y : STA FREQ_MIDDLE + {A}",
+        f"    LDA whine_f_high,Y : STA FREQ_HIGH + {A}",
+        f"    LDA whine_ft_low,Y : STA FREQ_LOW + {B_}",
+        f"    LDA whine_ft_middle,Y : STA FREQ_MIDDLE + {B_}",
+        f"    LDA whine_ft_high,Y : STA FREQ_HIGH + {B_}",
+        "    LDA m5_amp",
+        f"    STA AMPLITUDE + {A} : STA AMPLITUDE + {B_}",
+        f"    LDA #{whine.wave << 4}",
+        f"    STA WAVE_SELECT + {A} : STA WAVE_SELECT + {B_}",
+        "    LDY m5_whine + 2            \\ its side: the pan",
+        "    LDA whine_pans,Y",
+        f"    STA CONTROL + {A} : STA CONTROL + {B_}",
+        "    LDA m5_whine : BEQ m5_wh_off",
+        "    LDA #1",
+        ".m5_wh_off",
+        "    STA m5_whine_on",
+        "    RTS",
+        ".m5_whine_on EQUB 0",
+        ".m5_wh_phase EQUW 0",
+    ]
+    for name in ("f", "ft"):
+        for part, shift in (("low", 0), ("middle", 8), ("high", 16)):
+            lines += table(f"whine_{name}_{part}", [v >> shift & 0xFF for v in t[name]])
+    lines += table("whine_level", t["level"])
+    lines += table("whine_dip", t["dip"])
+    lines += table("whine_pans", list(WHINE_PANS))
+    return lines
 
 
 @dataclass
@@ -455,12 +547,17 @@ class BankModel:
     borrowed: int = 0
     phase: int = 0
     tables: dict = field(default_factory=throb_tables)
+    whine: Whine | None = None
+    whine_on: int = 0
+    whine_phase: int = 0
+    whine_t: dict = field(default_factory=whine_tables)
 
     @classmethod
-    def of(cls, pieces, stingers=(), resume: str | None = None, throb: Throb | None = None) -> "BankModel":
+    def of(cls, pieces, stingers=(), resume: str | None = None, throb: Throb | None = None,
+           whine: Whine | None = None) -> "BankModel":
         parts, first, resume_number = parts_of(pieces, stingers, resume)
         return cls(parts, first, resume_number, throb=throb,
-                   tables=throb_tables(throb is not None and throb.dedicated))
+                   tables=throb_tables(throb is not None and throb.dedicated), whine=whine)
 
     def set_part(self, part: int) -> None:
         self.part = part
@@ -497,7 +594,7 @@ class BankModel:
             x += 1
         return x
 
-    def tick(self, on: int = 0, fast: int = 0, near: int = 0) -> list[tuple[int, int]]:
+    def tick(self, on: int = 0, fast: int = 0, near: int = 0, carrier=(0, 0, 0)) -> list[tuple[int, int]]:
         p = self.player
         fast = fast if self.parts[self.part].fastable else 0
         if fast != self.fast:
@@ -530,7 +627,27 @@ class BankModel:
                 self.set_part(self.random(self.first[self.resume]))
             elif following != NEXT_END:
                 self.set_part(following)
-        return writes + self.throb_tick(near)
+        return writes + self.throb_tick(near) + self.whine_tick(*carrier)
+
+    def whine_tick(self, k: int, alt: int, pan: int) -> list[tuple[int, int]]:
+        """The whine's writes this tick (m5_whine_tick's)."""
+        wh, t = self.whine, self.whine_t
+        if wh is None or not k and not self.whine_on:
+            return []
+        from .music5000 import AMPLITUDE, CONTROL, FREQ_HIGH, FREQ_LOW, FREQ_MIDDLE, WAVE_SELECT
+        self.whine_phase = (self.whine_phase + WHINE_RATE) & 0xFFFF
+        amp = t["level"][k]
+        if amp:
+            amp = max(0, amp - t["dip"][self.whine_phase >> 10])
+        f, ft = t["f"][alt], t["ft"][alt]
+        writes = [(FREQ_LOW + wh.first, f & 0xFF), (FREQ_MIDDLE + wh.first, f >> 8 & 0xFF),
+                  (FREQ_HIGH + wh.first, f >> 16), (FREQ_LOW + wh.second, ft & 0xFF),
+                  (FREQ_MIDDLE + wh.second, ft >> 8 & 0xFF), (FREQ_HIGH + wh.second, ft >> 16),
+                  (AMPLITUDE + wh.first, amp), (AMPLITUDE + wh.second, amp),
+                  (WAVE_SELECT + wh.first, wh.wave << 4), (WAVE_SELECT + wh.second, wh.wave << 4),
+                  (CONTROL + wh.first, WHINE_PANS[pan]), (CONTROL + wh.second, WHINE_PANS[pan])]
+        self.whine_on = int(k > 0)
+        return writes
 
     def throb_tick(self, near: int) -> list[tuple[int, int]]:
         """The throb's writes this tick (m5_throb's)."""

@@ -595,6 +595,34 @@ def test_the_motherships_closeness():
     assert GR.near_of(g, s) == 0
 
 
+def test_the_carriers_whine():
+    """The nearest raider carrying a human (game_ref.whine_of: the whine's): its closeness (0
+    from WHINE_FAR, 1 R, on; 63 within 0.25 R), its height (0 at 1 R, rising) and its side (0
+    left, 3 dead ahead, 6 right); a raider not carrying, none; none once the planet is lost."""
+    from phgame import flight_ref as F
+    rad, w = world()
+    g = GR.new_game(w)
+    GR.start_level(g, w, 4)
+    s = F.Ship.start(alt=1.25)
+    for r in g.raiders:
+        r.state = GR.FREE
+    r = g.raiders[0]
+    r.state, r.carrying = GR.ABDUCT, 3
+    _, side, _ = GR.ship_axes(s)
+    seen = []
+    for ahead, across, alt in ((1.2, 0, 1.25), (0.5, 0, 1.25), (0.15, 0, 1.3), (0.3, -0.3, 1.25), (0.3, 0.3, 1.25)):
+        r.d, r.alt = ahead_dir(s, ahead / 1.25, across / 1.25), round(alt * GR.A16)
+        seen.append(GR.whine_of(g, s))
+    far, mid, close, left, right = seen
+    assert far == (0, 0, 0) and 0 < mid[0] < 63 and close[0] == 63 and mid[2] == 3, seen
+    assert close[1] > mid[1] > 0 and left[2] < 3 < right[2], seen          # (across: the ship's right)
+    r.carrying = -1
+    assert GR.whine_of(g, s) == (0, 0, 0)
+    r.carrying = 3
+    g.phase = GR.BEAMS
+    assert GR.whine_of(g, s) == (0, 0, 0)
+
+
 def test_a_crash_bursts_at_once():
     """Flown into the terrain, the ship bursts that frame (shrapnel, the burst's sound): no
     white frame, no flashing, as a hit's."""
