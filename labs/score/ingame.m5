@@ -19,9 +19,13 @@
 # baiters and the like are near), and with it the tempo raised half as much
 # again, 88 to 132. A galloping sixteenth bass, a rock beat and a semitone
 # alarm. 12 steps a quarter, so a step is still a tick or more at 132.
+#
+# 15 voices: the board's 16th channel is the motherships' throb, which the
+# game drives itself; near a mothership it ducks this piece by up to 24 dB
+# and borrows two channels more, alarm's and driveH's.
 
 piece ingame: tempo=88 steps=12 time=4/4 level=-4
-voices: arp arpE=arp(>9 v-12 pR1) bass pad1 pad2 pad3 lead leadE=lead(>18 v-9 pR2) rhythm click drive(layer=attack) driveH=drive(+12 v-10 k2) kick(fixed layer=attack) snare(fixed layer=attack) noise(fixed layer=attack) alarm(layer=attack)
+voices: arp arpE=arp(>9 v-12 pR1) bass pad1 pad2 pad3 lead leadE=lead(>18 v-9 pR2) rhythm click drive(layer=attack) driveH=drive(+12 v-10 k2) kick(fixed layer=attack) snare(fixed layer=attack) alarm(layer=attack)
 
 # drift and tune
 
@@ -84,7 +88,6 @@ pattern XS:
 pattern D:
   kick: @kick [o3 c%1 <a%1 f%1 d%1 <a%2 r%6]32 |
   snare: @snare pC o3 [r4 a4]14 | r4 a4 a8 a16 a16 a8 a8 |
-  noise: @noise pC v-3 o3 [r4 c4]16 |
   alarm: @arp pR1 v-10 o4 l8 [e f]32 |
 
 section drift: P,X,D

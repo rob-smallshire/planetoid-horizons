@@ -13,8 +13,8 @@ writes, to labs/out/score:
 - mothership-calls.wav and mothership-calls-over-patrol.wav: three calls,
   wails that glide between their notes.
 
-The bench's own waves (cluster, moan) go beyond the board's 14; one would
-take the place of an orchestra wave if chosen.
+The bench's own wave (cluster) goes beyond the board's 14; moan, chosen for
+the throb, is now the orchestra's (in place of tine).
 """
 
 from __future__ import annotations
@@ -35,8 +35,7 @@ CENTRE, LEFT_ISH, RIGHT_ISH = 13, 11, 15
 m5sketch.EXTRA_WAVES.update({
     # Close high partials over a low fundamental: they beat at its rate, a growl.
     "cluster": music5000.harmonic_wave({11: 1, 12: .9, 13: .85, 14: .7, 15: .5}),
-    # A voice-like moan, for the calls.
-    "moan": music5000.harmonic_wave({1: 1, 2: .6, 3: .5, 4: .2, 5: .35, 6: .1, 7: .15}),
+    # (moan, the throb's and the calls', is now the orchestra's.)
 })
 
 
