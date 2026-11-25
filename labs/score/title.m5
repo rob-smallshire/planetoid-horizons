@@ -1,0 +1,31 @@
+# Title and loader. E minor, with a Neapolitan F before the turn back:
+#   Em Em C C Am Am F B
+# A pulse arpeggio with a dotted-eighth echo, octave bass, a string
+# machine, orchestral stabs, then a slow saw lead over it.
+
+piece title: tempo=100 steps=24 time=4/4 level=-2
+voices: arp arpE=arp(>18 v-12 pR2) bass bass2=bass(+12 v-9 k2) pad1 pad2 pad3 st1 st2 st3 lead leadE=lead(>18 v-10 pR1) kick hat(fixed) snare(fixed) noise(fixed)
+
+pattern I:
+  arp: @arp pL2 o3 l16 [e b>e g b g e<b]4 |
+  pad3: @pad pR1 o2 e1&e1 |
+
+pattern A:
+  arp: @arp pL2 o3 l16 [e b>e g b g e<b]4 | [c g>c e g e c<g]4 | [a>c e a e c<a e]4 | [f>c f a>c<a f c<]2 [b>d+ f+ b>d+<b f+ d+<]2 |
+  bass: @pbass o2 l8 q3 [e>e<]8 | [c>c<]8 | o1 [a>a<]8 | o2 [f>f<]4 o1 [b>b<]4 |
+  pad1: @pad pL1 o3 b1&b1 | >c1&c1 | c1&c1 | c1 d+1 |
+  pad2: @pad pC o3 g1&g1 | g1&g1 | a1&a1 | a1 b1 |
+  pad3: @pad pR1 o3 e1&e1 | e1&e1 | e1&e1 | f1 f+1 |
+  st1: @stab pL2 o4 b8 r8 r2. | r1 | >c8 r8 r2. | r1 | c8 r8 r2. | r1 | c8 r4. r4. d+8 | r2 d+8 r8 d+8 r8 |
+  st2: @stab pC o4 g8 r8 r2. | r1 | g8 r8 r2. | r1 | a8 r8 r2. | r1 | a8 r4. r4. b8 | r2 b8 r8 b8 r8 |
+  st3: @stab pR2 o4 e8 r8 r2. | r1 | e8 r8 r2. | r1 | e8 r8 r2. | r1 | f8 r4. r4. f+8 | r2 f+8 r8 f+8 r8 |
+  kick: @kick [o3 c%1 <a%1 f%1 d%1 <a%4 r%16]32 |
+  hat: @hat pR2 o3 [v-12 c16 v-18 c16 v-4 c16 v-18 c16]32 |
+  snare: @snare pC o3 [r4 a4]16 |
+  noise: @noise pC v-3 o5 [r4 c4]16 |
+
+pattern L:
+  lead: @lead pL1 o4 q3 b2. a8 b8 | >e2 <b2 | >c2. <b8 a8 | g1 | a2. g8 a8 | >c2 <a2 | >c2 <a4 >c4 | d+1 |
+
+order: I A A,L | loop 2
+conductor: 1.1:-20 3.1:0

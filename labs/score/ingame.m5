@@ -1,0 +1,25 @@
+# In flight, over the planet. Sparse and low, out of the way of the SN
+# effects, and not continuous: two eight-bar phrases, then near-silence (a
+# heartbeat, then nothing) before it comes round again. A minor, around
+# major sevenths: Fmaj7 Fmaj7 Am7 Am7 Fmaj7 Fmaj7 E7 E7.
+
+piece ingame: tempo=84 steps=24 time=4/4 level=-4
+voices: arp arpE=arp(>18 v-12 pR1) bass bass2=bass(+12 v-10 k2) pad1 pad2 bell bellE=bell(>18 v-9 pL1) lead beat
+
+pattern P:
+  arp: @arpsoft pL2 o3 l16 [f a>c e f e c<a]4 | [a>c e g a g e c<]4 | [f a>c e f e c<a]4 | [e g+ b>d e d<b g+]4 |
+  bass: @pbass o1 f1 f1 | a1 a1 | f1 f1 | e1 e1 |
+  pad1: @voxpad pR2 v-6 o4 e1&e1&e1&e1&e1&e1 | d1&d1 |
+  pad2: @voxpad pL2 v-6 o3 a1&a1&a1&a1&a1&a1 | g+1&g+1 |
+
+pattern Q:
+  arp: @arpsoft pL2 o3 l16 [f a>c e f e c<a]4 | [a>c e g a g e c<]4 | [f a>c e f e c<a]4 | [e g+ b>d e d<b g+]4 |
+  bass: @pbass o1 f1 f1 | a1 a1 | f1 f1 | e1 e1 |
+  bell: @bell pR2 v-4 o4 r1 r2 e4 c4 | <a1 r1 | r1 r2 a4 >c4 | e2 d2 <b1 |
+  lead: @hollow pC v-6 o3 r1 r1 | a1 g1 | f1&f1 | e1&e1 |
+
+pattern S:
+  beat: @pbass v-4 o1 [e8 r8 e8 r8 r2 | r1]2 | r1 r1 | r1 r1 |
+
+order: P Q S | loop 1
+conductor: 1.1:-12 2.1:0
