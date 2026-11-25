@@ -8,6 +8,7 @@ RAM (host/hframe.asm) needs nothing else of it:
     &8003  m5_tick    a tick (the vsync event's, 50 a second); a part over, the next started
     &8006  m5_silence every channel to amplitude 0
     &8009  m5_play    X = a piece's number: start it (the board as it is)
+    &800C  "M5PH"     its mark, which host/music.asm checks before using the bank
 
 The player's zero page is M5_ZP (four bytes: zp_ptr, zp_score), used by nothing else; its
 variables are in the bank, so the tick sees them whatever shadow RAM is selected.
@@ -25,6 +26,7 @@ PLAYER_FILEPATH = GAME_DIRPATH / "host" / "music5000.asm"
 MUSIC_BANK = 6
 M5_ZP = 0x50
 ENTRIES = {"m5_start": 0x8000, "m5_tick": 0x8003, "m5_silence": 0x8006, "m5_play": 0x8009}
+MARK = "M5PH"                       # at &800C: the bank is the music's (host/music.asm)
 
 
 def bank_source(parts: list[str], first: list[int], following: list[int | None]) -> str:
@@ -43,6 +45,7 @@ def bank_source(parts: list[str], first: list[int], following: list[int | None])
         "    JMP m5_tick",
         "    JMP music_silence",
         "    JMP m5_play",
+        f'    EQUS "{MARK}"                \\ the mark (&800C: host/music.asm checks it)',
         ".m5_start                       \\ X = a piece: the board cleared, its waves, the piece",
         "    LDA m5_first,X : TAX : STX m5_part",
         "    LDA #0 : STA music_keep_pitch",
