@@ -123,7 +123,7 @@ circles. There are no global directions.
   motherships above the ceiling.
 * **Smart bomb** (Shift, a press: held, one; Planetoid's TAB, `smartbomb`): 3 at
   the start, one more with each extra life (every 10,000). Each destroys every
-  raider and foe within 0.4 R of the ship (Planetoid's: those on the screen),
+  raider and foe within 0.75 R of the ship (Planetoid's: those on the screen),
   scored as if shot, a raider's captive let fall; twice, as Planetoid's two
   passes, so the swarmers a pod releases go too; and the mines there. The
   humans and the motherships are spared. The background flashes white for

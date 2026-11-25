@@ -1088,7 +1088,7 @@ function killRaider(r) {
 // foe within SMART.radius of the ship (Planetoid's: on the screen), scored as if shot, a captive
 // let fall; twice, as Planetoid's two passes, so a pod's swarmers go too; and the mines there. The
 // humans and the motherships are spared. The background flashes white (Planetoid's 2 frames).
-const SMART = { start: 3, radius: 0.4, flash: 0.16 };
+const SMART = { start: 3, radius: 0.75, flash: 0.16 };  // radius: all a green bracket shows (0.5 R along the beam), 0.5 R above or below
 function smartBomb() {
   if (G.smartBombs <= 0) return;
   G.smartBombs -= 1;

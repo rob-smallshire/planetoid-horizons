@@ -185,7 +185,8 @@ SHOT_RANGE = S                   # the ship within 1.0 R (each coordinate, then 
 SHOT_RANGE2 = SHOT_RANGE * SHOT_RANGE
 SHOT_HIT2 = round(0.025 * S) ** 2
 SMART_BOMBS = 3                  # Planetoid's smart bombs: 3 at the start, one more each extra life,
-SMART_RANGE = round(0.4 * S)     # each destroying the raiders, foes and mines within 0.4 R of the ship
+SMART_RANGE = round(0.75 * S)    # each destroying the raiders, foes and mines within 0.75 R of the ship: all
+                                 # the range brackets show green (0.5 R along the beam) within 0.5 R above or below
 SMART_RANGE2 = SMART_RANGE * SMART_RANGE
 BLAST_FRAMES = 2                 # the background white (Planetoid's 2 frames)
 MISS_MIN, MISS_SPAN = round(0.01 * S), round(0.025 * S)    # a bullet's aim: 0.01-0.035 R off the ship

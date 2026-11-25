@@ -9,8 +9,10 @@ original and more so in 3D. Planetoid's answer was its smart bomb (TAB: planet2.
 `smartbomb`, `detonate`, `bombscreen`): 3 at the start, one more with each extra life; each
 destroys the enemies on the screen (scored), sparing the humans, the background flashing
 white; a second pass catching the swarmers a pod has just released. Ours keeps its rules,
-but in 3D its reach is a radius about the ship, 0.4 R (to tune by play), rather than the
-screen; and the mines there go too. The motherships are spared (the levels' and space's
+but in 3D its reach is a radius about the ship, 0.75 R, rather than the
+screen (at first 0.4 R; widened in play, as the raiders the range brackets showed green,
+within the laser's reach along the beam, were spared: 0.75 R covers those within 0.5 R
+above or below); and the mines there go too. The motherships are spared (the levels' and space's
 targets). The prototype first (SMART, smartBomb), then the game (game_ref.smart_bomb,
 arm/game.s alike; the HUD's marks, hud_ref and arm/hud.s).
 

@@ -537,7 +537,7 @@ def on_beam(s, t: float) -> tuple:
 
 def test_smart_bomb():
     """Shift (KEY_BOMB, a frame): Planetoid's smart bomb, 3 at the start, one more with each
-    extra life: every raider and foe within 0.4 R of the ship destroyed as if shot (a pod's
+    extra life: every raider and foe within 0.75 R of the ship destroyed as if shot (a pod's
     swarmers too: the second pass), the mines there gone, the background white 2 frames; those
     farther, the humans and the motherships spared; none left, nothing."""
     from phgame import flight_ref as F
@@ -549,7 +549,7 @@ def test_smart_bomb():
     g.invuln = 0
     assert g.bombs == GR.SMART_BOMBS == 3
     near, far = g.raiders[0], g.raiders[1]
-    for r, ahead in ((near, 0.2), (far, 0.6)):
+    for r, ahead in ((near, 0.2), (far, 0.9)):
         r.state, r.d, r.alt = GR.PATROL, ahead_dir(s, ahead / 1.25), s.alt
     assert GR.launch_foe(g, GR.POD, *on_beam(s, 0.3)) >= 0
     g.mines[0][:] = [a + (c * round(0.1 * GR.S) >> 14) for a, c in zip(GR.ship_point(s), F.hi(s.h))] + [GR.MINE_LIFE]
@@ -804,7 +804,7 @@ def scenario_smart(rad, w):
     GR.start_level(g, w, 4)
     s = F.Ship.start(alt=1.25)
     g.invuln = 0
-    for r, ahead in ((g.raiders[0], 0.2), (g.raiders[1], 0.6)):
+    for r, ahead in ((g.raiders[0], 0.2), (g.raiders[1], 0.9)):
         r.state, r.d, r.alt = GR.PATROL, ahead_dir(s, ahead / 1.25), s.alt
     GR.launch_foe(g, GR.POD, *on_beam(s, 0.3))
     g.mines[0][:] = [a + (c * round(0.1 * GR.S) >> 14) for a, c in zip(GR.ship_point(s), F.hi(s.h))] + [GR.MINE_LIFE]
