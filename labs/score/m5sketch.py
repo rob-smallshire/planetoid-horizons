@@ -3,6 +3,10 @@ through Stratagem's own model of the player and the board, to WAV, to
 audition without the emulator.
 
     python3 labs/score/m5sketch.py title [battle ...] [--loops N] [--open]
+    python3 labs/score/m5sketch.py ingame --layer attack=9-28
+
+A voice with layer=NAME is heard only in the bars --layer gives it (the
+game will switch layers on and off as it plays; the file is named for them).
 
 reads labs/score/orchestra.m5 (the waves and instruments every piece shares)
 and labs/score/<piece>.m5, and writes labs/out/score/<piece>.wav.
@@ -23,7 +27,7 @@ The notation (docs/music-5000.md):
         # starts (0 none); depth 7 or 14 cents (also the detune unit, 3.4 or 6.8 cents)
 
     piece title: tempo=100 steps=24 time=4/4 level=-2
-    voices: lead bass bass2=bass(+12 v-6 k3 pR @other) echo=lead(>18 v-9) hat(fixed)
+    voices: lead bass bass2=bass(+12 v-6 k3 pR @other) echo=lead(>18 v-9) hat(fixed layer=attack)
     pattern A:
       lead: @lead o4 l8 q2 c e g >c< g e c4 r4 |
       bass+12: ...                     # a voice's line, transposed
@@ -124,6 +128,7 @@ class VoiceSpec:
     pan: str | None = None
     instrument: str | None = None
     delay: int = 0                      # steps later: an echo
+    layer: str | None = None            # heard only while the game has this layer on
 
 
 @dataclass
@@ -178,6 +183,8 @@ def parse_voice_spec(term: str) -> VoiceSpec:
             spec.detune = int(option[1:])
         elif option[0] == "p":
             spec.pan = option[1:]
+        elif option.startswith("layer="):
+            spec.layer = option[6:]
         elif option[0] == ">":
             spec.delay = int(option[1:])
         elif option[0] == "@":
@@ -465,6 +472,8 @@ def flatten(piece: Piece, instruments) -> tuple[dict[str, list[Sounding]], int]:
             raise ScoreError(f"entry {entry_index + 1} isn't whole bars")
         time += length
     for spec in piece.voices:
+        if spec.source is not None and spec.layer is None:
+            spec.layer = next(v for v in piece.voices if v.name == spec.source).layer
         if spec.source is not None:
             notes[spec.name] = [replace(n, start=n.start + spec.delay, end=min(time, n.end + spec.delay),
                                         pitch=n.pitch + spec.transpose,
@@ -522,7 +531,23 @@ def install(waves: dict[str, bytes], instruments: dict[str, music5000.Instrument
     sys.modules.setdefault("stratagem.build", types.SimpleNamespace(PROJECT_DIRPATH=OUT_DIRPATH))
 
 
-def render_piece(name: str, loops: int) -> tuple[Path, int, float]:
+def apply_layers(piece: Piece, notes: dict[str, list[Sounding]], layers: dict[str, list[tuple[int, int]]]):
+    """Each layer's voices kept only in its bars (first to last, inclusive):
+    as the game would switch them, at bar lines here."""
+    for spec in piece.voices:
+        if spec.layer is None:
+            continue
+        spans = [((a - 1) * piece.bar_steps, b * piece.bar_steps) for a, b in layers.get(spec.layer, [])]
+        kept = []
+        for n in notes[spec.name]:
+            for start, end in spans:
+                if start <= n.start < end:
+                    kept.append(replace(n, end=min(n.end, end)))
+                    break
+        notes[spec.name] = kept
+
+
+def render_piece(name: str, loops: int, layers: dict[str, list[tuple[int, int]]]) -> tuple[Path, int, float]:
     waves, instruments, piece = parse_files(SCORE_DIRPATH / "orchestra.m5", SCORE_DIRPATH / f"{name}.m5")
     install(waves, instruments)
     if len(piece.voices) > music5000.CHANNELS:
@@ -533,6 +558,7 @@ def render_piece(name: str, loops: int) -> tuple[Path, int, float]:
     if piece.loop is not None and loops > 1:
         heard = replace(piece, order=piece.order + piece.order[piece.loop:] * (loops - 1))
     notes, steps = flatten(heard, instruments)
+    apply_layers(piece, notes, layers)
     ticks_per_step = piece.ticks_per_step
     if ticks_per_step < 1:
         raise ScoreError(f"at {piece.tempo} bpm and {piece.steps} steps a quarter, a step is shorter than a tick")
@@ -557,7 +583,7 @@ def render_piece(name: str, loops: int) -> tuple[Path, int, float]:
     player = sequencer.SequencePlayer(played)
     ticks = round((steps + tail) * ticks_per_step)
     audio = m5_synth.render(player, ticks)
-    filepath = OUT_DIRPATH / f"{name}.wav"
+    filepath = OUT_DIRPATH / ("-".join([name, *sorted(layers)]) + ".wav")
     m5_synth.write_wav(audio, filepath)
     return filepath, size, ticks / 50
 
@@ -566,11 +592,24 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("pieces", nargs="+")
     parser.add_argument("--loops", type=int, default=2, help="times round the loop (default 2)")
+    parser.add_argument("--layer", action="append", default=[], metavar="NAME=BARS",
+                        help="a layer on in these bars as heard, e.g. attack=9-24,33-40 or attack=all")
     parser.add_argument("--open", action="store_true", help="open the WAVs")
     args = parser.parse_args()
+    layers = {}
+    for term in args.layer:
+        layer, _, bars = term.partition("=")
+        spans = []
+        for span in bars.split(","):
+            if span == "all":
+                spans.append((1, 10 ** 6))
+            else:
+                a, _, b = span.partition("-")
+                spans.append((int(a), int(b or a)))
+        layers[layer] = spans
     for name in args.pieces:
         try:
-            filepath, size, seconds = render_piece(name, args.loops)
+            filepath, size, seconds = render_piece(name, args.loops, layers)
         except ScoreError as e:
             sys.exit(f"{name}: {e}")
         print(f"{filepath} ({seconds:.1f}s; {size} bytes encoded)")
