@@ -496,6 +496,7 @@ class Compiled:
     layers: list[str] = field(default_factory=list)     # the game's layers, numbered from 1
     voice_layers: list[int] = field(default_factory=list)   # each voice's (0: always heard)
     sections: list[str] = field(default_factory=list)   # its parts' names, if it is of sections
+    voice_names: list[str] = field(default_factory=list)     # its voices', in channel order
 
 
 def orchestra(orchestra_filepath: Path | None = None, piece_filepath: Path | None = None):
@@ -534,16 +535,18 @@ def compile_piece(name: str, orchestra_filepath: Path | None = None) -> Compiled
     if len(layers) > MAX_LAYERS:
         raise ScoreError(f"{len(layers)} layers, but the player has {MAX_LAYERS}")
     voice_layers = [layers.index(v.layer) + 1 if v.layer else 0 for v in piece.voices]
+    names = [v.name for v in piece.voices]
     if piece.sections:                                 # each section a part, played once, at the
         parts = []                                     # piece's level (its conductor the sketch's)
         for section in piece.sections:
             one = replace(piece, order=piece.sections[section], loop=None, conductor=[])
             notes, steps = flatten(one, instruments)
             parts.append(encode_notes(one, notes, steps, sequencer.END))
-        return Compiled(name, parts, False, layers, voice_layers, list(piece.sections))
+        return Compiled(name, parts, False, layers, voice_layers, list(piece.sections), names)
     if piece.loop is None:
         notes, steps = flatten(piece, instruments)
-        return Compiled(name, [encode_notes(piece, notes, steps, sequencer.END)], False, layers, voice_layers)
+        return Compiled(name, [encode_notes(piece, notes, steps, sequencer.END)], False, layers, voice_layers,
+                        voice_names=names)
     parts = []
     if piece.loop:
         intro = replace(piece, order=piece.order[:piece.loop])
@@ -552,7 +555,7 @@ def compile_piece(name: str, orchestra_filepath: Path | None = None) -> Compiled
     body = replace(piece, order=piece.order[piece.loop:], conductor=body_conductor(piece, instruments))
     notes, steps = flatten(body, instruments)
     parts.append(encode_notes(body, notes, steps, sequencer.LOOP))
-    return Compiled(name, parts, True, layers, voice_layers)
+    return Compiled(name, parts, True, layers, voice_layers, voice_names=names)
 
 
 def body_conductor(piece: Piece, instruments) -> list[tuple[str, float]]:

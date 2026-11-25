@@ -253,10 +253,14 @@ def music_file(out_dirpath: Path) -> DiscFile:
     """MUSIC: the music bank (phgame.m5.bank): the Music 5000 player and the score's pieces,
     compiled from game/data/score (phgame.m5.score; the composer's labs/score, pinned): 0 the
     title, 1 the in-game piece (sections, chosen at random), 2 the battle's, 3 and 4 the catch
-    and rescue stingers. *SRLOADed first, into MUSIC_BANK; HFRAME's install starts the title."""
-    from .m5 import bank, score
-    b = bank.build(out_dirpath, [score.compile_piece(name) for name in MUSIC_PIECES],
-                   stingers=MUSIC_STINGERS, resume="ingame")
+    and rescue stingers; and the motherships' throb (channel 16, borrowing driveH's and alarm's
+    near). *SRLOADed first, into MUSIC_BANK; HFRAME's install starts the title."""
+    from .m5 import bank, music5000, score
+    pieces = [score.compile_piece(name) for name in MUSIC_PIECES]
+    ingame = pieces[MUSIC_PIECES.index("ingame")]
+    throb = bank.Throb(15, ingame.voice_names.index("driveH"), ingame.voice_names.index("alarm"),
+                       music5000.WAVE_NUMBERS["moan"])
+    b = bank.build(out_dirpath, pieces, stingers=MUSIC_STINGERS, resume="ingame", throb=throb)
     return DiscFile("MUSIC", b.data, 0xFFFF8000, 0xFFFF8000)
 
 

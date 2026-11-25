@@ -424,6 +424,7 @@ def write_asm_tables(dirpath, humans: list[Human], rad) -> None:
              f"        .equ    MUSIC, 252",
              f"        .equ    G_ENCOUNTER, {GR.BLOCK['ENCOUNTER']}",
              f"        .equ    G_STING, {GR.BLOCK['STING']}",
+             f"        .equ    G_NEAR, {GR.BLOCK['NEAR']}",
              f"        .equ    MUSIC_INGAME, {GR.MUSIC_INGAME}",
              f"        .equ    MUSIC_BATTLE, {GR.MUSIC_BATTLE}",
              f"        .equ    MUSIC_ATTACK, {GR.MUSIC_ATTACK}",

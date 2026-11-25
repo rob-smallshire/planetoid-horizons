@@ -152,15 +152,22 @@ RELEASE = 3
     STA JIM_PAGE
     LDX #CHANNELS - 1
 .channel
-    LDA music_keep_pitch
-    BNE kept_pitch
-    LDA #LO(PITCH_FIRST)
-    STA FREQ_LOW,X
+    LDY voice_port,X            \ (Planetoid Horizons: each write through
+    LDA music_keep_pitch        \ the channel's port: its own registers, or
+    BNE kept_pitch              \ the alternate bank's, unheard, while the
+    LDA #LO(PITCH_FIRST)        \ game borrows it)
+    STA FREQ_LOW,Y
     LDA #HI(PITCH_FIRST)
-    STA FREQ_MIDDLE,X
+    STA FREQ_MIDDLE,Y
     LDA #PITCH_FIRST >> 16
-    STA FREQ_HIGH,X
+    STA FREQ_HIGH,Y
 .kept_pitch
+    LDA #0                      \ (and what a borrowed channel is given back:
+    STA voice_wave,X            \ none yet)
+    STA voice_control,X
+    STA voice_freq_low,X
+    STA voice_freq_middle,X
+    STA voice_freq_high,X
     LDA voice_start_low,X
     STA voice_low,X
     LDA voice_start_high,X
@@ -266,36 +273,38 @@ RELEASE = 3
     TAY
     LDA vibrato_up,Y
     BEQ down
+    LDY voice_port,X
     CLC                         \ (unit_up and write_frequency, inline: a
     LDA voice_freq_low,X        \ tick vibrates most voices)
     ADC voice_unit_low,X
     STA voice_freq_low,X
     AND #&FE
-    STA FREQ_LOW,X
+    STA FREQ_LOW,Y
     LDA voice_freq_middle,X
     ADC voice_unit_high,X
     STA voice_freq_middle,X
-    STA FREQ_MIDDLE,X
+    STA FREQ_MIDDLE,Y
     BCC envelope                \ (the high byte as it was)
     INC voice_freq_high,X
     LDA voice_freq_high,X
-    STA FREQ_HIGH,X
+    STA FREQ_HIGH,Y
     JMP envelope
 .down
+    LDY voice_port,X
     SEC                         \ (unit_down and write_frequency, inline)
     LDA voice_freq_low,X
     SBC voice_unit_low,X
     STA voice_freq_low,X
     AND #&FE
-    STA FREQ_LOW,X
+    STA FREQ_LOW,Y
     LDA voice_freq_middle,X
     SBC voice_unit_high,X
     STA voice_freq_middle,X
-    STA FREQ_MIDDLE,X
+    STA FREQ_MIDDLE,Y
     BCS envelope
     DEC voice_freq_high,X
     LDA voice_freq_high,X
-    STA FREQ_HIGH,X
+    STA FREQ_HIGH,Y
 
 .envelope
     LDY voice_phase,X
@@ -363,7 +372,8 @@ RELEASE = 3
     BCS loud
     LDA #0
 .loud
-    STA AMPLITUDE,X
+    LDY voice_port,X
+    STA AMPLITUDE,Y
     DEX
     BMI done
     JMP voice
@@ -469,7 +479,9 @@ RELEASE = 3
     CMP #DETUNE
     BCS not_pan
     SBC #PAN - 1                \ (carry clear)
-    STA CONTROL,X
+    STA voice_control,X
+    LDY voice_port,X
+    STA CONTROL,Y
     JMP next
 .not_pan
     CMP #INSTRUMENT
@@ -495,13 +507,18 @@ RELEASE = 3
     LDA instrument_releases,Y
     STA voice_release,X
     LDA instrument_waves,Y
-    STA WAVE_SELECT,X
+    STA voice_wave,X
     LDA instrument_stereos,Y
-    STA CONTROL,X
+    STA voice_control,X
     LDA instrument_shifts,Y
     STA voice_shift,X
     LDA instrument_vibratos,Y
     STA voice_vibrato,X
+    LDY voice_port,X
+    LDA voice_wave,X
+    STA WAVE_SELECT,Y
+    LDA voice_control,X
+    STA CONTROL,Y
     JMP next
 .not_instrument
     CMP #RETURN
@@ -688,13 +705,14 @@ RELEASE = 3
 \ Write voice X's frequency to its channel, bit 0 clear (set is phase-set).
 .write_frequency
 {
+    LDY voice_port,X
     LDA voice_freq_low,X
     AND #&FE
-    STA FREQ_LOW,X
+    STA FREQ_LOW,Y
     LDA voice_freq_middle,X
-    STA FREQ_MIDDLE,X
+    STA FREQ_MIDDLE,Y
     LDA voice_freq_high,X
-    STA FREQ_HIGH,X
+    STA FREQ_HIGH,Y
     RTS
 }
 
@@ -717,6 +735,11 @@ INCLUDE "m5_tables.asm"                \ (generated: phgame.m5.bank)
 
 .music_keep_pitch   EQUB 0      \ (Planetoid Horizons) set: music_play keeps the frequencies
 .layer_quieter      EQUB 0, 0, 0, 0 \ (Planetoid Horizons) Each layer's steps quieter (0: none)
+.voice_port         EQUB 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15
+                                \ (Planetoid Horizons) Each channel's registers' column: its
+                                \ own, or + &80 (the alternate bank's) while the game borrows it
+.voice_wave         SKIP MAX_VOICES \ (Planetoid Horizons) its wave and control, as last set
+.voice_control      SKIP MAX_VOICES
 
 .music_state                    \ What a tick changes
 \ The clock and the conductor

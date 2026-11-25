@@ -26,6 +26,7 @@ selected.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -42,6 +43,132 @@ MARK = "M5PH"                       # at &800C: the bank is the music's (host/mu
 NEXT_END, NEXT_RANDOM, NEXT_RESUME = 0xFF, 0xFE, 0xFD     # a part's following one, but an index
 CUT_TICKS = 4                       # a stinger's cut: 3 ticks fading out, then it
 CUT_STEP = 43                       # steps quieter each (after 3 of them: 129, silent)
+
+
+@dataclass(frozen=True)
+class Throb:
+    """The motherships' throb (the composer's throb3, labs/score/mothership_bench.py): channel
+    `channel` driven each tick from the nearest mothership's closeness k (0-63, game_ref.near_of);
+    near, two more, borrowed from the music (sharp: +4 cents, pan 11; low: an octave down, pan 15);
+    the music ducked meanwhile."""
+    channel: int
+    sharp: int
+    low: int
+    wave: int                       # its wave's number (the orchestra's moan)
+
+
+def smoothstep(x: float) -> float:
+    x = min(1.0, max(0.0, x))
+    return x * x * (3 - 2 * x)
+
+
+def throb_tables() -> dict[str, list[int]]:
+    """By closeness k (c = k / 63): the frequencies (A1 rising a fifth: 55 2^(7c/12) Hz; +4 cents;
+    an octave down), the level (0 at c 0.01 or less, else 84 to 128), the tremolo's phase step
+    (1 to 6 Hz, 65536ths of a cycle a tick), the borrowed channels' drop below it (255: none
+    borrowed; from c 0.6, 40 (1 - smoothstep) steps), the music's duck (64 c^2 steps: 24 c^2 dB);
+    and by the tremolo's phase (its top six bits) its dip (0 to 22 steps)."""
+    from .music5000 import frequency_register
+    t = {"f": [], "fs": [], "fl": [], "level": [], "rate": [], "drop": [], "duck": []}
+    for k in range(64):
+        c = k / 63
+        hz = 55 * 2 ** (7 * c / 12)
+        t["f"].append(frequency_register(hz))
+        t["fs"].append(frequency_register(hz * 2 ** (4 / 1200)))
+        t["fl"].append(frequency_register(hz / 2))
+        t["level"].append(0 if c <= 0.01 else round(84 + 44 * c))
+        t["rate"].append(round(65536 * (1 + 5 * c) / 50))
+        extra = smoothstep((c - 0.6) / 0.4)
+        t["drop"].append(255 if extra <= 0 else round(40 * (1 - extra)))
+        t["duck"].append(round(64 * c * c))
+    t["dip"] = [round(22 * (0.5 - 0.5 * math.cos(2 * math.pi * i / 64))) for i in range(64)]
+    return t
+
+
+def throb_source(throb: Throb | None) -> list[str]:
+    """The throb's code (BankModel.throb_tick, in 6502) and tables; without one, none."""
+    if throb is None:
+        return [".m5_throb", "    RTS", ".throb_duck", "    EQUB " + ", ".join(["0"] * 64)]
+    t = throb_tables()
+
+    def table(label, values):
+        return [f".{label}"] + ["    EQUB " + ", ".join(str(v) for v in values[i:i + 16]) for i in range(0, len(values), 16)]
+    T, S_, L = throb.channel, throb.sharp, throb.low
+    lines = [
+        ".m5_throb                       \\ the throb (m5_near: the closeness), after the tick",
+        "    LDY m5_near : BNE m5_th_run",
+        "    LDA m5_throb_on : BNE m5_th_run   \\ (off: once more at 0, then nothing)",
+        "    RTS",
+        ".m5_th_run",
+        "    CLC : LDA m5_phase : ADC throb_rate_low,Y : STA m5_phase",
+        "    LDA m5_phase + 1 : ADC throb_rate_high,Y : STA m5_phase + 1",
+        "    LDA throb_level,Y : BEQ m5_th_amp",
+        "    STA m5_amp",
+        "    LDA m5_phase + 1 : LSR A : LSR A : TAX",
+        "    LDA m5_amp : SEC : SBC throb_dip,X : BCS m5_th_amp",
+        "    LDA #0",
+        ".m5_th_amp",
+        "    STA m5_amp",
+        f"    LDA throb_f_low,Y : STA FREQ_LOW + {T}",
+        f"    LDA throb_f_middle,Y : STA FREQ_MIDDLE + {T}",
+        f"    LDA throb_f_high,Y : STA FREQ_HIGH + {T}",
+        f"    LDA m5_amp : STA AMPLITUDE + {T}",
+        f"    LDA #{throb.wave << 4} : STA WAVE_SELECT + {T}",
+        f"    LDA #13 : STA CONTROL + {T}",
+        "    LDA throb_drop,Y : CMP #255 : BEQ m5_th_unborrow",
+        "    STA m5_t",
+        "    LDA m5_amp : SEC : SBC m5_t : BCS m5_th_b",
+        "    LDA #0",
+        ".m5_th_b",
+        "    STA m5_amp",
+        f"    LDA #{S_ | 0x80} : STA voice_port + {S_}",
+        f"    LDA #{L | 0x80} : STA voice_port + {L}",
+        f"    LDA throb_fs_low,Y : STA FREQ_LOW + {S_}",
+        f"    LDA throb_fs_middle,Y : STA FREQ_MIDDLE + {S_}",
+        f"    LDA throb_fs_high,Y : STA FREQ_HIGH + {S_}",
+        f"    LDA m5_amp : STA AMPLITUDE + {S_}",
+        f"    LDA #{throb.wave << 4} : STA WAVE_SELECT + {S_}",
+        f"    LDA #11 : STA CONTROL + {S_}",
+        f"    LDA throb_fl_low,Y : STA FREQ_LOW + {L}",
+        f"    LDA throb_fl_middle,Y : STA FREQ_MIDDLE + {L}",
+        f"    LDA throb_fl_high,Y : STA FREQ_HIGH + {L}",
+        f"    LDA m5_amp : STA AMPLITUDE + {L}",
+        f"    LDA #{throb.wave << 4} : STA WAVE_SELECT + {L}",
+        f"    LDA #15 : STA CONTROL + {L}",
+        "    LDA #1 : STA m5_borrowed",
+        "    JMP m5_th_end",
+        ".m5_th_unborrow",
+        "    LDA m5_borrowed : BEQ m5_th_end",
+        "    LDA #0 : STA m5_borrowed",
+        f"    LDX #{S_} : JSR m5_give_back",
+        f"    LDX #{L} : JSR m5_give_back",
+        ".m5_th_end",
+        "    LDA m5_near : BEQ m5_th_off",
+        "    LDA #1",
+        ".m5_th_off",
+        "    STA m5_throb_on",
+        "    RTS",
+        ".m5_give_back                   \\ X = a borrowed channel: its own again, its voice's wave,",
+        "    TXA : STA voice_port,X      \\ control and frequency written back",
+        "    LDA voice_wave,X : STA WAVE_SELECT,X",
+        "    LDA voice_control,X : STA CONTROL,X",
+        "    JMP write_frequency",
+        ".m5_throb_on EQUB 0",
+        ".m5_borrowed EQUB 0",
+        ".m5_phase EQUW 0",
+        ".m5_amp EQUB 0",
+        ".m5_t EQUB 0",
+    ]
+    for name in ("f", "fs", "fl"):
+        for part, shift in (("low", 0), ("middle", 8), ("high", 16)):
+            lines += table(f"throb_{name}_{part}", [v >> shift & 0xFF for v in t[name]])
+    lines += table("throb_level", t["level"])
+    lines += table("throb_rate_low", [v & 0xFF for v in t["rate"]])
+    lines += table("throb_rate_high", [v >> 8 for v in t["rate"]])
+    lines += table("throb_drop", t["drop"])
+    lines += table("throb_duck", t["duck"])
+    lines += table("throb_dip", t["dip"])
+    return lines
 
 
 @dataclass
@@ -79,7 +206,7 @@ def parts_of(pieces, stingers=(), resume: str | None = None) -> tuple[list[Part]
     return parts, first, names.index(resume) if resume else 0
 
 
-def bank_source(parts: list[Part], first: list[int], resume: int) -> str:
+def bank_source(parts: list[Part], first: list[int], resume: int, throb: Throb | None = None) -> str:
     """The bank's top-level source: the jump table, the bank's own code (BankModel's, in 6502),
     the player, the parts' tables."""
     def table(label, values):
@@ -134,8 +261,9 @@ def bank_source(parts: list[Part], first: list[int], resume: int) -> str:
         "    LDA #CUT_TICKS : STA m5_cut",
         "    LDA #0 : STA m5_cut_q",
         "    RTS",
-        ".m5_tick                        \\ A = the layers on (bit k - 1: layer k), Y = fast (0, 1):",
-        "    STA m5_on                   \\ the tempo, the layers' levels, a cut, then a tick; a",
+        ".m5_tick                        \\ A = the layers on (bit k - 1: layer k), Y = fast (0, 1),",
+        "    STX m5_near                 \\ X = the nearest mothership's closeness (0-63):",
+        "    STA m5_on                   \\ the tempo, the layers' levels, a cut, the duck, a tick; a",
         "    LDX m5_part                 \\ part over, its following one started, the channels'",
         "    LDA m5_fastable,X : BNE m5_may_be_fast  \\ frequencies kept",
         "    LDY #0",
@@ -187,6 +315,15 @@ def bank_source(parts: list[Part], first: list[int], resume: int) -> str:
         "    STA layer_quieter,X",
         "    DEX : BPL m5_cut_layer",
         ".m5_uncut",
+        "    LDY m5_near : BEQ m5_unducked   \\ the duck: every layer quieter, near a mothership",
+        "    LDX #MAX_LAYERS",
+        ".m5_duck_layer",
+        "    LDA layer_quieter,X : CLC : ADC throb_duck,Y : BCC m5_ducked",
+        "    LDA #255",
+        ".m5_ducked",
+        "    STA layer_quieter,X",
+        "    DEX : BPL m5_duck_layer",
+        ".m5_unducked",
         "    JSR music_tick",
         "    LDA voice_count : BNE m5_ticked",
         "    LDX m5_part : LDA m5_next,X",
@@ -202,9 +339,9 @@ def bank_source(parts: list[Part], first: list[int], resume: int) -> str:
         "    TAX",
         ".m5_chain",
         "    LDA #1 : STA music_keep_pitch",
-        "    JMP m5_part_play",
+        "    JSR m5_part_play",
         ".m5_ticked",
-        "    RTS",
+        "    JMP m5_throb",
         ".m5_random                      \\ X = a part: X = one of its group at random, not the last",
         "    LDA m5_gcount,X : STA m5_n  \\ section (rng = 5 rng + 1, its top four bits)",
         "    LDA m5_gfirst,X : STA m5_g",
@@ -245,11 +382,13 @@ def bank_source(parts: list[Part], first: list[int], resume: int) -> str:
         ".m5_cut_q EQUB 0                \\ its steps quieter",
         ".m5_sting_part EQUB 0           \\ the stinger it cuts to",
         ".m5_on EQUB 0",
+        ".m5_near EQUB 0                 \\ the nearest mothership's closeness (0-63)",
         ".m5_fast EQUB &FF               \\ (&FF: to be set)",
         ".m5_base EQUW 0                 \\ the part's tempo",
         ".m5_half EQUW 0",
         ".m5_levels_low EQUB 0, 0, 0     \\ each layer's level, 8.8 steps quieter: silent at first",
         ".m5_levels_high EQUB LAYER_SILENT_HIGH, LAYER_SILENT_HIGH, LAYER_SILENT_HIGH",
+        *throb_source(throb),
         f'INCLUDE "{PLAYER_FILEPATH}"',
         ".m5_parts_low",
         "    EQUB " + ", ".join(f"LO(score_{p.label})" for p in parts),
@@ -267,7 +406,8 @@ def bank_source(parts: list[Part], first: list[int], resume: int) -> str:
     ])
 
 
-def build(out_dirpath: Path, pieces, stingers=(), resume: str | None = None) -> hostbuild.HostBinary:
+def build(out_dirpath: Path, pieces, stingers=(), resume: str | None = None,
+          throb: Throb | None = None) -> hostbuild.HostBinary:
     """The bank into out_dirpath, from these pieces (numbered in order): each a player's piece
     (played once or looped, as encoded), or a score.Compiled; stingers (names) cut in and, at
     their ends, resume the piece named resume at a random section."""
@@ -280,7 +420,7 @@ def build(out_dirpath: Path, pieces, stingers=(), resume: str | None = None) -> 
         lines += S.piece_source(p.label, p.piece, p.layers)
     (out_dirpath / "m5_pieces.asm").write_text("\n".join(lines) + "\n")
     top_filepath = out_dirpath / "mbank.asm"
-    top_filepath.write_text(bank_source(parts, first, resume_number))
+    top_filepath.write_text(bank_source(parts, first, resume_number, throb))
     binary = hostbuild.build(top_filepath, out_dirpath, "MUSIC")
     assert binary.symbols["bank_start"] == min(ENTRIES.values())
     return binary
@@ -303,18 +443,26 @@ class BankModel:
     sting_part: int = 0
     fast: int | None = None
     levels: list[int] = field(default_factory=lambda: [S.LAYER_SILENT] * S.MAX_LAYERS)
+    throb: Throb | None = None
+    throb_on: int = 0
+    borrowed: int = 0
+    phase: int = 0
+    tables: dict = field(default_factory=throb_tables)
 
     @classmethod
-    def of(cls, pieces, stingers=(), resume: str | None = None) -> "BankModel":
+    def of(cls, pieces, stingers=(), resume: str | None = None, throb: Throb | None = None) -> "BankModel":
         parts, first, resume_number = parts_of(pieces, stingers, resume)
-        return cls(parts, first, resume_number)
+        return cls(parts, first, resume_number, throb=throb)
 
     def set_part(self, part: int) -> None:
         self.part = part
         if self.parts[part].group_count >= 2:
             self.last = part
         p = self.parts[part]
+        ports = self.player.ports if self.player else None
         self.player = S.SequencePlayer(p.piece, voice_layers=p.layers)
+        if ports:
+            self.player.ports = ports                   # (the bank's: kept across parts)
         self.fast = None
 
     def play(self, piece: int) -> None:
@@ -341,7 +489,7 @@ class BankModel:
             x += 1
         return x
 
-    def tick(self, on: int = 0, fast: int = 0) -> list[tuple[int, int]]:
+    def tick(self, on: int = 0, fast: int = 0, near: int = 0) -> list[tuple[int, int]]:
         p = self.player
         fast = fast if self.parts[self.part].fastable else 0
         if fast != self.fast:
@@ -362,6 +510,8 @@ class BankModel:
             else:
                 self.cut_q = min(255, self.cut_q + CUT_STEP)
                 quieter = [min(255, q + self.cut_q) for q in quieter]
+        if near and self.throb:
+            quieter = [min(255, q + self.tables["duck"][near]) for q in quieter]
         self.player.layer_quieter = quieter
         writes = self.player.tick()
         if not self.player.voices:
@@ -372,4 +522,31 @@ class BankModel:
                 self.set_part(self.random(self.first[self.resume]))
             elif following != NEXT_END:
                 self.set_part(following)
+        return writes + self.throb_tick(near)
+
+    def throb_tick(self, near: int) -> list[tuple[int, int]]:
+        """The throb's writes this tick (m5_throb's)."""
+        th, t = self.throb, self.tables
+        if th is None or not near and not self.throb_on:
+            return []
+        from .music5000 import AMPLITUDE, CONTROL, FREQ_HIGH, FREQ_LOW, FREQ_MIDDLE, WAVE_SELECT
+
+        def channel(c, f, amp, pan):
+            return [(FREQ_LOW + c, f & 0xFF), (FREQ_MIDDLE + c, f >> 8 & 0xFF), (FREQ_HIGH + c, f >> 16),
+                    (AMPLITUDE + c, amp), (WAVE_SELECT + c, th.wave << 4), (CONTROL + c, pan)]
+        self.phase = (self.phase + t["rate"][near]) & 0xFFFF
+        amp = t["level"][near]
+        if amp:
+            amp = max(0, amp - t["dip"][self.phase >> 10])
+        writes = channel(th.channel, t["f"][near], amp, 13)
+        if t["drop"][near] != 255:
+            amp2 = max(0, amp - t["drop"][near])
+            self.player.ports[th.sharp] = th.sharp | 0x80
+            self.player.ports[th.low] = th.low | 0x80
+            writes += channel(th.sharp, t["fs"][near], amp2, 11) + channel(th.low, t["fl"][near], amp2, 15)
+            self.borrowed = 1
+        elif self.borrowed:
+            self.borrowed = 0
+            writes += self.player.given_back(th.sharp) + self.player.given_back(th.low)
+        self.throb_on = int(near > 0)
         return writes

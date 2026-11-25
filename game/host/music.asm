@@ -89,7 +89,7 @@ RESCUE    = 4
 .me2    LDA music_playing : BEQ me_out
         LDA sound_on : AND music_on : BEQ me_quiet
         LDA #0 : STA music_quiet
-        LDA music_layers : LDY music_fast
+        LDA music_layers : LDY music_fast : LDX music_near
         JSR M5_TICK
         JMP me_out
 .me_quiet
@@ -139,6 +139,7 @@ RESCUE    = 4
 .music_request  EQUB &FF
 .music_piece    EQUB 0          \ the piece last asked for (&FF: none yet)
 .music_sting    EQUB &FF        \ a stinger asked for (&FF: none)
+.music_near     EQUB 0          \ the nearest mothership's closeness (0-63): its throb
 .music_layers   EQUB 0          \ the layers on (bit k - 1: layer k), as the game has them
 .music_fast     EQUB 0          \ 1: the tempo x1.5
 .music_playing  EQUB 0

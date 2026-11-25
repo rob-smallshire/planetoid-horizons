@@ -2171,6 +2171,8 @@ palette_lines:
         orr     r1, r1, r0
         mov     r0, #MUSIC
         orr     r0, r0, r1, lsl #8
+        ldr     r1, [r8, #G_NEAR]       @ (x1: the nearest mothership's closeness)
+        orr     r0, r0, r1, lsl #16
         bl      emit_line
         ldr     r3, [r8, #G_SOUNDS]     @ then the frame's sounds, lowest number first
         mov     r0, #SOUND              @ (x0 SOUND, the sound's number)

@@ -359,6 +359,7 @@ wf_next:
 @ about; else a frame less. Corrupts R0-R10.
 music_frame:
         stmfd   r13!, {r14}
+        bl      near_frame
         ldr     r9, =gv
         ldr     r9, [r9, #GV_FLIGHT]
         cmp     r9, #0
@@ -427,6 +428,73 @@ mf_held:
         mov     r0, #ENCOUNTER_HOLD
         str     r0, [r12, #G_ENCOUNTER]
         ldmfd   r13!, {pc}
+
+@ The nearest present mothership's closeness to the ship (game_ref.near_of),
+@ into G_NEAR: 0 (NEAR_FAR or farther) to 63 (NEAR_CLOSE or nearer),
+@ smoothstepped (g_near_smooth); 0 without a ship or from the planet lost.
+@ Corrupts R0-R10.
+near_frame:
+        stmfd   r13!, {r14}
+        mov     r7, #0
+        ldr     r9, =gv
+        ldr     r9, [r9, #GV_FLIGHT]
+        cmp     r9, #0
+        beq     nf_done
+        ldr     r0, [r12, #G_PHASE]
+        cmp     r0, #BEAMS
+        bge     nf_done
+        bl      ship_point              @ R4 R5 R6
+        ldr     r8, =NEAR_FAR           @ the nearest so far
+        mov     r10, #0
+nf_ship:
+        add     r0, r12, #G_PRESENT
+        ldr     r0, [r0, r10, lsl #2]
+        cmp     r0, #0
+        beq     nf_next
+        mov     r0, #GEOM_WORDS * 4     @ its centre: its geometry's words 50-52
+        qmul    r0, r0, r10, r1, r2
+        add     r0, r0, r12
+        add     r0, r0, #G_MSGEOM
+        add     r0, r0, #200
+        ldmia   r0, {r1, r2, r3}
+        sub     r1, r1, r4
+        sub     r2, r2, r5
+        sub     r3, r3, r6
+        ldr     r0, =NEAR_FAR           @ (each coordinate within it, then the distance)
+        .irp    rc, r1, r2, r3
+        cmp     \rc, r0
+        bge     nf_next
+        cmn     \rc, r0
+        ble     nf_next
+        .endr
+        stmfd   r13!, {r4, r5, r6}
+        qmul    r4, r1, r1, r5, r6
+        qmul    r1, r2, r2, r5, r6
+        add     r4, r4, r1
+        qmul    r1, r3, r3, r5, r6
+        add     r0, r4, r1
+        bl      isqrt
+        ldmfd   r13!, {r4, r5, r6}
+        cmp     r0, r8
+        movlo   r8, r0
+nf_next:
+        add     r10, r10, #1
+        cmp     r10, #NSHIPS
+        blo     nf_ship
+        ldr     r0, =NEAR_FAR
+        subs    r0, r0, r8
+        ble     nf_done                 @ (none within NEAR_FAR)
+        ldr     r1, =NEAR_K
+        qmul    r0, r0, r1, r2, r3
+        mov     r0, r0, lsr #16
+        cmp     r0, #63
+        movhi   r0, #63
+        ldr     r1, =g_near_smooth
+        ldr     r7, [r1, r0, lsl #2]
+nf_done:
+        str     r7, [r12, #G_NEAR]
+        ldmfd   r13!, {pc}
+        .ltorg
 
 @ -> EQ if the ship is flying (not dead, lives left), else NE. Corrupts R1.
 flying:

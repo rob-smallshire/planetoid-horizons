@@ -587,8 +587,9 @@ MUSIC = 252                     # a pseudo-line (x0 MUSIC, game_ref.music_byte, 
 
 
 def tail_lines(game) -> list:
-    """The frame's tail: the palette's lines, the music's state (x0 MUSIC), the sounds."""
-    return palette_lines(game) + [(MUSIC, GR.music_byte(game), 0, 0)] + sound_lines(game)
+    """The frame's tail: the palette's lines, the music's state (x0 MUSIC; x1 the nearest
+    mothership's closeness), the sounds."""
+    return palette_lines(game) + [(MUSIC, GR.music_byte(game), game.near, 0)] + sound_lines(game)
 
 
 def sound_lines(game) -> list:

@@ -585,6 +585,10 @@ class SequencePlayer:
     voice_layers: list[int] = field(default_factory=list)      # (Planetoid Horizons) each voice's layer
     layer_quieter: list[int] = field(default_factory=lambda: [0] * (MAX_LAYERS + 1))
     tempo: int = 0                  # steps a tick, in 65536ths: the piece's, or faster
+    ports: list[int] = field(default_factory=lambda: list(range(CHANNELS)))   # each channel's column:
+    wave: list[int] = field(default_factory=lambda: [0] * CHANNELS)           # its own, or + &80 (the
+    control: list[int] = field(default_factory=lambda: [0] * CHANNELS)        # alternate bank's) while
+                                    # borrowed; and its wave and control, as last set (to give it back)
 
     def __post_init__(self):
         self.voices = [VoiceState(stream) for stream in self.piece.voices]
@@ -713,7 +717,21 @@ class SequencePlayer:
                 state.level = max(0, state.level - instrument.release)
             quieter = max(0, state.quieter + conducted) + self.layer_quieter[self.voice_layers[channel]]
             writes.append((AMPLITUDE + channel, max(0, state.level - quieter)))
-        return writes
+        for register, value in writes:
+            if register & 0xF0 == WAVE_SELECT:
+                self.wave[register & 15] = value
+            elif register & 0xF0 == CONTROL:
+                self.control[register & 15] = value
+        return [(register & 0xF0 | self.ports[register & 15], value) for register, value in writes]
+
+    def given_back(self, channel: int) -> list[tuple[int, int]]:
+        """A borrowed channel's port its own again, and what the player last set there written
+        back: its wave, its control, its voice's frequency."""
+        self.ports[channel] = channel
+        frequency = self.voices[channel].frequency if channel < len(self.voices) else 0
+        return [(WAVE_SELECT + channel, self.wave[channel]), (CONTROL + channel, self.control[channel]),
+                (FREQ_LOW + channel, frequency & 0xFE), (FREQ_MIDDLE + channel, frequency >> 8 & 0xFF),
+                (FREQ_HIGH + channel, frequency >> 16)]
 
     def ticks(self) -> int:
         """The piece's length in ticks, once round: the tick that passes its

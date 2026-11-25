@@ -57,8 +57,11 @@ def host(binary) -> tuple[Host6502, Board]:
 
 
 def model_registers(registers: bytearray, writes) -> None:
+    """The normal bank's registers as the model's writes leave them (the alternate bank's, a
+    borrowed channel's voice's, unheard: not compared)."""
     for offset, value in writes:
-        registers[offset] = value
+        if offset < 0x80:
+            registers[offset] = value
 
 
 def busy_piece() -> S.Piece:
@@ -137,13 +140,14 @@ def test_the_title_plays_as_its_model(tmp_path):
 
 
 def test_the_attack_layer_and_tempo_as_the_model(tmp_path):
-    """The in-game piece (its attack layer, voices 11-16), the layer and the fast tempo (x1.5)
+    """The in-game piece (its attack layer's five voices), the layer and the fast tempo (x1.5)
     switched as the game would: off, on (fast), off again, on, at odd ticks; the 6502's
     registers after every tick as the model's (BankModel): the layer fading in in 4 ticks
     and out over 273, the clock faster while fast."""
     from phgame.m5 import score
     ingame = score.compile_piece("ingame")
-    assert ingame.layers == ["attack"] and ingame.voice_layers.count(1) == 6
+    assert ingame.layers == ["attack"] and ingame.voice_layers.count(1) == 5
+    attack = [c for c, layer in enumerate(ingame.voice_layers) if layer == 1]
     binary = B.build(tmp_path, [ingame])
     cpu, board = host(binary)
     cpu.call(B.ENTRIES["m5_start"], x=0)
@@ -157,7 +161,7 @@ def test_the_attack_layer_and_tempo_as_the_model(tmp_path):
         cpu.call(B.ENTRIES["m5_tick"], a=on, y=on)
         model_registers(want, model.tick(on, on))
         assert board.registers() == bytes(want), f"tick {tick}"
-        heard.append(max(board.registers()[0x60 + 10:0x60 + 16]))
+        heard.append(max(board.registers()[0x60 + c] for c in attack))
     assert max(heard[:100]) == 0 and max(heard[110:400]) > 0 and max(heard[700:811]) == 0
 
 
@@ -195,3 +199,42 @@ def test_the_bank_as_its_model(tmp_path):
     assert labels[k - 1] == "catch" and labels[k + 1].startswith("ingame"), labels   # (the catch cut)
     played = [k for k in sections if model.parts[k].group_count > 1]
     assert len(set(played)) >= 3 and all(a != b for a, b in zip(played, played[1:])), labels
+
+
+def throb_of(ingame) -> "B.Throb":
+    """The game's throb: channel 16, borrowing driveH's channel (sharp) and alarm's (low)."""
+    from phgame.m5 import music5000 as M5
+    names = ingame.voice_names
+    return B.Throb(15, names.index("driveH"), names.index("alarm"), M5.WAVE_NUMBERS["moan"])
+
+
+def test_the_throb_as_its_model(tmp_path):
+    """The motherships' throb (channel 16) as the closeness rises to overhead and falls away, a
+    catch meanwhile: the 6502 as BankModel, register for register, every tick; the music ducked;
+    from 60% close, driveH's and alarm's channels borrowed (their voices' writes to the
+    alternate bank, unheard) and, as it falls back, given back their own wave, pan and pitch."""
+    from phgame.m5 import score
+    names = ("title", "ingame", "battle", "catch", "rescue")
+    pieces = [score.compile_piece(n) for n in names]
+    throb = throb_of(pieces[1])
+    binary = B.build(tmp_path, pieces, stingers=("catch", "rescue"), resume="ingame", throb=throb)
+    model = B.BankModel.of(pieces, stingers=("catch", "rescue"), resume="ingame", throb=throb)
+    cpu, board = host(binary)
+    cpu.call(B.ENTRIES["m5_start"], x=1)
+    model.play(1)
+    want = bytearray(board.registers())
+    loudest, borrowed = 0, set()
+    for tick in range(2200):
+        near = 0 if tick < 100 else min(63, (tick - 100) // 8) if tick < 1100 else max(0, 63 - (tick - 1100) // 6)
+        if tick == 900:
+            cpu.call(B.ENTRIES["m5_sting"], x=3)
+            model.sting(3)
+        cpu.call(B.ENTRIES["m5_tick"], a=0, y=0, x=near)
+        model_registers(want, model.tick(0, 0, near))
+        assert board.registers() == bytes(want), f"tick {tick} (near {near})"
+        loudest = max(loudest, board.registers()[0x60 + 15])
+        if model.borrowed:
+            borrowed.add(tick)
+    assert loudest > 0x70 and borrowed and max(borrowed) < 2100
+    assert board.registers()[0x60 + 15] == 0                                    # (silent again, far)
+    assert cpu.mem[binary.symbols["voice_port"] + throb.sharp] == throb.sharp   # (given back)

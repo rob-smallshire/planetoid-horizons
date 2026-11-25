@@ -609,6 +609,27 @@ def test_the_music_attack():
     assert GR.music_byte(g) == GR.MUSIC_BATTLE
 
 
+def test_the_motherships_closeness():
+    """The nearest present mothership's closeness (game_ref.near_of: the throb's): 0 from
+    NEAR_FAR (1.5 R) on, 63 within NEAR_CLOSE (0.5 R), smoothstepped between, rising as the ship
+    nears it; 0 once the planet is lost."""
+    from phgame import flight_ref as F
+    rad, w = world()
+    g = GR.new_game(w)
+    GR.start_level(g, w, 4)
+    g.present = [1] + [0] * (len(g.present) - 1)                  # (one arrived)
+    centre = g.ms_centre[0]
+    d = [c / math.hypot(*centre) for c in centre]
+    seen = []
+    for alt in (0.3, 0.9, 1.1, 1.3, 1.45, 1.6):                   # (the centre at MS_RADIUS: 1.9 R)
+        s = F.Ship.start(alt=alt)
+        s.u = tuple(round(c * (1 << 28)) for c in d)
+        seen.append(GR.near_of(g, s))
+    assert seen[0] == 0 and seen[-1] == 63 and seen == sorted(seen) and 0 < seen[2] < 63, seen
+    g.phase = GR.BEAMS
+    assert GR.near_of(g, s) == 0
+
+
 def test_a_crash_bursts_at_once():
     """Flown into the terrain, the ship bursts that frame (shrapnel, the burst's sound): no
     white frame, no flashing, as a hit's."""

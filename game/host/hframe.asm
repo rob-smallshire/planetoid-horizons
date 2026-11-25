@@ -141,7 +141,8 @@ INCLUDE "session.asm"
         LDY ly0,X : LDA lx1,X : STA pal_new,Y : INX : JMP next_line
 .nl2    CMP #SOUND : BNE nl3                             \ a sound: played
         LDA ly0,X : JSR play_sound : LDX f_i : INX : JMP next_line
-.nl3    CMP #MUSIC : BNE nl1                             \ the music's state
+.nl3    CMP #MUSIC : BNE nl1                             \ the music's state (x1: the nearest
+        LDA lx1,X : STA music_near                       \ mothership's closeness)
         LDA ly0,X : JSR music_state : LDX f_i : INX : JMP next_line
 .nl1    STA l_x0
         LDA ly0,X : STA l_y0

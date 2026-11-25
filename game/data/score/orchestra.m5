@@ -19,7 +19,9 @@ wave thump: 1:1 2:.45 3:.18
 wave metal: 11:1 17:-.9 23:.8 29:-.7 37:.6 41:-.5 47:.45 53:-.4
 wave hiss: noise seed=3
 wave snap: 1:1 3:.7 4:-.5 6:.6 7:-.5 9:.45 11:.4 13:-.35 15:.3
-wave tine: 1:1 3:.35 7:.3 11:.2
+# The motherships' throb: a voice-like moan. Not the score's: the game plays
+# it on a channel of its own (labs/score/mothership_bench.py, throb3).
+wave moan: 1:1 2:.6 3:.5 4:.2 5:.35 6:.1 7:.15
 
 # Basses: struck, then held lower.
 inst pbass: wave=bassw attack=128 decay=4 sustain=-10 release=12
@@ -49,7 +51,7 @@ inst noise: wave=hiss attack=128 decay=10 sustain=-48 release=14
 # A soft preset-rhythm drum: a low thump, no pitch fall.
 inst thud: wave=thump attack=128 decay=8 sustain=-48 release=12
 # Colour.
-inst bell: wave=tine attack=128 decay=2 sustain=-40 release=3
+inst bell: wave=hollow attack=128 decay=2 sustain=-40 release=3
 inst drone: wave=dull attack=1 decay=0 sustain=0 release=1
 # Wind: noise swelling over two and a half seconds, and dying as slowly.
 inst wind: wave=hiss attack=1 decay=0 sustain=0 release=1 vibrato=10 depth=14

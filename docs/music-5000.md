@@ -174,3 +174,14 @@ its MIT notice and credited. In outline:
   the catch cuts it; at a stinger's end, a random section of the in-game piece from its top.
   phgame.m5.bank.BankModel is the bank in Python; the tests hold the 6502 to it, register for
   register, through sections, attacks and stingers.
+- **The motherships' throb** (the score at bd34713: the in-game piece 15 voices, channel 16 the
+  game's). The ARM gives each frame the nearest present mothership's closeness, 0 (1.5 R or
+  farther) to 63 (0.5 R or nearer), smoothstepped (game_ref.near_of, arm/game.s near_frame; the
+  MUSIC line's x1; 0 from the planet lost). The bank drives channel 16 from it each tick after
+  the player's (the composer's throb3: moan, 55 Hz rising a fifth, its level 84 to 128 less a
+  tremolo of 1 to 6 Hz, 22 steps deep; tables of 64 by closeness, phgame.m5.bank.throb_tables),
+  ducks the music 64 c^2 steps (24 c^2 dB), and from 60% close borrows driveH's channel (+4 cents,
+  pan 11) and alarm's (an octave down, pan 15). A borrowed channel's voice plays on into the
+  alternate register bank (each channel's writes through its port, voice_port: its own column, or
+  + &80), unheard without modulation; given back, its voice's wave, pan and pitch are written
+  again. The closeness 1.5 R and 0.5 R are a first guess, to tune by ear.

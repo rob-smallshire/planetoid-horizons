@@ -193,6 +193,9 @@ BLAST_FRAMES = 2                 # the background white (Planetoid's 2 frames)
 ENCOUNTER_HOLD = round(4.0 / FRAME_DT)   # the music's attack: held 4 s after the last encounter
 MUSIC_INGAME, MUSIC_BATTLE, MUSIC_ATTACK = 1, 2, 4      # the music's state, a byte a frame
 MUSIC_CATCH, MUSIC_RESCUE = 8, 16        # ... and this frame's stinger: a human caught, brought home
+NEAR_FAR, NEAR_CLOSE = round(1.5 * S), round(0.5 * S)   # the motherships' throb: from silent to overhead
+NEAR_K = round(63 * 65536 / (NEAR_FAR - NEAR_CLOSE))    # (the span to 0-63, 16.16)
+NEAR_SMOOTH = [round(63 * q * q * (189 - 2 * q) / 250047) for q in range(64)]   # 63 smoothstep(q / 63)
 MISS_MIN, MISS_SPAN = round(0.01 * S), round(0.025 * S)    # a bullet's aim: 0.01-0.035 R off the ship
 MISS_DIRS = [(round(math.cos(k * math.pi / 8) * (1 << 14)), round(math.sin(k * math.pi / 8) * (1 << 14)))
              for k in range(16)]      # ... in one of 16 directions across its side and up (1.14)
@@ -399,6 +402,7 @@ class Game:
     blast: int = 0                                  # a smart bomb's flash: frames left
     encounter: int = 0                              # the music's attack: frames left of its hold
     sting: int = 0                                  # this frame's stingers (MUSIC_CATCH, MUSIC_RESCUE)
+    near: int = 0                                   # the nearest mothership's closeness (0-63)
     men: int = 0                                    # the tally: the humans to count,
     tallied: int = 0                                # those counted,
     bonus: int = 0                                  # the bonus each
@@ -1747,11 +1751,31 @@ def near_ship(p, at) -> bool:
 def music_frame(g: Game, ship) -> None:
     """The music's attack (docs/music-5000.md): held ENCOUNTER_HOLD frames from an encounter,
     the ship flying: a raider, a foe, a mine or a bullet within SMART_RANGE of it (as a smart
-    bomb's), or a baiter or a swarmer about; else a frame less."""
+    bomb's), or a baiter or a swarmer about; else a frame less. And the nearest mothership's
+    closeness, for its throb (near_of)."""
+    g.near = near_of(g, ship)
     if ship is not None and flying(g) and encounter(g, ship_point(ship)):
         g.encounter = ENCOUNTER_HOLD
     elif g.encounter > 0:
         g.encounter -= 1
+
+
+def near_of(g: Game, ship) -> int:
+    """The nearest present mothership's closeness to the ship, 0 (NEAR_FAR or farther) to 63
+    (NEAR_CLOSE or nearer), smoothstepped; 0 from the planet lost (the battle has its own)."""
+    if ship is None or g.phase >= BEAMS:
+        return 0
+    at = ship_point(ship)
+    best = NEAR_FAR
+    for m in range(len(g.present)):
+        if g.present[m]:
+            off = [a - b for a, b in zip(g.ms_centre[m], at)]
+            if all(abs(c) < NEAR_FAR for c in off):
+                best = min(best, isqrt(dot28(off, off)))
+    if best >= NEAR_FAR:
+        return 0
+    q = min(63, m16(NEAR_FAR - best, NEAR_K) >> 16)
+    return NEAR_SMOOTH[q]
 
 
 def encounter(g: Game, at) -> bool:
@@ -2069,7 +2093,7 @@ BLOCK["BEAMS"] = section(BLOCK["SHRAP"] + 8 * NSHRAP)
 BLOCK["SOUNDS"] = section(BLOCK["BEAMS"] + 4 * BEAM_WORDS * MAX_BEAMS)
 BLOCK["LEVEL"] = section(BLOCK["SOUNDS"] + 4)
 _LEVEL_WORDS = ("PHASE", "PHASE_T", "NEXT_LIFE", "MEN", "TALLIED", "BONUS", "LEVEL_T", "BAIT_T", "GONE", "SHIFT",
-                "NEW_PLANET", "DEBRIS", "BOMBS", "BLAST", "ENCOUNTER", "STING")
+                "NEW_PLANET", "DEBRIS", "BOMBS", "BLAST", "ENCOUNTER", "STING", "NEAR")
 for _k, _name in enumerate(_LEVEL_WORDS):
     BLOCK[_name] = BLOCK["LEVEL"] + 4 * (_k + 1)
 BLOCK["LEFT"] = section(BLOCK[_LEVEL_WORDS[-1]] + 4)
@@ -2122,7 +2146,7 @@ def block_words(g: Game) -> list[int]:
     out.append(g.sounds)
     out += [0] * (BLOCK["LEVEL"] // 4 - len(out))
     out += [g.level, g.phase, g.phase_t, g.next_life, g.men, g.tallied, g.bonus, g.level_t, g.bait_t, g.gone,
-            g.shift, g.new_planet, g.debris, g.bombs, g.blast, g.encounter, g.sting]
+            g.shift, g.new_planet, g.debris, g.bombs, g.blast, g.encounter, g.sting, g.near]
     out += [0] * (BLOCK["LEFT"] // 4 - len(out))
     out += g.left
     out += [0] * (BLOCK["PRESENT"] // 4 - len(out))
@@ -2193,7 +2217,7 @@ def game_from_words(words: list[int]) -> Game:
     g.sounds = words[at("SOUNDS")]
     (g.level, g.phase, g.phase_t, g.next_life, g.men, g.tallied, g.bonus, g.level_t,
      g.bait_t, g.gone, g.shift, g.new_planet, g.debris, g.bombs, g.blast,
-     g.encounter, g.sting) = words[at("LEVEL"):at("LEVEL") + 17]
+     g.encounter, g.sting, g.near) = words[at("LEVEL"):at("LEVEL") + 18]
     g.left = list(words[at("LEFT"):at("LEFT") + NSHIPS])
     g.present = list(words[at("PRESENT"):at("PRESENT") + NSHIPS])
     g.seen = list(words[at("SEEN"):at("SEEN") + NSEEN])
@@ -2246,6 +2270,7 @@ def write_asm_tables(dirpath, world: World) -> None:
                   SMART_RANGE=SMART_RANGE, SMART_RANGE2=SMART_RANGE2, BLAST_FRAMES=BLAST_FRAMES,
                   ENCOUNTER_HOLD=ENCOUNTER_HOLD, MUSIC_INGAME=MUSIC_INGAME, MUSIC_BATTLE=MUSIC_BATTLE,
                   MUSIC_ATTACK=MUSIC_ATTACK, MUSIC_CATCH=MUSIC_CATCH, MUSIC_RESCUE=MUSIC_RESCUE,
+                  NEAR_FAR=NEAR_FAR, NEAR_CLOSE=NEAR_CLOSE, NEAR_K=NEAR_K,
                   LASER_COOL=LASER_COOL, MAX_BEAMS=MAX_BEAMS,
                   BEAM_BYTES=4 * BEAM_WORDS, HEAD_STEP=HEAD_STEP, TAIL_STEP=TAIL_STEP,
                   LASER_SAMPLES=LASER_SAMPLES, LASER_REFINE=LASER_REFINE, LASER_HIT2=LASER_HIT2,
@@ -2329,6 +2354,8 @@ def write_asm_tables(dirpath, world: World) -> None:
                  "  @ the camera's alt and clearance")
     lines.append("g_miss_dirs:                            @ MISS_DIRS: cos, sin (1.14)")
     lines += [f"        .word   {c}, {s}" for c, s in MISS_DIRS]
+    lines.append("g_near_smooth:                          @ NEAR_SMOOTH: 63 smoothstep(q / 63), a word each")
+    lines.append("        .word   " + ", ".join(str(v) for v in NEAR_SMOOTH))
     lines.append("g_bob:")
     lines.append("        .word   " + q(BOB))
     lines.append("g_bursts:                               @ count, speed, colours (4 bytes, 0 past the last)")
