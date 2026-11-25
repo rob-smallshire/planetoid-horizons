@@ -64,22 +64,37 @@ def model_registers(registers: bytearray, writes) -> None:
             registers[offset] = value
 
 
-def busy_piece() -> S.Piece:
+def busy_piece(ending: int = S.LOOP, shift: int = 0, ticks_per_step: float = 1.25) -> S.Piece:
     """Three voices: a bass on a repeated figure, an arpeggio with detune and quieter, a lead
-    with vibrato; a conductor fading in and swelling; 3 bars, looped."""
+    with vibrato; a conductor fading in and swelling; 3 bars, looped (or played once: ending),
+    up shift semitones, ticks_per_step a step."""
     notes = []
     for bar in range(3):
-        base = 36 + [0, 5, 7][bar]
+        base = 36 + [0, 5, 7][bar] + shift
         for k in range(8):
             notes.append(S.Note(bar * 96 + 12 * k, bar * 96 + 12 * k + 9, base + (12 if k % 2 else 0),
                                 "bass", "plucked_bass", 0, 13))
             notes.append(S.Note(bar * 96 + 12 * k, bar * 96 + 12 * k + 6, base + 24 + [0, 4, 7, 12][k % 4],
                                 "arp", "harp", 8, 11, detune=2))
         notes.append(S.Note(bar * 96, bar * 96 + 90, base + 31, "lead", "violin", 0, 15))
-    voices, _ = S.allocate(notes, 1.25, 12, 12)
+    voices, _ = S.allocate(notes, ticks_per_step, 12, 12)
     end = 3 * 96
     return S.encode([S.voice_events(v, end) for v in voices],
-                    S.conductor_events([(0, 40), (48, 0), (200, 10), (end, 0)], end), 1.25)
+                    S.conductor_events([(0, 40), (48, 0), (200, 10), (end, 0)], end), ticks_per_step, ending=ending)
+
+
+def synthetic():
+    """Stratagem's orchestra, and pieces built of busy_piece: a looped one with an attack layer
+    (its last voice), one of three sections, two stingers (played once)."""
+    from phgame.m5.score import Compiled
+    S.use_orchestra(M.STRATAGEM_WAVES, M.STRATAGEM_INSTRUMENTS)
+    looped = busy_piece(ticks_per_step=2)              # (x1.5 still a tick a step at least)
+    layers = [0] * (len(looped.voices) - 1) + [1]
+    return {"looped": Compiled("looped", [looped], True, ["attack"], layers),
+            "sections": Compiled("sections", [busy_piece(S.END, k, 2) for k in (0, 3, 7)], False, ["attack"],
+                                 layers, ["a", "b", "c"]),
+            "catch": Compiled("catch", [busy_piece(S.END, 12)], False),
+            "rescue": Compiled("rescue", [busy_piece(S.END, 14)], False)}
 
 
 @pytest.fixture(scope="module")
@@ -139,21 +154,19 @@ def test_the_title_plays_as_its_model(tmp_path):
         assert board.registers() == bytes(want), f"tick {tick}"
 
 
-def test_the_attack_layer_and_tempo_as_the_model(tmp_path):
-    """The in-game piece (its attack layer's five voices), the layer and the fast tempo (x1.5)
-    switched as the game would: off, on (fast), off again, on, at odd ticks; the 6502's
-    registers after every tick as the model's (BankModel): the layer fading in in 4 ticks
-    and out over 273, the clock faster while fast."""
-    from phgame.m5 import score
-    ingame = score.compile_piece("ingame")
-    assert ingame.layers == ["attack"] and ingame.voice_layers.count(1) == 5
-    attack = [c for c, layer in enumerate(ingame.voice_layers) if layer == 1]
-    binary = B.build(tmp_path, [ingame])
+def test_the_layer_and_tempo_as_the_model(tmp_path):
+    """A piece with a layer (its last voice), the layer and the fast tempo (x1.5) switched on
+    and off at odd ticks: the 6502's registers after every tick as the model's (BankModel): the
+    layer fading in in 4 ticks and out over 273, the clock faster while fast. (No piece of the
+    game's has a layer now; the player keeps them.)"""
+    looped = synthetic()["looped"]
+    binary = B.build(tmp_path, [looped])
     cpu, board = host(binary)
     cpu.call(B.ENTRIES["m5_start"], x=0)
     want = bytearray(board.registers())
-    model = B.BankModel.of([ingame])
+    model = B.BankModel.of([looped])
     model.play(0)
+    layer = len(looped.voice_layers) - 1
     schedule = [(0, 0), (101, 1), (403, 0), (811, 1), (900, 0)]
     heard = []
     for tick in range(1300):
@@ -161,27 +174,25 @@ def test_the_attack_layer_and_tempo_as_the_model(tmp_path):
         cpu.call(B.ENTRIES["m5_tick"], a=on, y=on)
         model_registers(want, model.tick(on, on))
         assert board.registers() == bytes(want), f"tick {tick}"
-        heard.append(max(board.registers()[0x60 + c] for c in attack))
+        heard.append(board.registers()[0x60 + layer])
     assert max(heard[:100]) == 0 and max(heard[110:400]) > 0 and max(heard[700:811]) == 0
 
 
 def test_the_bank_as_its_model(tmp_path):
-    """The game's five pieces in one bank (title, in-game, battle; the catch and rescue
-    stingers), the 6502 as BankModel, register for register, every tick: the in-game piece's
-    sections followed by others at random (never the same twice running), its attack switched
-    on and off; a catch cutting in (fading out, then it at its own tempo, fast or not), a rescue
-    cutting the catch, and at the stinger's end a fresh section; the board's frequencies kept
-    across every join."""
-    from phgame.m5 import score
-    names = ("title", "ingame", "battle", "catch", "rescue")
-    pieces = [score.compile_piece(n) for n in names]
-    binary = B.build(tmp_path, pieces, stingers=("catch", "rescue"), resume="ingame")
-    model = B.BankModel.of(pieces, stingers=("catch", "rescue"), resume="ingame")
+    """Sections and stingers (none in the game now; the bank keeps them), the 6502 as
+    BankModel, register for register, every tick: the sections followed by others at random
+    (never the same twice running), a layer switched on and off; a catch cutting in (fading
+    out, then it at its own tempo, fast or not), a rescue cutting the catch, and at the
+    stinger's end a section; the board's frequencies kept across every join."""
+    p = synthetic()
+    pieces = [p["sections"], p["catch"], p["rescue"]]
+    binary = B.build(tmp_path, pieces, stingers=("catch", "rescue"), resume="sections")
+    model = B.BankModel.of(pieces, stingers=("catch", "rescue"), resume="sections")
     cpu, board = host(binary)
-    cpu.call(B.ENTRIES["m5_start"], x=1)
-    model.play(1)
+    cpu.call(B.ENTRIES["m5_start"], x=0)
+    model.play(0)
     want = bytearray(board.registers())
-    sections, stings = [], {700: 3, 1500: 3, 1560: 4}
+    played, stings = [], {700: 1, 1500: 1, 1560: 2}
     for tick in range(4000):
         on = 1 if 300 <= tick < 1300 or 2500 <= tick < 2600 else 0
         if tick in stings:
@@ -191,50 +202,72 @@ def test_the_bank_as_its_model(tmp_path):
         model_registers(want, model.tick(on, on))
         assert board.registers() == bytes(want), f"tick {tick}"
         assert cpu.mem[binary.symbols["m5_part"]] == model.part
-        if not sections or sections[-1] != model.part:
-            sections.append(model.part)
-    labels = [model.parts[k].label for k in sections]
+        if not played or played[-1] != model.part:
+            played.append(model.part)
+    labels = [model.parts[k].label for k in played]
     assert labels.count("catch") == 2 and labels.count("rescue") == 1, labels
     k = labels.index("rescue")
-    assert labels[k - 1] == "catch" and labels[k + 1].startswith("ingame"), labels   # (the catch cut)
-    played = [k for k in sections if model.parts[k].group_count > 1]
-    assert len(set(played)) >= 3 and all(a != b for a, b in zip(played, played[1:])), labels
+    assert labels[k - 1] == "catch" and labels[k + 1].startswith("sections"), labels   # (the catch cut)
+    sections = [k for k in played if model.parts[k].group_count > 1]
+    assert len(set(sections)) == 3 and all(a != b for a, b in zip(sections, sections[1:])), labels
 
 
-def throb_of(ingame) -> "B.Throb":
-    """The game's throb: channel 16, borrowing driveH's channel (sharp) and alarm's (low)."""
-    from phgame.m5 import music5000 as M5
-    names = ingame.voice_names
-    return B.Throb(15, names.index("driveH"), names.index("alarm"), M5.WAVE_NUMBERS["moan"])
+def closeness(tick: int) -> int:
+    """An approach to a mothership and the retreat: far, rising to overhead, falling away."""
+    if tick < 100:
+        return 0
+    if tick < 1100:
+        return min(63, (tick - 100) // 8)
+    return max(0, 63 - (tick - 1100) // 6)
 
 
 def test_the_throb_as_its_model(tmp_path):
-    """The motherships' throb (channel 16) as the closeness rises to overhead and falls away, a
-    catch meanwhile: the 6502 as BankModel, register for register, every tick; the music ducked;
-    from 60% close, driveH's and alarm's channels borrowed (their voices' writes to the
-    alternate bank, unheard) and, as it falls back, given back their own wave, pan and pitch."""
+    """The game's bank (the title, flight's silence, the battle's) and its throb on channels 16,
+    14 and 15, its own, as the closeness rises to overhead and falls away: the 6502 as
+    BankModel, register for register, every tick; the two extra channels silent below 60% close
+    and in from there; all three silent again, far."""
+    from phgame.hwdiscs import MUSIC_PIECES, music_throb
     from phgame.m5 import score
-    names = ("title", "ingame", "battle", "catch", "rescue")
-    pieces = [score.compile_piece(n) for n in names]
-    throb = throb_of(pieces[1])
-    binary = B.build(tmp_path, pieces, stingers=("catch", "rescue"), resume="ingame", throb=throb)
-    model = B.BankModel.of(pieces, stingers=("catch", "rescue"), resume="ingame", throb=throb)
+    pieces = [score.silence(n) if n == "flight" else score.compile_piece(n) for n in MUSIC_PIECES]
+    throb = music_throb()
+    binary = B.build(tmp_path, pieces, throb=throb)
+    model = B.BankModel.of(pieces, throb=throb)
     cpu, board = host(binary)
     cpu.call(B.ENTRIES["m5_start"], x=1)
     model.play(1)
     want = bytearray(board.registers())
-    loudest, borrowed = 0, set()
+    loudest, extra = 0, {}
     for tick in range(2200):
-        near = 0 if tick < 100 else min(63, (tick - 100) // 8) if tick < 1100 else max(0, 63 - (tick - 1100) // 6)
-        if tick == 900:
-            cpu.call(B.ENTRIES["m5_sting"], x=3)
-            model.sting(3)
-        cpu.call(B.ENTRIES["m5_tick"], a=0, y=0, x=near)
+        near = closeness(tick)
+        cpu.call(B.ENTRIES["m5_tick"], x=near)
         model_registers(want, model.tick(0, 0, near))
         assert board.registers() == bytes(want), f"tick {tick} (near {near})"
-        loudest = max(loudest, board.registers()[0x60 + 15])
-        if model.borrowed:
-            borrowed.add(tick)
-    assert loudest > 0x70 and borrowed and max(borrowed) < 2100
-    assert board.registers()[0x60 + 15] == 0                                    # (silent again, far)
-    assert cpu.mem[binary.symbols["voice_port"] + throb.sharp] == throb.sharp   # (given back)
+        regs = board.registers()
+        loudest = max(loudest, regs[0x60 + 15])
+        extra[near] = max(extra.get(near, 0), regs[0x60 + throb.sharp], regs[0x60 + throb.low])
+    assert loudest > 0x70
+    assert max(v for k, v in extra.items() if k <= 37) == 0 and extra[63] > 0x60   # (from 60% close)
+    assert max(board.registers()[0x60 + c] for c in (15, throb.sharp, throb.low)) == 0   # (far: silent)
+
+
+def test_the_borrowed_throb_as_its_model(tmp_path):
+    """The throb borrowing two channels from music playing (not the game's now: the player
+    keeps it): their voices' writes to the alternate bank while borrowed, unheard; given back,
+    their wave, pan and pitch written again; the music ducked meanwhile."""
+    looped = synthetic()["looped"]
+    throb = B.Throb(15, 0, 1, M.WAVE_NUMBERS["sine"])
+    binary = B.build(tmp_path, [looped], throb=throb)
+    model = B.BankModel.of([looped], throb=throb)
+    cpu, board = host(binary)
+    cpu.call(B.ENTRIES["m5_start"], x=0)
+    model.play(0)
+    want = bytearray(board.registers())
+    borrowed = []
+    for tick in range(2200):
+        near = closeness(tick)
+        cpu.call(B.ENTRIES["m5_tick"], x=near)
+        model_registers(want, model.tick(0, 0, near))
+        assert board.registers() == bytes(want), f"tick {tick} (near {near})"
+        borrowed.append(model.borrowed)
+    assert any(borrowed) and not borrowed[-1]
+    assert cpu.mem[binary.symbols["voice_port"]] == 0                          # (given back)

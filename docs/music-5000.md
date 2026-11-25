@@ -1,10 +1,11 @@
 # A Music 5000 score
 
-Status, 25 November 2026: built and tested, the player, the compiler, and all three pieces in
-the game: 0 the title's, while the game loads and on the screens between games; 1 the in-game
-piece, its attack layer and tempo following the action; 2 the battle's, from the planet lost.
-To come: the player's extensions (legato, portamento, markers, SN drums), echo tails across a
-loop, and the composer's revisions after play.
+Status, 25 November 2026, after the user played it: the Music 5000 plays the title's piece
+(while the game loads and between games) and the battle's (in space, undisturbed); in flight no
+music (the user: distracting, too melancholy), the board the effects': the motherships' throb,
+and (to come) the carrier whine. The in-game piece, its sections and attack layer, and the catch
+and rescue stingers (Planetoid's own SN sounds for those are iconic) are gone from the game; the
+player and bank keep layers, the fast tempo, sections and stingers, tested on synthetic pieces.
 
 Planetoid Horizons will play a score on the Hybrid Music 5000 (sold by Acorn as the
 Music 500), a 16-channel wavetable synthesiser on the 1 MHz bus. The SN76489 keeps
@@ -185,3 +186,8 @@ its MIT notice and credited. In outline:
   alternate register bank (each channel's writes through its port, voice_port: its own column, or
   + &80), unheard without modulation; given back, its voice's wave, pan and pitch are written
   again. The closeness 1.5 R and 0.5 R are a first guess, to tune by ear.
+- **Flight is the effects'** (after play). Piece 1 is no music (score.silence: one voice resting,
+  looped, so the bank ticks on); the throb has channels 16, 14 and 15 of its own (bank.Throb
+  dedicated: no borrowing, no duck; the extra two silent below 60% close). The ARM sends only
+  the piece (flight's or, from the planet lost, the battle's) and the closeness; the encounter
+  hold and the stinger flags are gone. No throb in space (the user): the battle's music at full.

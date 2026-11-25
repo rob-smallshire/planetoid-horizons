@@ -574,41 +574,6 @@ def test_smart_bomb():
     assert g.bombs == 1
 
 
-def test_the_music_attack():
-    """The music's attack (docs/music-5000.md): held ENCOUNTER_HOLD frames (4 s) from an
-    encounter, the ship flying: a raider within SMART_RANGE (not one farther, nor one carrying
-    a human far off), a baiter anywhere, a bullet near; then a frame less each frame. The music
-    byte: the in-game piece, with the attack while held; the battle's once the planet is lost."""
-    from phgame import flight_ref as F
-    from phgame.radial_ref import radius
-    rad, w = world()
-    g = GR.new_game(w)
-    GR.start_level(g, w, 4)
-    s = F.Ship.start(alt=1.25)
-    g.invuln = 0
-    ground = radius(rad, F.hi(s.u))
-    for r in g.raiders:
-        r.state = GR.FREE
-    far = g.raiders[0]
-    far.state, far.d, far.alt = GR.PATROL, ahead_dir(s, 1.0 / 1.25), s.alt
-    GR.game_frame(g, w, s, ground, 0)
-    assert g.encounter == 0 and GR.music_byte(g) == GR.MUSIC_INGAME
-    near = g.raiders[1]
-    near.state, near.d, near.alt = GR.PATROL, ahead_dir(s, 0.3 / 1.25), s.alt
-    GR.game_frame(g, w, s, ground, 0)
-    assert g.encounter == GR.ENCOUNTER_HOLD == 50
-    assert GR.music_byte(g) == GR.MUSIC_INGAME | GR.MUSIC_ATTACK
-    near.state = GR.FREE
-    for _ in range(10):
-        GR.game_frame(g, w, s, ground, 0)
-    assert g.encounter == GR.ENCOUNTER_HOLD - 10
-    assert GR.launch_foe(g, GR.BAITER, *on_beam(s, 1.9)) >= 0          # (a baiter, wherever)
-    GR.game_frame(g, w, s, ground, 0)
-    assert g.encounter == GR.ENCOUNTER_HOLD
-    g.phase = GR.BEAMS
-    assert GR.music_byte(g) == GR.MUSIC_BATTLE
-
-
 def test_the_motherships_closeness():
     """The nearest present mothership's closeness (game_ref.near_of: the throb's): 0 from
     NEAR_FAR (1.5 R) on, 63 within NEAR_CLOSE (0.5 R), smoothstepped between, rising as the ship

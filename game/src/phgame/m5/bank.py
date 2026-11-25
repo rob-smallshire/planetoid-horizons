@@ -49,12 +49,13 @@ CUT_STEP = 43                       # steps quieter each (after 3 of them: 129, 
 class Throb:
     """The motherships' throb (the composer's throb3, labs/score/mothership_bench.py): channel
     `channel` driven each tick from the nearest mothership's closeness k (0-63, game_ref.near_of);
-    near, two more, borrowed from the music (sharp: +4 cents, pan 11; low: an octave down, pan 15);
-    the music ducked meanwhile."""
+    near, two more (sharp: +4 cents, pan 11; low: an octave down, pan 15). Dedicated, those are
+    its own (silent but near); else borrowed from the music, which is ducked meanwhile."""
     channel: int
     sharp: int
     low: int
     wave: int                       # its wave's number (the orchestra's moan)
+    dedicated: bool = False         # its three channels its own: no borrowing, no duck
 
 
 def smoothstep(x: float) -> float:
@@ -62,7 +63,7 @@ def smoothstep(x: float) -> float:
     return x * x * (3 - 2 * x)
 
 
-def throb_tables() -> dict[str, list[int]]:
+def throb_tables(dedicated: bool = False) -> dict[str, list[int]]:
     """By closeness k (c = k / 63): the frequencies (A1 rising a fifth: 55 2^(7c/12) Hz; +4 cents;
     an octave down), the level (0 at c 0.01 or less, else 84 to 128), the tremolo's phase step
     (1 to 6 Hz, 65536ths of a cycle a tick), the borrowed channels' drop below it (255: none
@@ -80,7 +81,7 @@ def throb_tables() -> dict[str, list[int]]:
         t["rate"].append(round(65536 * (1 + 5 * c) / 50))
         extra = smoothstep((c - 0.6) / 0.4)
         t["drop"].append(255 if extra <= 0 else round(40 * (1 - extra)))
-        t["duck"].append(round(64 * c * c))
+        t["duck"].append(0 if dedicated else round(64 * c * c))
     t["dip"] = [round(22 * (0.5 - 0.5 * math.cos(2 * math.pi * i / 64))) for i in range(64)]
     return t
 
@@ -89,7 +90,7 @@ def throb_source(throb: Throb | None) -> list[str]:
     """The throb's code (BankModel.throb_tick, in 6502) and tables; without one, none."""
     if throb is None:
         return [".m5_throb", "    RTS", ".throb_duck", "    EQUB " + ", ".join(["0"] * 64)]
-    t = throb_tables()
+    t = throb_tables(throb.dedicated)
 
     def table(label, values):
         return [f".{label}"] + ["    EQUB " + ", ".join(str(v) for v in values[i:i + 16]) for i in range(0, len(values), 16)]
@@ -121,8 +122,9 @@ def throb_source(throb: Throb | None) -> list[str]:
         "    LDA #0",
         ".m5_th_b",
         "    STA m5_amp",
-        f"    LDA #{S_ | 0x80} : STA voice_port + {S_}",
-        f"    LDA #{L | 0x80} : STA voice_port + {L}",
+        *([] if throb.dedicated else [f"    LDA #{S_ | 0x80} : STA voice_port + {S_}",
+                                      f"    LDA #{L | 0x80} : STA voice_port + {L}"]),
+        ".m5_th_extra",
         f"    LDA throb_fs_low,Y : STA FREQ_LOW + {S_}",
         f"    LDA throb_fs_middle,Y : STA FREQ_MIDDLE + {S_}",
         f"    LDA throb_fs_high,Y : STA FREQ_HIGH + {S_}",
@@ -138,10 +140,12 @@ def throb_source(throb: Throb | None) -> list[str]:
         "    LDA #1 : STA m5_borrowed",
         "    JMP m5_th_end",
         ".m5_th_unborrow",
-        "    LDA m5_borrowed : BEQ m5_th_end",
-        "    LDA #0 : STA m5_borrowed",
-        f"    LDX #{S_} : JSR m5_give_back",
-        f"    LDX #{L} : JSR m5_give_back",
+        *(["    LDA #0 : STA m5_amp           \\ (dedicated: the two silent, but near)",
+           "    JMP m5_th_extra"] if throb.dedicated else
+          ["    LDA m5_borrowed : BEQ m5_th_end",
+           "    LDA #0 : STA m5_borrowed",
+           f"    LDX #{S_} : JSR m5_give_back",
+           f"    LDX #{L} : JSR m5_give_back"]),
         ".m5_th_end",
         "    LDA m5_near : BEQ m5_th_off",
         "    LDA #1",
@@ -179,7 +183,8 @@ class Part:
     following: int                  # a part's index, or NEXT_*
     group_first: int                # its group (a piece of sections' sections; else itself)
     group_count: int
-    fastable: int                   # 1: x1.5 while the game has it fast (0: a stinger)
+    fastable: int                   # 1: x1.5 while the game has it fast (0: a stinger, or a step
+                                    # x1.5 shorter than a tick)
 
 
 def parts_of(pieces, stingers=(), resume: str | None = None) -> tuple[list[Part], list[int], int]:
@@ -201,7 +206,9 @@ def parts_of(pieces, stingers=(), resume: str | None = None) -> tuple[list[Part]
                 last = k + 1 == len(chain)
                 following = (NEXT_RESUME if name in stingers else NEXT_END) if last else len(parts) + 1
                 group = (len(parts), 1)
-            parts.append(Part(label, part, layers, following, *group, 0 if name in stingers else 1))
+            tempo = part.steps_per_tick
+            fastable = 0 if name in stingers or tempo + (tempo >> 1) >= 65536 else 1   # (x1.5 in 16 bits)
+            parts.append(Part(label, part, layers, following, *group, fastable))
     assert len(parts) < NEXT_RESUME
     return parts, first, names.index(resume) if resume else 0
 
@@ -452,7 +459,8 @@ class BankModel:
     @classmethod
     def of(cls, pieces, stingers=(), resume: str | None = None, throb: Throb | None = None) -> "BankModel":
         parts, first, resume_number = parts_of(pieces, stingers, resume)
-        return cls(parts, first, resume_number, throb=throb)
+        return cls(parts, first, resume_number, throb=throb,
+                   tables=throb_tables(throb is not None and throb.dedicated))
 
     def set_part(self, part: int) -> None:
         self.part = part
@@ -539,12 +547,13 @@ class BankModel:
         if amp:
             amp = max(0, amp - t["dip"][self.phase >> 10])
         writes = channel(th.channel, t["f"][near], amp, 13)
-        if t["drop"][near] != 255:
-            amp2 = max(0, amp - t["drop"][near])
-            self.player.ports[th.sharp] = th.sharp | 0x80
-            self.player.ports[th.low] = th.low | 0x80
+        if t["drop"][near] != 255 or th.dedicated:
+            amp2 = max(0, amp - t["drop"][near]) if t["drop"][near] != 255 else 0
+            if not th.dedicated:
+                self.player.ports[th.sharp] = th.sharp | 0x80
+                self.player.ports[th.low] = th.low | 0x80
             writes += channel(th.sharp, t["fs"][near], amp2, 11) + channel(th.low, t["fl"][near], amp2, 15)
-            self.borrowed = 1
+            self.borrowed = int(not th.dedicated) or self.borrowed
         elif self.borrowed:
             self.borrowed = 0
             writes += self.player.given_back(th.sharp) + self.player.given_back(th.low)

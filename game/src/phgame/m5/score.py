@@ -499,6 +499,15 @@ class Compiled:
     voice_names: list[str] = field(default_factory=list)     # its voices', in channel order
 
 
+def silence(name: str) -> Compiled:
+    """A piece of no music: one voice resting, looped (so the bank ticks on, for the throb, and a
+    stinger has a piece to give way to)."""
+    steps = 96
+    piece = sequencer.encode([[("rest", steps)]], sequencer.conductor_events([(0, 0)], steps), 1.25,
+                             ending=sequencer.LOOP)
+    return Compiled(name, [piece], True)
+
+
 def orchestra(orchestra_filepath: Path | None = None, piece_filepath: Path | None = None):
     """The waves and instruments (orchestra.m5's), as parse_files reads them."""
     orchestra_filepath = orchestra_filepath or SCORE_DIRPATH / "orchestra.m5"

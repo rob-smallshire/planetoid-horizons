@@ -19,8 +19,7 @@ from .packing import packed_program
 GAME_DIRPATH = Path(__file__).resolve().parents[2]
 HW_DIRPATH = GAME_DIRPATH / "build" / "hw"
 MUSIC_BANK = 6                  # the music bank's sideways RAM bank (host/music.asm, phgame.m5.bank)
-MUSIC_PIECES = ("title", "ingame", "battle", "catch", "rescue")     # its pieces, numbered in order
-MUSIC_STINGERS = ("catch", "rescue")     # cutting in, then a fresh section of the in-game piece
+MUSIC_PIECES = ("title", "flight", "battle")     # its pieces, numbered in order (flight's: none)
 
 
 def hello_aes(out_dirpath: Path = HW_DIRPATH) -> Path:
@@ -252,16 +251,20 @@ def sprite_files() -> list[DiscFile]:
 def music_file(out_dirpath: Path) -> DiscFile:
     """MUSIC: the music bank (phgame.m5.bank): the Music 5000 player and the score's pieces,
     compiled from game/data/score (phgame.m5.score; the composer's labs/score, pinned): 0 the
-    title, 1 the in-game piece (sections, chosen at random), 2 the battle's, 3 and 4 the catch
-    and rescue stingers; and the motherships' throb (channel 16, borrowing driveH's and alarm's
-    near). *SRLOADed first, into MUSIC_BANK; HFRAME's install starts the title."""
+    title, 1 flight's (none: score.silence), 2 the battle's; and the motherships' throb
+    (music_throb). *SRLOADed first, into MUSIC_BANK;
+    HFRAME's install starts the title."""
     from .m5 import bank, music5000, score
-    pieces = [score.compile_piece(name) for name in MUSIC_PIECES]
-    ingame = pieces[MUSIC_PIECES.index("ingame")]
-    throb = bank.Throb(15, ingame.voice_names.index("driveH"), ingame.voice_names.index("alarm"),
-                       music5000.WAVE_NUMBERS["moan"])
-    b = bank.build(out_dirpath, pieces, stingers=MUSIC_STINGERS, resume="ingame", throb=throb)
+    pieces = [score.silence(name) if name == "flight" else score.compile_piece(name) for name in MUSIC_PIECES]
+    b = bank.build(out_dirpath, pieces, throb=music_throb())
     return DiscFile("MUSIC", b.data, 0xFFFF8000, 0xFFFF8000)
+
+
+def music_throb():
+    """The motherships' throb on channels 16 (its own), 14 (+4 cents) and 15 (an octave down):
+    in flight the board is the effects' (the user dropped the in-game music), so its own."""
+    from .m5 import bank, music5000
+    return bank.Throb(15, 13, 14, music5000.WAVE_NUMBERS["moan"], dedicated=True)
 
 
 def sprite_loads() -> list[str]:

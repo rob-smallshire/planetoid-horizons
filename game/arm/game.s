@@ -97,14 +97,6 @@
         ldmfd   r13!, {r0}
         .endm
 
-        .macro  sting n                 @ this frame's stinger (game_ref.music_byte)
-        stmfd   r13!, {r0}
-        ldr     r0, [r12, #G_STING]
-        orr     r0, r0, #\n
-        str     r0, [r12, #G_STING]
-        ldmfd   r13!, {r0}
-        .endm
-
         .macro  qmul rd, ra, rb, t1, t2
         add     \t1, \ra, \rb
         sub     \t2, \ra, \rb
@@ -147,8 +139,6 @@ game_frame:
         moveq   r1, #1 << SND_START
         movne   r1, #0
         str     r1, [r12, #G_SOUNDS]
-        mov     r1, #0                  @ (and no stinger yet)
-        str     r1, [r12, #G_STING]
         ldr     r0, [r12, #G_FRAME3]
         add     r0, r0, #1
         cmp     r0, #GROUND_EVERY
@@ -353,81 +343,10 @@ wf_next:
         ldmfd   r13!, {r10, r12, pc}
         .ltorg
 
-@ The music's attack (game_ref.music_frame): held ENCOUNTER_HOLD frames from an
-@ encounter, the ship flying: a raider, a foe, a mine or a bullet within
-@ SMART_RANGE of it (sb_near, as a smart bomb's), or a baiter or a swarmer
-@ about; else a frame less. Corrupts R0-R10.
+@ The nearest mothership's closeness, for its throb (game_ref.music_frame).
+@ Corrupts R0-R10.
 music_frame:
-        stmfd   r13!, {r14}
-        bl      near_frame
-        ldr     r9, =gv
-        ldr     r9, [r9, #GV_FLIGHT]
-        cmp     r9, #0
-        beq     mf_less
-        bl      flying
-        bne     mf_less
-        bl      ship_point
-        ldr     r0, =sbv
-        stmia   r0, {r4, r5, r6}
-        add     r9, r12, #G_RAIDERS     @ the raiders
-        mov     r8, #MAX_RAIDERS
-1:      ldr     r0, [r9, #R_STATE]
-        cmp     r0, #FREE
-        beq     2f
-        bl      game_position
-        bl      sb_near
-        beq     mf_held
-2:      add     r9, r9, #RAIDER_BYTES
-        subs    r8, r8, #1
-        bne     1b
-        add     r9, r12, #G_FOES        @ the foes
-        mov     r8, #MAX_FOES
-3:      ldr     r0, [r9]                @ (its kind: 0, none)
-        cmp     r0, #BAITER
-        cmpne   r0, #SWARMER
-        beq     mf_held
-        cmp     r0, #0
-        beq     4f
-        bl      foe_position
-        bl      sb_near
-        beq     mf_held
-4:      add     r9, r9, #FOE_BYTES
-        subs    r8, r8, #1
-        bne     3b
-        add     r10, r12, #G_MINES      @ the mines
-        mov     r8, #MAX_MINES
-5:      ldr     r0, [r10, #12]
-        cmp     r0, #0
-        beq     6f
-        ldmia   r10, {r4, r5, r6}
-        bl      sb_near
-        beq     mf_held
-6:      add     r10, r10, #MINE_BYTES
-        subs    r8, r8, #1
-        bne     5b
-        add     r10, r12, #G_SHOTS      @ the bullets (sixteenths of world units)
-        mov     r8, #MAX_SHOTS
-7:      ldr     r0, [r10, #24]
-        cmp     r0, #0
-        beq     8f
-        ldmia   r10, {r4, r5, r6}
-        mov     r4, r4, asr #4
-        mov     r5, r5, asr #4
-        mov     r6, r6, asr #4
-        bl      sb_near
-        beq     mf_held
-8:      add     r10, r10, #SHOT_BYTES
-        subs    r8, r8, #1
-        bne     7b
-mf_less:
-        ldr     r0, [r12, #G_ENCOUNTER]
-        subs    r0, r0, #1
-        strge   r0, [r12, #G_ENCOUNTER]
-        ldmfd   r13!, {pc}
-mf_held:
-        mov     r0, #ENCOUNTER_HOLD
-        str     r0, [r12, #G_ENCOUNTER]
-        ldmfd   r13!, {pc}
+        b       near_frame
 
 @ The nearest present mothership's closeness to the ship (game_ref.near_of),
 @ into G_NEAR: 0 (NEAR_FAR or farther) to 63 (NEAR_CLOSE or nearer),
@@ -611,7 +530,6 @@ sf_nofire:
         add     r1, r1, #1
         str     r1, [r12, #G_SAVED]
         sound   SND_LANDED
-        sting   MUSIC_RESCUE
         stmfd   r13!, {r0, r3}          @ its 500
         mov     r0, r2
         mov     r1, #P500
@@ -1927,7 +1845,6 @@ human_reeled:
         add     r0, r0, #SCORE_CAUGHT
         str     r0, [r12, #G_SCORE]
         sound   SND_CAUGHT
-        sting   MUSIC_CATCH
         mov     r0, r10                 @ its 500
         mov     r1, #P500
         bl      popup

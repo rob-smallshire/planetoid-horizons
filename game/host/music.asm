@@ -29,14 +29,8 @@ M5_TICK   = &8003
 M5_SILENCE = &8006
 M5_PLAY   = &8009
 M5_MARK   = &800C       \ its mark (phgame.m5.bank.MARK)
-M5_STING  = &8010
 M5_ZP     = &50         \ its zero page, 4 bytes (phgame.m5.bank.M5_ZP), borrowed
 MUSIC_STOP = &FE
-MUSIC_ATTACK_BIT = 4    \ (game_ref.MUSIC_ATTACK)
-MUSIC_CATCH_BIT = 8     \ (game_ref.MUSIC_CATCH, MUSIC_RESCUE)
-MUSIC_RESCUE_BIT = 16
-CATCH     = 3           \ the stingers' pieces (phgame.hwdiscs.MUSIC_PIECES)
-RESCUE    = 4
 
 .music_install
         LDA EVNTV+1 : CMP #HI(music_event) : BNE mi1     \ already? (a second *RUN)
@@ -83,14 +77,11 @@ RESCUE    = 4
         JMP me_out
 .me0    JSR M5_PLAY                                      \ a piece started
         LDA #1 : STA music_playing
-.me1    LDX music_sting : BMI me2                        \ a stinger: the music cut to it
-        LDA #&FF : STA music_sting
-        JSR M5_STING
-.me2    LDA music_playing : BEQ me_out
+.me1    LDA music_playing : BEQ me_out
         LDA sound_on : AND music_on : BEQ me_quiet
         LDA #0 : STA music_quiet
-        LDA music_layers : LDY music_fast : LDX music_near
-        JSR M5_TICK
+        LDA #0 : TAY : LDX music_near                   \ (no layers, not fast: the throb's
+        JSR M5_TICK                                     \ closeness)
         JMP me_out
 .me_quiet
         LDA music_quiet : BNE me_out                     \ (silenced already)
@@ -117,18 +108,7 @@ RESCUE    = 4
 .m5_zp_kept     EQUD 0
 
 .music_state                    \ A = the game's music byte (a MUSIC line, each frame): the piece
-        TAX                     \ (1 in-game, 2 the battle's) asked for if it changed; the attack
-        AND #MUSIC_ATTACK_BIT   \ layer, and the tempo x1.5, while its bit is set
-        BEQ ms0
-        LDA #1
-.ms0    STA music_layers
-        STA music_fast
-        TXA : AND #MUSIC_RESCUE_BIT : BEQ ms2            \ a stinger (the rescue's first)
-        LDA #RESCUE : STA music_sting
-        BNE ms3                                          \ (always)
-.ms2    TXA : AND #MUSIC_CATCH_BIT : BEQ ms3
-        LDA #CATCH : STA music_sting
-.ms3    TXA : AND #3
+        AND #3                  \ (1 flight's, none; 2 the battle's) asked for if it changed
         CMP music_piece : BEQ ms1
         STA music_piece
         STA music_request
@@ -138,10 +118,7 @@ RESCUE    = 4
 .m5_mark        EQUS "M5PH"
 .music_request  EQUB &FF
 .music_piece    EQUB 0          \ the piece last asked for (&FF: none yet)
-.music_sting    EQUB &FF        \ a stinger asked for (&FF: none)
 .music_near     EQUB 0          \ the nearest mothership's closeness (0-63): its throb
-.music_layers   EQUB 0          \ the layers on (bit k - 1: layer k), as the game has them
-.music_fast     EQUB 0          \ 1: the tempo x1.5
 .music_playing  EQUB 0
 .music_quiet    EQUB 0          \ silenced while the sound or the music is off
 .music_ticks    EQUW 0          \ vsync events seen

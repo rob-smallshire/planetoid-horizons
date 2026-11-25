@@ -2090,8 +2090,9 @@ k_done: ldmfd   r13!, {pc}
 @ the background (white for the death's first frame and a smart bomb's flash), the ship's hull (red and
 @ white by turns while it flashes), the shrapnel's metal (red from SHRAP_RED),
 @ the terrain (the level's land colour: game_ref.land_colour);
-@ then the music's state (x0 MUSIC, game_ref.music_byte: the in-game piece, or
-@ the battle's from the planet lost; the attack while held); then the frame's
+@ then the music's state (x0 MUSIC, game_ref.music_byte: flight's piece, none,
+@ or the battle's from the planet lost; x1 the nearest mothership's closeness,
+@ its throb's); then the frame's
 @ sounds (x0 SOUND, the sound's number, lowest first:
 @ objects_ref.sound_lines); then the lines' count. The lines before are cut to
 @ leave them room in the frame's 254 (objects_ref.fit). Corrupts R0-R3.
@@ -2159,16 +2160,10 @@ palette_lines:
 7:      ldr     r0, =PALETTE | (TERRAIN << 8)
         orr     r0, r0, r1, lsl #16
         bl      emit_line
-        ldr     r1, [r8, #G_PHASE]      @ the music's state
-        cmp     r1, #BEAMS
+        ldr     r1, [r8, #G_PHASE]      @ the music's piece: flight's (none), or the
+        cmp     r1, #BEAMS              @ battle's from the planet lost
         movge   r1, #MUSIC_BATTLE
-        bge     8f
-        ldr     r1, [r8, #G_ENCOUNTER]
-        cmp     r1, #0
-        movgt   r1, #MUSIC_INGAME | MUSIC_ATTACK
-        movle   r1, #MUSIC_INGAME
-8:      ldr     r0, [r8, #G_STING]      @ (and this frame's stingers)
-        orr     r1, r1, r0
+        movlt   r1, #MUSIC_FLIGHT
         mov     r0, #MUSIC
         orr     r0, r0, r1, lsl #8
         ldr     r1, [r8, #G_NEAR]       @ (x1: the nearest mothership's closeness)
