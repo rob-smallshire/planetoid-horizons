@@ -139,7 +139,7 @@ def test_the_title_plays_as_its_model(tmp_path):
 def test_the_attack_layer_and_tempo_as_the_model(tmp_path):
     """The in-game piece (its attack layer, voices 11-16), the layer and the fast tempo (x1.5)
     switched as the game would: off, on (fast), off again, on, at odd ticks; the 6502's
-    registers after every tick as the model's (sequencer.Layers): the layer fading in in 4 ticks
+    registers after every tick as the model's (BankModel): the layer fading in in 4 ticks
     and out over 273, the clock faster while fast."""
     from phgame.m5 import score
     ingame = score.compile_piece("ingame")
@@ -148,14 +148,50 @@ def test_the_attack_layer_and_tempo_as_the_model(tmp_path):
     cpu, board = host(binary)
     cpu.call(B.ENTRIES["m5_start"], x=0)
     want = bytearray(board.registers())
-    player = S.SequencePlayer(ingame.parts[0], voice_layers=ingame.voice_layers)
-    layers = S.Layers()
+    model = B.BankModel.of([ingame])
+    model.play(0)
     schedule = [(0, 0), (101, 1), (403, 0), (811, 1), (900, 0)]
     heard = []
     for tick in range(1300):
         on = next(o for t, o in reversed(schedule) if tick >= t)
         cpu.call(B.ENTRIES["m5_tick"], a=on, y=on)
-        model_registers(want, layers.tick(player, on, bool(on)))
+        model_registers(want, model.tick(on, on))
         assert board.registers() == bytes(want), f"tick {tick}"
         heard.append(max(board.registers()[0x60 + 10:0x60 + 16]))
     assert max(heard[:100]) == 0 and max(heard[110:400]) > 0 and max(heard[700:811]) == 0
+
+
+def test_the_bank_as_its_model(tmp_path):
+    """The game's five pieces in one bank (title, in-game, battle; the catch and rescue
+    stingers), the 6502 as BankModel, register for register, every tick: the in-game piece's
+    sections followed by others at random (never the same twice running), its attack switched
+    on and off; a catch cutting in (fading out, then it at its own tempo, fast or not), a rescue
+    cutting the catch, and at the stinger's end a fresh section; the board's frequencies kept
+    across every join."""
+    from phgame.m5 import score
+    names = ("title", "ingame", "battle", "catch", "rescue")
+    pieces = [score.compile_piece(n) for n in names]
+    binary = B.build(tmp_path, pieces, stingers=("catch", "rescue"), resume="ingame")
+    model = B.BankModel.of(pieces, stingers=("catch", "rescue"), resume="ingame")
+    cpu, board = host(binary)
+    cpu.call(B.ENTRIES["m5_start"], x=1)
+    model.play(1)
+    want = bytearray(board.registers())
+    sections, stings = [], {700: 3, 1500: 3, 1560: 4}
+    for tick in range(4000):
+        on = 1 if 300 <= tick < 1300 or 2500 <= tick < 2600 else 0
+        if tick in stings:
+            cpu.call(B.ENTRIES["m5_sting"], x=stings[tick])
+            model.sting(stings[tick])
+        cpu.call(B.ENTRIES["m5_tick"], a=on, y=on)
+        model_registers(want, model.tick(on, on))
+        assert board.registers() == bytes(want), f"tick {tick}"
+        assert cpu.mem[binary.symbols["m5_part"]] == model.part
+        if not sections or sections[-1] != model.part:
+            sections.append(model.part)
+    labels = [model.parts[k].label for k in sections]
+    assert labels.count("catch") == 2 and labels.count("rescue") == 1, labels
+    k = labels.index("rescue")
+    assert labels[k - 1] == "catch" and labels[k + 1].startswith("ingame"), labels   # (the catch cut)
+    played = [k for k in sections if model.parts[k].group_count > 1]
+    assert len(set(played)) >= 3 and all(a != b for a, b in zip(played, played[1:])), labels

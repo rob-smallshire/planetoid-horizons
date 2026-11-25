@@ -165,3 +165,12 @@ its MIT notice and credited. In outline:
   from the planet lost, the battle's; the attack bit while held); the host asks for the piece if it
   changed, and sets the attack layer on and the tempo x1.5 while the bit is set: the layer fades in
   in 4 ticks and out over 273, the tempo changes at once.
+- **Sections and stingers** (the score at 4f733cd). The in-game piece is five sections (drift, tune,
+  descent, orbit, quiet), each its own played-once part; one over, the bank starts another of them
+  at random (rng = 5 rng + 1, its top four bits; never the same twice running). A human caught or
+  brought home by the ship (not one landing by itself: game_ref.music_byte's MUSIC_CATCH,
+  MUSIC_RESCUE, this frame's) asks the host for a stinger: the bank fades the music out over 3
+  ticks (43 steps quieter a tick), then plays it at its own tempo (never x1.5); a rescue during
+  the catch cuts it; at a stinger's end, a random section of the in-game piece from its top.
+  phgame.m5.bank.BankModel is the bank in Python; the tests hold the 6502 to it, register for
+  register, through sections, attacks and stingers.

@@ -2167,7 +2167,9 @@ palette_lines:
         cmp     r1, #0
         movgt   r1, #MUSIC_INGAME | MUSIC_ATTACK
         movle   r1, #MUSIC_INGAME
-8:      mov     r0, #MUSIC
+8:      ldr     r0, [r8, #G_STING]      @ (and this frame's stingers)
+        orr     r1, r1, r0
+        mov     r0, #MUSIC
         orr     r0, r0, r1, lsl #8
         bl      emit_line
         ldr     r3, [r8, #G_SOUNDS]     @ then the frame's sounds, lowest number first

@@ -1,0 +1,20 @@
+# A falling human caught: half-euphoric, and left hanging. A struck bass
+# and an echoed arpeggio at once, and a string-machine chord blooming over
+# them: Fmaj7 with its sharp eleventh (F lydian), bright but unresolved, to
+# be resolved when the human is set down (rescue.m5). About two seconds of
+# notes; played once, cutting in at once.
+
+piece catch: tempo=132 steps=12 time=4/4 level=-4
+voices: p1 p1d=p1(k3 v-2 pR1) p2 p3 p4 vox arp arpE=arp(>6 v-10 pR1) bass bass2=bass(+12 v-8 k2)
+
+pattern C:
+  p1: @bloom pL1 o5 e1 |
+  p2: @bloom pC o5 c1 |
+  p3: @bloom pR2 o4 a1 |
+  p4: @bloom pL2 o4 f1 |
+  vox: @voxpad pC v-4 o5 b1 |
+  arp: @glass pL2 o3 l16 f a >c e g b >c e g b >c e <b4 |
+  bass: @pbass pC o2 f1 |
+  
+order: C | end
+conductor: 1.1:0 1.4:0 2.1:-8

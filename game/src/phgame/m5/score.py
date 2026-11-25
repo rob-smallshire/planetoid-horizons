@@ -99,7 +99,8 @@ class Piece:
     level_db: float = 0.0
     voices: list[VoiceSpec] = field(default_factory=list)
     patterns: dict[str, dict[str, list[str]]] = field(default_factory=dict)
-    order: list[tuple[str, int]] = field(default_factory=list)
+    order: list[tuple[str, int, bool]] = field(default_factory=list)   # (patterns, transpose, a section starts)
+    sections: dict[str, list[tuple[str, int, bool]]] = field(default_factory=dict)
     loop: int | None = None             # the entry looped to (0-based), None: played once
     conductor: list[tuple[str, float]] = field(default_factory=list)
 
@@ -171,6 +172,20 @@ def split_voice_terms(text: str) -> list[str]:
     return terms
 
 
+def order_entries(piece: Piece, text: str, section: bool = False) -> list[tuple[str, int, bool]]:
+    """Order entries: patterns (A, A+5, A,B together) or, outside a section,
+    whole sections, each starting its voices afresh."""
+    out = []
+    for entry in text.split():
+        m = re.fullmatch(r"([\w,]+?)([+-]\d+)?", entry)
+        name, transpose = m.group(1), int(m.group(2) or 0)
+        if not section and name in piece.sections:
+            out += [(n, t + transpose, i == 0) for i, (n, t, _) in enumerate(piece.sections[name])]
+        else:
+            out.append((name, transpose, section and not out))
+    return out
+
+
 def parse_files(orchestra_filepath: Path, piece_filepath: Path):
     waves: dict[str, bytes] = {}
     instruments: dict[str, music5000.Instrument] = {}
@@ -204,11 +219,12 @@ def parse_files(orchestra_filepath: Path, piece_filepath: Path):
                     piece.voices = [parse_voice_spec(t) for t in split_voice_terms(rest)]
                 elif keyword == "pattern":
                     pattern = piece.patterns[rest.rstrip(":").strip()] = {}
+                elif keyword == "section":
+                    name, entries = rest.split(":", 1)
+                    piece.sections[name.strip()] = order_entries(piece, entries, section=True)
                 elif keyword == "order:":
                     entries, _, tail = rest.partition("|")
-                    for entry in entries.split():
-                        m = re.fullmatch(r"([\w,]+?)([+-]\d+)?", entry)
-                        piece.order.append((m.group(1), int(m.group(2) or 0)))
+                    piece.order = order_entries(piece, entries)
                     tail = tail.split()
                     if tail and tail[0] == "loop":
                         piece.loop = int(tail[1]) - 1 if len(tail) > 1 else 0
@@ -401,7 +417,10 @@ def flatten(piece: Piece, instruments) -> tuple[dict[str, list[Sounding]], int]:
     states = {v.name: VoiceState() for v in piece.voices if v.source is None}
     notes: dict[str, list[Sounding]] = {name: [] for name in states}
     time = 0
-    for entry_index, (pattern_name, entry_transpose) in enumerate(piece.order):
+    for entry_index, (pattern_name, entry_transpose, starts_section) in enumerate(piece.order):
+        if starts_section:
+            # The game may jump here from any section: nothing carries over.
+            states = {name: VoiceState() for name in states}
         lengths = {}
         for pattern_name, key, lines in entry_lines(piece, pattern_name):
             m = re.fullmatch(r"(\w+?)([+-]\d+)?", key.strip())
@@ -469,12 +488,14 @@ def conductor_points(piece: Piece, total: int) -> list[tuple[int, float]]:
 @dataclass
 class Compiled:
     """A piece as the player plays it: its parts (the intro, if any, then the looped body or
-    the once-played whole), and whether the last loops."""
+    the once-played whole), and whether the last loops; or, a piece of sections, its sections
+    (each played once, the bank choosing the next: phgame.m5.bank)."""
     name: str
     parts: list[sequencer.Piece]
     loops: bool
     layers: list[str] = field(default_factory=list)     # the game's layers, numbered from 1
     voice_layers: list[int] = field(default_factory=list)   # each voice's (0: always heard)
+    sections: list[str] = field(default_factory=list)   # its parts' names, if it is of sections
 
 
 def orchestra(orchestra_filepath: Path | None = None, piece_filepath: Path | None = None):
@@ -513,6 +534,13 @@ def compile_piece(name: str, orchestra_filepath: Path | None = None) -> Compiled
     if len(layers) > MAX_LAYERS:
         raise ScoreError(f"{len(layers)} layers, but the player has {MAX_LAYERS}")
     voice_layers = [layers.index(v.layer) + 1 if v.layer else 0 for v in piece.voices]
+    if piece.sections:                                 # each section a part, played once, at the
+        parts = []                                     # piece's level (its conductor the sketch's)
+        for section in piece.sections:
+            one = replace(piece, order=piece.sections[section], loop=None, conductor=[])
+            notes, steps = flatten(one, instruments)
+            parts.append(encode_notes(one, notes, steps, sequencer.END))
+        return Compiled(name, parts, False, layers, voice_layers, list(piece.sections))
     if piece.loop is None:
         notes, steps = flatten(piece, instruments)
         return Compiled(name, [encode_notes(piece, notes, steps, sequencer.END)], False, layers, voice_layers)

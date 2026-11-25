@@ -97,6 +97,14 @@
         ldmfd   r13!, {r0}
         .endm
 
+        .macro  sting n                 @ this frame's stinger (game_ref.music_byte)
+        stmfd   r13!, {r0}
+        ldr     r0, [r12, #G_STING]
+        orr     r0, r0, #\n
+        str     r0, [r12, #G_STING]
+        ldmfd   r13!, {r0}
+        .endm
+
         .macro  qmul rd, ra, rb, t1, t2
         add     \t1, \ra, \rb
         sub     \t2, \ra, \rb
@@ -139,6 +147,8 @@ game_frame:
         moveq   r1, #1 << SND_START
         movne   r1, #0
         str     r1, [r12, #G_SOUNDS]
+        mov     r1, #0                  @ (and no stinger yet)
+        str     r1, [r12, #G_STING]
         ldr     r0, [r12, #G_FRAME3]
         add     r0, r0, #1
         cmp     r0, #GROUND_EVERY
@@ -533,6 +543,7 @@ sf_nofire:
         add     r1, r1, #1
         str     r1, [r12, #G_SAVED]
         sound   SND_LANDED
+        sting   MUSIC_RESCUE
         stmfd   r13!, {r0, r3}          @ its 500
         mov     r0, r2
         mov     r1, #P500
@@ -1848,6 +1859,7 @@ human_reeled:
         add     r0, r0, #SCORE_CAUGHT
         str     r0, [r12, #G_SCORE]
         sound   SND_CAUGHT
+        sting   MUSIC_CATCH
         mov     r0, r10                 @ its 500
         mov     r1, #P500
         bl      popup

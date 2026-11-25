@@ -732,30 +732,12 @@ SCALE_TICKS_PER_STEP = 1.25
 
 # (Planetoid Horizons) The game's layers: each a level, steps quieter in 8.8, moving each tick
 # towards silent or full as the game has it off or on (a fade in of LAYER_IN_TICKS, out of about
-# LAYER_OUT_TICKS); and the tempo, the piece's or FAST (x1.5: base + base >> 1). The bank's
-# m5_tick does the same, before the player's tick (phgame.m5.bank).
+# LAYER_OUT_TICKS); and the tempo, the piece's or FAST (x1.5: base + base >> 1): the bank's
+# m5_tick, before the player's tick (phgame.m5.bank, and its BankModel).
 MAX_LAYERS = 3
 LAYER_SILENT = 128 << 8
 LAYER_IN = LAYER_SILENT // 4                # 4 ticks: about a beat's fade in
 LAYER_OUT = 120                             # 273 ticks: about 2 bars at 88 bpm, out
-
-
-@dataclass
-class Layers:
-    """The game's layers and tempo as the bank's m5_tick keeps them."""
-    levels: list[int] = field(default_factory=lambda: [LAYER_SILENT] * MAX_LAYERS)
-
-    def tick(self, player: "SequencePlayer", on: int, fast: bool) -> list[tuple[int, int]]:
-        """A tick: the layers' levels (on: bit k-1 for layer k) and the tempo, then the player's."""
-        base = player.piece.steps_per_tick
-        player.tempo = base + (base >> 1) if fast else base
-        for k in range(MAX_LAYERS):
-            if on >> k & 1:
-                self.levels[k] = max(0, self.levels[k] - LAYER_IN)
-            else:
-                self.levels[k] = min(LAYER_SILENT, self.levels[k] + LAYER_OUT)
-            player.layer_quieter[k + 1] = self.levels[k] >> 8
-        return player.tick()
 
 
 def scale_piece() -> Piece:

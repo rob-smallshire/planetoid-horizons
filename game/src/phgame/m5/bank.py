@@ -1,22 +1,32 @@
 """The music bank: the Music 5000 player (host/music5000.asm), its tables and the pieces,
-assembled for sideways RAM bank MUSIC_BANK at &8000 (docs/music-5000.md).
+assembled for sideways RAM bank MUSIC_BANK at &8000 (docs/music-5000.md); and BankModel, the
+same in Python, the tests' reference for it.
 
 Its entry points are a jump table at the bank's start, so the vsync event's handler in main
-RAM (host/hframe.asm) needs nothing else of it:
+RAM (host/music.asm) needs nothing else of it:
 
     &8000  m5_start   X = a piece's number: clear the board, write the waves, start it
     &8003  m5_tick    A = the layers on (bit k-1: layer k), Y = fast (1: x1.5): a tick (the
-                      vsync event's, 50 a second); a part over, the next started
+                      vsync event's, 50 a second); a part over, its following one started
     &8006  m5_silence every channel to amplitude 0
     &8009  m5_play    X = a piece's number: start it (the board as it is)
     &800C  "M5PH"     its mark, which host/music.asm checks before using the bank
+    &8010  m5_sting   X = a stinger's number: the music cut (CUT_TICKS: fading out, then it)
 
-The player's zero page is M5_ZP (four bytes: zp_ptr, zp_score), used by nothing else; its
-variables are in the bank, so the tick sees them whatever shadow RAM is selected.
+A piece is parts (score.Compiled): an intro and a looped body, or one part; or sections, each
+played once and followed by another of them at random (never the same twice running). A part
+over, its following one: the next of its piece, or a random section of its group, or (a
+stinger's) a random section of the piece it cut (the resumed piece's), or none. A stinger plays
+at its own tempo (not x1.5); the rest x1.5 while the game has it fast.
+
+The player's zero page is M5_ZP (four bytes: zp_ptr, zp_score), borrowed (host/music.asm saves
+and restores it); its variables are in the bank, so the tick sees them whatever shadow RAM is
+selected.
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from .. import hostbuild
@@ -26,19 +36,65 @@ GAME_DIRPATH = Path(__file__).resolve().parents[3]
 PLAYER_FILEPATH = GAME_DIRPATH / "host" / "music5000.asm"
 MUSIC_BANK = 6
 M5_ZP = 0x50
-ENTRIES = {"m5_start": 0x8000, "m5_tick": 0x8003, "m5_silence": 0x8006, "m5_play": 0x8009}
+ENTRIES = {"m5_start": 0x8000, "m5_tick": 0x8003, "m5_silence": 0x8006, "m5_play": 0x8009,
+           "m5_sting": 0x8010}
 MARK = "M5PH"                       # at &800C: the bank is the music's (host/music.asm)
+NEXT_END, NEXT_RANDOM, NEXT_RESUME = 0xFF, 0xFE, 0xFD     # a part's following one, but an index
+CUT_TICKS = 4                       # a stinger's cut: 3 ticks fading out, then it
+CUT_STEP = 43                       # steps quieter each (after 3 of them: 129, silent)
 
 
-def bank_source(parts: list[str], first: list[int], following: list[int | None]) -> str:
-    """The bank's top-level source: the jump table, the player, the parts' tables; a piece's
-    number is its first part's (first), and a part that ends starts its following one."""
+@dataclass
+class Part:
+    label: str
+    piece: S.Piece
+    layers: list[int]
+    following: int                  # a part's index, or NEXT_*
+    group_first: int                # its group (a piece of sections' sections; else itself)
+    group_count: int
+    fastable: int                   # 1: x1.5 while the game has it fast (0: a stinger)
+
+
+def parts_of(pieces, stingers=(), resume: str | None = None) -> tuple[list[Part], list[int], int]:
+    """The bank's parts, each piece's first, and the resumed piece's number (0 if none)."""
+    items = list(pieces.items()) if isinstance(pieces, dict) else [(c.name, c) for c in pieces]
+    names = [name for name, _ in items]
+    parts, first = [], []
+    for name, piece in items:
+        chain = getattr(piece, "parts", [piece])
+        layers = getattr(piece, "voice_layers", None) or []
+        sections = bool(getattr(piece, "sections", None))
+        start = len(parts)
+        first.append(start)
+        for k, part in enumerate(chain):
+            label = name if len(chain) == 1 else f"{name}_{k}"
+            if sections:
+                following, group = NEXT_RANDOM, (start, len(chain))
+            else:
+                last = k + 1 == len(chain)
+                following = (NEXT_RESUME if name in stingers else NEXT_END) if last else len(parts) + 1
+                group = (len(parts), 1)
+            parts.append(Part(label, part, layers, following, *group, 0 if name in stingers else 1))
+    assert len(parts) < NEXT_RESUME
+    return parts, first, names.index(resume) if resume else 0
+
+
+def bank_source(parts: list[Part], first: list[int], resume: int) -> str:
+    """The bank's top-level source: the jump table, the bank's own code (BankModel's, in 6502),
+    the player, the parts' tables."""
+    def table(label, values):
+        return [f".{label}", "    EQUB " + ", ".join(str(v) for v in values)]
     return "\n".join([
         "\\ Generated by phgame.m5.bank: do not edit.",
         "JIM_PAGE = &FCFF",
         "JIM_COPY = &EE",
         f"zp_ptr = &{M5_ZP:02X}",
         f"zp_score = &{M5_ZP + 2:02X}",
+        f"NEXT_RANDOM = &{NEXT_RANDOM:02X}",
+        f"NEXT_RESUME = &{NEXT_RESUME:02X}",
+        f"CUT_TICKS = {CUT_TICKS}",
+        f"CUT_STEP = {CUT_STEP}",
+        f"RESUME = {resume}",
         "ORG &8000",
         "GUARD &C000",
         ".bank_start",
@@ -47,17 +103,19 @@ def bank_source(parts: list[str], first: list[int], following: list[int | None])
         "    JMP music_silence",
         "    JMP m5_play",
         f'    EQUS "{MARK}"                \\ the mark (&800C: host/music.asm checks it)',
+        "    JMP m5_sting                \\ (&8010)",
         ".m5_start                       \\ X = a piece: the board cleared, its waves, the piece",
-        "    LDA m5_first,X : TAX : STX m5_part",
-        "    LDA #0 : STA music_keep_pitch",
+        "    LDA #0 : STA m5_cut",
+        "    LDA m5_first,X : TAX",
+        "    JSR m5_part_set",
         "    JSR m5_score",
         "    JSR music_init",
         "    JMP m5_based",
-        ".m5_play                        \\ X = a piece: started",
+        ".m5_play                        \\ X = a piece: started (a cut forgotten)",
         "    LDA m5_first,X : TAX",
-        "    LDA #0 : STA music_keep_pitch",
+        "    LDA #0 : STA music_keep_pitch : STA m5_cut",
         ".m5_part_play                   \\ X = a part: started (its tempo the base, the next tick",
-        "    STX m5_part                 \\ to set it, fast or not)",
+        "    JSR m5_part_set             \\ to set it, fast or not)",
         "    JSR m5_score",
         "    JSR music_play",
         ".m5_based",
@@ -65,10 +123,25 @@ def bank_source(parts: list[str], first: list[int], following: list[int | None])
         "    LDA piece_tempo + 1 : STA m5_base + 1",
         "    LDA #&FF : STA m5_fast",
         "    RTS",
+        ".m5_part_set                    \\ X = a part: the one playing; a section, the last",
+        "    STX m5_part",
+        "    LDA m5_gcount,X : CMP #2 : BCC m5_set",
+        "    STX m5_last",
+        ".m5_set",
+        "    RTS",
+        ".m5_sting                       \\ X = a stinger: the music cut, then it",
+        "    LDA m5_first,X : STA m5_sting_part",
+        "    LDA #CUT_TICKS : STA m5_cut",
+        "    LDA #0 : STA m5_cut_q",
+        "    RTS",
         ".m5_tick                        \\ A = the layers on (bit k - 1: layer k), Y = fast (0, 1):",
-        "    STA m5_on                   \\ the tempo, the layers' levels, then a tick; a part over,",
-        "    CPY m5_fast : BEQ m5_tempo_set   \\ its following one started, the channels'",
-        "    STY m5_fast                 \\ frequencies kept",
+        "    STA m5_on                   \\ the tempo, the layers' levels, a cut, then a tick; a",
+        "    LDX m5_part                 \\ part over, its following one started, the channels'",
+        "    LDA m5_fastable,X : BNE m5_may_be_fast  \\ frequencies kept",
+        "    LDY #0",
+        ".m5_may_be_fast",
+        "    CPY m5_fast : BEQ m5_tempo_set",
+        "    STY m5_fast",
         "    LDA m5_base : STA piece_tempo",
         "    LDA m5_base + 1 : STA piece_tempo + 1",
         "    TYA : BEQ m5_tempo_set",
@@ -94,33 +167,99 @@ def bank_source(parts: list[str], first: list[int], following: list[int | None])
         "    STA m5_levels_high,X",
         "    STA layer_quieter + 1,X",
         "    INX : CPX #MAX_LAYERS : BNE m5_layer",
+        "    LDA #0 : STA layer_quieter",
+        "    LDA m5_cut : BEQ m5_uncut   \\ a cut: fading out, then the stinger",
+        "    DEC m5_cut : BNE m5_cutting",
+        "    LDX m5_sting_part",
+        "    LDA #1 : STA music_keep_pitch",
+        "    JSR m5_part_play",
+        "    JMP m5_uncut",
+        ".m5_cutting",
+        "    LDA m5_cut_q : CLC : ADC #CUT_STEP : BCC m5_cut_at",
+        "    LDA #255",
+        ".m5_cut_at",
+        "    STA m5_cut_q",
+        "    LDX #MAX_LAYERS",
+        ".m5_cut_layer",
+        "    LDA layer_quieter,X : CLC : ADC m5_cut_q : BCC m5_cut_layered",
+        "    LDA #255",
+        ".m5_cut_layered",
+        "    STA layer_quieter,X",
+        "    DEX : BPL m5_cut_layer",
+        ".m5_uncut",
         "    JSR music_tick",
         "    LDA voice_count : BNE m5_ticked",
-        "    LDX m5_part : LDA m5_next,X : BMI m5_ticked",
-        "    TAX : LDA #1 : STA music_keep_pitch",
+        "    LDX m5_part : LDA m5_next,X",
+        "    CMP #&FF : BEQ m5_ticked",
+        "    CMP #NEXT_RANDOM : BNE m5_not_random",
+        "    JSR m5_random : JMP m5_chain",
+        ".m5_not_random",
+        "    CMP #NEXT_RESUME : BNE m5_not_resume",
+        "    LDX #RESUME",
+        "    LDA m5_first,X : TAX",
+        "    JSR m5_random : JMP m5_chain",
+        ".m5_not_resume",
+        "    TAX",
+        ".m5_chain",
+        "    LDA #1 : STA music_keep_pitch",
         "    JMP m5_part_play",
         ".m5_ticked",
         "    RTS",
+        ".m5_random                      \\ X = a part: X = one of its group at random, not the last",
+        "    LDA m5_gcount,X : STA m5_n  \\ section (rng = 5 rng + 1, its top four bits)",
+        "    LDA m5_gfirst,X : STA m5_g",
+        "    LDA m5_n : CMP #2 : BCC m5_r_one   \\ (a group of one: itself)",
+        "    LDA m5_rng : ASL A : ASL A : CLC : ADC m5_rng : CLC : ADC #1 : STA m5_rng",
+        "    LSR A : LSR A : LSR A : LSR A : STA m5_pick",
+        "    LDY #0",
+        "    LDA m5_last : SEC : SBC m5_g : CMP m5_n : BCS m5_r_all",
+        "    DEC m5_n : INY              \\ the last in it: one of the others",
+        ".m5_r_all",
+        "    STY m5_skip",
+        "    LDA m5_pick",
+        ".m5_r_mod",
+        "    CMP m5_n : BCC m5_r_at",
+        "    SBC m5_n : JMP m5_r_mod",
+        ".m5_r_at",
+        "    CLC : ADC m5_g : TAX",
+        "    LDA m5_skip : BEQ m5_r_x",
+        "    CPX m5_last : BCC m5_r_x",
+        "    INX",
+        ".m5_r_x",
+        "    RTS",
+        ".m5_r_one",
+        "    LDX m5_g",
+        "    RTS",
+        ".m5_score                       \\ X = a part: its table at zp_score",
+        "    LDA m5_parts_low,X : STA zp_score",
+        "    LDA m5_parts_high,X : STA zp_score + 1",
+        "    RTS",
+        ".m5_part EQUB 0                 \\ the part playing",
+        ".m5_last EQUB &FF               \\ the last section played (&FF: none)",
+        ".m5_rng EQUB 0",
+        ".m5_n EQUB 0",
+        ".m5_g EQUB 0",
+        ".m5_pick EQUB 0",
+        ".m5_skip EQUB 0",
+        ".m5_cut EQUB 0                  \\ a cut's ticks left (0: none)",
+        ".m5_cut_q EQUB 0                \\ its steps quieter",
+        ".m5_sting_part EQUB 0           \\ the stinger it cuts to",
         ".m5_on EQUB 0",
         ".m5_fast EQUB &FF               \\ (&FF: to be set)",
         ".m5_base EQUW 0                 \\ the part's tempo",
         ".m5_half EQUW 0",
         ".m5_levels_low EQUB 0, 0, 0     \\ each layer's level, 8.8 steps quieter: silent at first",
         ".m5_levels_high EQUB LAYER_SILENT_HIGH, LAYER_SILENT_HIGH, LAYER_SILENT_HIGH",
-        ".m5_score                       \\ X = a part: its table at zp_score",
-        "    LDA m5_parts_low,X : STA zp_score",
-        "    LDA m5_parts_high,X : STA zp_score + 1",
-        "    RTS",
-        ".m5_part EQUB 0                 \\ the part playing",
         f'INCLUDE "{PLAYER_FILEPATH}"',
         ".m5_parts_low",
-        "    EQUB " + ", ".join(f"LO(score_{n})" for n in parts),
+        "    EQUB " + ", ".join(f"LO(score_{p.label})" for p in parts),
         ".m5_parts_high",
-        "    EQUB " + ", ".join(f"HI(score_{n})" for n in parts),
-        ".m5_first",
-        "    EQUB " + ", ".join(str(k) for k in first),
-        ".m5_next",
-        "    EQUB " + ", ".join("&FF" if k is None else str(k) for k in following),
+        "    EQUB " + ", ".join(f"HI(score_{p.label})" for p in parts),
+        *table("m5_first", first),
+        *table("m5_next", [p.following for p in parts]),
+        *table("m5_gfirst", [p.group_first for p in parts]),
+        *table("m5_gcount", [p.group_count for p in parts]),
+        *table("m5_fastable", [p.fastable for p in parts]),
         'INCLUDE "m5_pieces.asm"',
         ".bank_end",
         "SAVE bank_start, bank_end",
@@ -128,29 +267,109 @@ def bank_source(parts: list[str], first: list[int], following: list[int | None])
     ])
 
 
-def build(out_dirpath: Path, pieces: dict[str, S.Piece] | list) -> hostbuild.HostBinary:
+def build(out_dirpath: Path, pieces, stingers=(), resume: str | None = None) -> hostbuild.HostBinary:
     """The bank into out_dirpath, from these pieces (numbered in order): each a player's piece
-    (played once or looped, as encoded), or a score.Compiled (its parts in turn, the last
-    looped or not)."""
+    (played once or looped, as encoded), or a score.Compiled; stingers (names) cut in and, at
+    their ends, resume the piece named resume at a random section."""
     out_dirpath.mkdir(parents=True, exist_ok=True)
-    items = list(pieces.items()) if isinstance(pieces, dict) else [(c.name, c) for c in pieces]
-    parts, first, following = [], [], []
-    for name, piece in items:
-        chain = getattr(piece, "parts", [piece])
-        layers = getattr(piece, "voice_layers", None)
-        first.append(len(parts))
-        for k, part in enumerate(chain):
-            label = name if len(chain) == 1 else f"{name}_{k}"
-            following.append(len(parts) + 1 if k + 1 < len(chain) else None)
-            parts.append((label, part, layers))
+    parts, first, resume_number = parts_of(pieces, stingers, resume)
     header = ["\\ Generated by phgame.m5.bank: do not edit."]
     (out_dirpath / "m5_tables.asm").write_text("\n".join(header + S.common_source()) + "\n")
     lines = list(header)
-    for label, part, layers in parts:
-        lines += S.piece_source(label, part, layers)
+    for p in parts:
+        lines += S.piece_source(p.label, p.piece, p.layers)
     (out_dirpath / "m5_pieces.asm").write_text("\n".join(lines) + "\n")
     top_filepath = out_dirpath / "mbank.asm"
-    top_filepath.write_text(bank_source([label for label, _, _ in parts], first, following))
+    top_filepath.write_text(bank_source(parts, first, resume_number))
     binary = hostbuild.build(top_filepath, out_dirpath, "MUSIC")
     assert binary.symbols["bank_start"] == min(ENTRIES.values())
     return binary
+
+
+@dataclass
+class BankModel:
+    """The bank as the 6502 has it (its parts, their following ones, the random sections, the
+    cut to a stinger, the layers and the tempo), in Python: tick() returns the board writes of
+    a tick, as m5_tick makes them."""
+    parts: list[Part]
+    first: list[int]
+    resume: int = 0
+    part: int = 0
+    player: S.SequencePlayer | None = None
+    last: int = 0xFF
+    rng: int = 0
+    cut: int = 0
+    cut_q: int = 0
+    sting_part: int = 0
+    fast: int | None = None
+    levels: list[int] = field(default_factory=lambda: [S.LAYER_SILENT] * S.MAX_LAYERS)
+
+    @classmethod
+    def of(cls, pieces, stingers=(), resume: str | None = None) -> "BankModel":
+        parts, first, resume_number = parts_of(pieces, stingers, resume)
+        return cls(parts, first, resume_number)
+
+    def set_part(self, part: int) -> None:
+        self.part = part
+        if self.parts[part].group_count >= 2:
+            self.last = part
+        p = self.parts[part]
+        self.player = S.SequencePlayer(p.piece, voice_layers=p.layers)
+        self.fast = None
+
+    def play(self, piece: int) -> None:
+        """m5_start or m5_play (the model has no board to clear): a cut forgotten."""
+        self.cut = 0
+        self.set_part(self.first[piece])
+
+    def sting(self, piece: int) -> None:
+        self.sting_part = self.first[piece]
+        self.cut = CUT_TICKS
+        self.cut_q = 0
+
+    def random(self, part: int) -> int:
+        g, n = self.parts[part].group_first, self.parts[part].group_count
+        if n < 2:
+            return g
+        self.rng = (self.rng * 5 + 1) & 0xFF
+        pick = self.rng >> 4
+        skip = (self.last - g) & 0xFF < n
+        if skip:
+            n -= 1
+        x = g + pick % n
+        if skip and x >= self.last:
+            x += 1
+        return x
+
+    def tick(self, on: int = 0, fast: int = 0) -> list[tuple[int, int]]:
+        p = self.player
+        fast = fast if self.parts[self.part].fastable else 0
+        if fast != self.fast:
+            self.fast = fast
+            base = p.piece.steps_per_tick
+            p.tempo = base + (base >> 1) if fast else base
+        quieter = [0]
+        for k in range(S.MAX_LAYERS):
+            if on >> k & 1:
+                self.levels[k] = max(0, self.levels[k] - S.LAYER_IN)
+            else:
+                self.levels[k] = min(S.LAYER_SILENT, self.levels[k] + S.LAYER_OUT)
+            quieter.append(self.levels[k] >> 8)
+        if self.cut:
+            self.cut -= 1
+            if self.cut == 0:
+                self.set_part(self.sting_part)
+            else:
+                self.cut_q = min(255, self.cut_q + CUT_STEP)
+                quieter = [min(255, q + self.cut_q) for q in quieter]
+        self.player.layer_quieter = quieter
+        writes = self.player.tick()
+        if not self.player.voices:
+            following = self.parts[self.part].following
+            if following == NEXT_RANDOM:
+                self.set_part(self.random(self.part))
+            elif following == NEXT_RESUME:
+                self.set_part(self.random(self.first[self.resume]))
+            elif following != NEXT_END:
+                self.set_part(following)
+        return writes
