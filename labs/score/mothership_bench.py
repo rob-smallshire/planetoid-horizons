@@ -1,0 +1,176 @@
+"""Mothership sounds on the bench: candidates for a board channel given over
+to the motherships, driven directly each tick (frequency, amplitude, wave,
+stereo) rather than by the score, so it can glide and follow the game.
+
+    python3 labs/score/mothership_bench.py
+
+writes, to labs/out/score:
+
+- mothership-near-<name>.wav: proximity effects over the in-game patrol
+  (drift then tune), a mothership approaching from 6 s, overhead from 20 to
+  26 s, gone by 36 s, the music ducking by up to DUCK_DB as it nears;
+- mothership-calls.wav and mothership-calls-over-patrol.wav: three calls,
+  wails that glide between their notes.
+
+The bench's own waves (cluster, moan) go beyond the board's 14; one would
+take the place of an orchestra wave if chosen.
+"""
+
+from __future__ import annotations
+
+import math
+import sys
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import m5sketch  # noqa: E402
+from m5sketch import OUT_DIRPATH, music5000  # noqa: E402
+
+TICKS_PER_SECOND = 50
+CENTRE, LEFT_ISH, RIGHT_ISH = 13, 11, 15
+
+m5sketch.EXTRA_WAVES.update({
+    # Close high partials over a low fundamental: they beat at its rate, a growl.
+    "cluster": music5000.harmonic_wave({11: 1, 12: .9, 13: .85, 14: .7, 15: .5}),
+    # A voice-like moan, for the calls.
+    "moan": music5000.harmonic_wave({1: 1, 2: .6, 3: .5, 4: .2, 5: .35, 6: .1, 7: .15}),
+})
+
+
+def smoothstep(x: float) -> float:
+    x = min(1.0, max(0.0, x))
+    return x * x * (3 - 2 * x)
+
+
+def closeness(t: float) -> float:
+    """0 far, 1 overhead: approaching from 6 s, overhead 20-26 s, gone by 36 s."""
+    if t < 20:
+        return smoothstep((t - 6) / 14)
+    return 1 - smoothstep((t - 26) / 10)
+
+
+def level(c: float, quietest: int = 84, loudest: int = 128) -> int:
+    """An amplitude for a closeness: silent when far, then log steps up."""
+    return 0 if c <= 0.01 else round(quietest + (loudest - quietest) * c)
+
+
+# Proximity effects: tick -> (hz, amplitude, wave, stereo position).
+
+def growl(tick: int, t: float, state: dict):
+    c = closeness(t)
+    return 28 * 2 ** c, level(c), "cluster", CENTRE
+
+
+def throb(tick: int, t: float, state: dict):
+    c = closeness(t)
+    state["phase"] = state.get("phase", 0.0) + (1.0 + 5.0 * c) / TICKS_PER_SECOND
+    dip = 22 * (0.5 - 0.5 * math.cos(2 * math.pi * state["phase"]))
+    return 55 * 2 ** (c * 7 / 12), max(0, level(c) - round(dip)) if c > 0.01 else 0, "moan", CENTRE
+
+
+def theremin(tick: int, t: float, state: dict):
+    c = closeness(t)
+    wobble = 0.8 * math.sin(2 * math.pi * 0.35 * t) + 0.12 * math.sin(2 * math.pi * 6.25 * t)
+    return 196 * 2 ** (c + wobble / 12), level(c, 76, 120), "sine", RIGHT_ISH
+
+
+def siren(tick: int, t: float, state: dict):
+    c = closeness(t)
+    period = 5.0 - 3.8 * c
+    state["phase"] = state.get("phase", 0.0) + 1 / (period * TICKS_PER_SECOND)
+    tri = 1 - abs(2 * (state["phase"] % 1) - 1)
+    return 110 * 2 ** (tri + c * 0.5), level(c, 76, 120), "hollow", LEFT_ISH
+
+
+EFFECTS = {"growl": growl, "throb": throb, "theremin": theremin, "siren": siren}
+
+
+# Calls: (seconds, semitones from the base) breakpoints, glided between.
+
+CALLS = {
+    # "Ul-la": a held note, a quick fall of a minor third, held and dying.
+    "ulla": (330, [(0, 0), (0.35, 0), (0.47, -3), (1.6, -3)]),
+    # Up a tritone, held, then a slow fall of an octave: a dying moan.
+    "moan": (247, [(0, 0), (0.25, 6), (0.85, 6), (1.65, -6)]),
+    # A horn: a fifth up, held, the vibrato deepening.
+    "horn": (196, [(0, 0), (0.5, 0), (0.6, 7), (1.7, 7)]),
+}
+CALL_RELEASE = 0.5
+
+
+def call_effect(starts: list[tuple[float, str]]):
+    def effect(tick: int, t: float, state: dict):
+        for start, name in starts:
+            base, points = CALLS[name]
+            local = t - start
+            end = points[-1][0]
+            if not 0 <= local < end + CALL_RELEASE:
+                continue
+            semitones = points[-1][1]
+            for (t0, s0), (t1, s1) in zip(points, points[1:]):
+                if t0 <= local < t1:
+                    semitones = s0 + (s1 - s0) * (local - t0) / (t1 - t0)
+                    break
+            depth = 0.1 + 0.25 * min(1.0, local / end)          # semitones, deepening
+            semitones += depth * math.sin(2 * math.pi * 6.25 * local)
+            if local < 0.08:
+                amp = round(124 * local / 0.08)
+            elif local < end:
+                amp = 124
+            else:
+                amp = round(124 - 64 * (local - end) / CALL_RELEASE)
+            return base * 2 ** (semitones / 12), max(0, amp), "moan", CENTRE
+        return 100, 0, "moan", CENTRE
+    return effect
+
+
+DUCK_DB = 8                         # the music, quieter by this with a mothership overhead
+
+
+def ducked(bed: np.ndarray) -> np.ndarray:
+    """The music ducking as a mothership closes in (the conductor's level)."""
+    t = np.arange(len(bed)) / music5000.SAMPLE_RATE
+    c = np.vectorize(closeness)(t[::256])
+    gain = np.repeat(10 ** (-DUCK_DB * c / 20), 256)[:len(bed)]
+    return bed * gain[:, None]
+
+
+def render_channel(effect, ticks: int) -> np.ndarray:
+    """One board channel driven tick by tick, through the board's filter."""
+    from scipy import signal
+    from stratagem import m5_synth
+    numbers = {name: n for n, name in enumerate(music5000.WAVES)}
+    board = m5_synth.Board()
+    blocks, owed, state = [], 0, {}
+    for tick in range(ticks):
+        hz, amp, wave, position = effect(tick, tick / TICKS_PER_SECOND, state)
+        board.frequency[0] = music5000.frequency_register(hz)
+        board.wave[0] = numbers[wave]
+        board.pending[0] = amp
+        board.left[0] = m5_synth.left_share(position)
+        owed += music5000.SAMPLE_RATE
+        samples, owed = owed // TICKS_PER_SECOND, owed % TICKS_PER_SECOND
+        blocks.append(board.render(samples))
+    return signal.sosfilt(m5_synth.OUTPUT_FILTER, np.concatenate(blocks), axis=0)
+
+
+def main() -> None:
+    bed, _, ticks = m5sketch.render_audio("ingame", chain=["drift", "tune"])
+    from stratagem import m5_synth
+    for name, effect in EFFECTS.items():
+        sound = render_channel(effect, ticks)
+        filepath = OUT_DIRPATH / f"mothership-near-{name}.wav"
+        m5_synth.write_wav(ducked(bed)[:len(sound)] + sound[:len(bed)], filepath)
+        print(filepath)
+    calls = [(1.0, "ulla"), (5.0, "moan"), (9.0, "horn")]
+    alone = render_channel(call_effect(calls), 12 * TICKS_PER_SECOND)
+    m5_synth.write_wav(alone, OUT_DIRPATH / "mothership-calls.wav")
+    over = render_channel(call_effect([(6 + s, n) for s, n in calls] + [(24 + s, n) for s, n in calls]), ticks)
+    m5_synth.write_wav(bed[:len(over)] + over[:len(bed)], OUT_DIRPATH / "mothership-calls-over-patrol.wav")
+    print(OUT_DIRPATH / "mothership-calls.wav", OUT_DIRPATH / "mothership-calls-over-patrol.wav")
+
+
+if __name__ == "__main__":
+    main()

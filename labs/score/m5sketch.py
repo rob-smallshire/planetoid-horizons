@@ -537,6 +537,9 @@ def conductor_points(piece: Piece, total: int) -> list[tuple[int, float]]:
 
 # Rendering
 
+EXTRA_WAVES: dict[str, bytes] = {}     # the bench's, beyond the board's 14 (see mothership_bench.py)
+
+
 def install(waves: dict[str, bytes], instruments: dict[str, music5000.Instrument]) -> None:
     """The score's orchestra in place of Stratagem's, before the synth is
     imported (it builds its wave tables then)."""
@@ -549,6 +552,7 @@ def install(waves: dict[str, bytes], instruments: dict[str, music5000.Instrument
             raise ScoreError(f"instrument {name}: no wave {inst.wave!r}")
     music5000.WAVES.clear()
     music5000.WAVES.update(waves)
+    music5000.WAVES.update(EXTRA_WAVES)
     music5000.WAVE_NUMBERS.clear()
     music5000.WAVE_NUMBERS.update({name: n for n, name in enumerate(waves)})
     music5000.INSTRUMENTS.clear()
@@ -622,9 +626,11 @@ def random_chain(piece: Piece, count: int, seed: int) -> list[str]:
     return chain
 
 
-def render_piece(name: str, loops: int, layers: dict[str, list[tuple[int, int]]],
-                 tempo_spans: list[tuple[float, int, int]] = (), chain: list[str] | None = None,
-                 tag: str = "") -> tuple[Path, int, float]:
+def render_audio(name: str, loops: int = 2, layers: dict[str, list[tuple[int, int]]] | None = None,
+                 tempo_spans: list[tuple[float, int, int]] = (), chain: list[str] | None = None):
+    """The piece as heard (unnormalised, at the board's rate, filtered), its
+    size encoded, and its length in ticks."""
+    layers = layers or {}
     waves, instruments, piece = parse_files(SCORE_DIRPATH / "orchestra.m5", SCORE_DIRPATH / f"{name}.m5")
     if chain:
         everything = [n for names in piece.sections.values() for n in names]
@@ -662,8 +668,15 @@ def render_piece(name: str, loops: int, layers: dict[str, list[tuple[int, int]]]
 
     size = encoded(once_notes, once_steps).size()
     played = encoded(notes, steps + tail)
-    from stratagem import m5_synth
     audio, ticks = render(piece, played, steps + tail, list(tempo_spans))
+    return audio, size, ticks
+
+
+def render_piece(name: str, loops: int, layers: dict[str, list[tuple[int, int]]],
+                 tempo_spans: list[tuple[float, int, int]] = (), chain: list[str] | None = None,
+                 tag: str = "") -> tuple[Path, int, float]:
+    audio, size, ticks = render_audio(name, loops, layers, tempo_spans, chain)
+    from stratagem import m5_synth     # (after install: it builds its wave tables on import)
     factors = sorted({f"x{f:g}" for f, _, _ in tempo_spans})
     filepath = OUT_DIRPATH / ("-".join([name, *([tag] if tag else []), *sorted(layers), *factors]) + ".wav")
     m5_synth.write_wav(audio, filepath)
