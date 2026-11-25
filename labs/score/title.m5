@@ -20,9 +20,9 @@ pattern A:
   st2: @stab pC o4 g8 r8 r2. | r1 | g8 r8 r2. | r1 | a8 r8 r2. | r1 | a8 r4. r4. b8 | r2 b8 r8 b8 r8 |
   st3: @stab pR2 o4 e8 r8 r2. | r1 | e8 r8 r2. | r1 | e8 r8 r2. | r1 | f8 r4. r4. f+8 | r2 f+8 r8 f+8 r8 |
   kick: @kick [o3 c%1 <a%1 f%1 d%1 <a%4 r%16]32 |
-  hat: @hat pR2 o3 [v-12 c16 v-18 c16 v-4 c16 v-18 c16]32 |
+  hat: @hat pR2 o2 [v-12 c16 v-18 c16 v-4 c16 v-18 c16]32 |
   snare: @snare pC o3 [r4 a4]16 |
-  noise: @noise pC v-3 o5 [r4 c4]16 |
+  noise: @noise pC v-3 o3 [r4 c4]16 |
 
 pattern L:
   lead: @lead pL1 o4 q3 b2. a8 b8 | >e2 <b2 | >c2. <b8 a8 | g1 | a2. g8 a8 | >c2 <a2 | >c2 <a4 >c4 | d+1 |

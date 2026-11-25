@@ -12,7 +12,10 @@ wave bassw: 1:1 2:.75 3:.55 4:.38 5:.25 6:.15 7:.08
 wave vox: 1:.6 2:1 3:.45 4:.2 5:.4 6:.15 8:.08
 wave sine: 1:1
 wave thump: 1:1 2:.45 3:.18
-# Percussion and colour: inharmonic (high partials far apart), and noise.
+# Percussion and colour: inharmonic (high partials far apart), and noise. The
+# board's output is a fourth-order low-pass at 2.1 kHz (-15 dB at 5 kHz), so
+# drums are pitched for their 500 Hz-3 kHz body: a hat's partials at o2 span
+# about 0.7-3.5 kHz.
 wave metal: 11:1 17:-.9 23:.8 29:-.7 37:.6 41:-.5 47:.45 53:-.4
 wave hiss: noise seed=3
 wave snap: 1:1 3:.7 4:-.5 6:.6 7:-.5 9:.45 11:.4 13:-.35 15:.3
@@ -35,7 +38,7 @@ inst hollow: wave=hollow attack=10 decay=1 sustain=-4 release=3 vibrato=15 depth
 inst stab: wave=brass attack=128 decay=5 sustain=-40 release=8
 # Drums.
 inst kick: wave=thump attack=128 decay=10 sustain=-48 release=20
-inst hat: wave=metal attack=128 decay=24 sustain=-48 release=32
+inst hat: wave=metal attack=128 decay=32 sustain=-48 release=48
 inst ohat: wave=metal attack=128 decay=6 sustain=-48 release=12
 inst snare: wave=snap attack=128 decay=12 sustain=-48 release=16
 inst noise: wave=hiss attack=128 decay=10 sustain=-48 release=14
