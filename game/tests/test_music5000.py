@@ -81,6 +81,7 @@ def busy_piece() -> S.Piece:
 
 @pytest.fixture(scope="module")
 def music_bank(tmp_path_factory):
+    S.use_orchestra(M.STRATAGEM_WAVES, M.STRATAGEM_INSTRUMENTS)
     pieces = {"scale": S.scale_piece(), "test": busy_piece()}
     return B.build(tmp_path_factory.mktemp("m5"), pieces), pieces
 
@@ -90,6 +91,7 @@ def test_the_player_plays_as_its_model(music_bank, number, name):
     """m5_start (the board cleared, the waves written, the piece started), then every tick of the
     piece twice round (into its loop): the 6502's registers after each tick are the model's."""
     binary, pieces = music_bank
+    S.use_orchestra(M.STRATAGEM_WAVES, M.STRATAGEM_INSTRUMENTS)
     cpu, board = host(binary)
     cpu.call(B.ENTRIES["m5_start"], x=number)
     waves = b"".join(M.WAVES.values())
@@ -110,3 +112,25 @@ def test_the_tick_costs(music_bank):
     cpu.call(B.ENTRIES["m5_start"], x=1)
     cycles = [cpu.call(B.ENTRIES["m5_tick"]) for _ in range(2 * S.SequencePlayer(pieces["test"]).ticks())]
     assert sum(cycles) / len(cycles) < 1500 and max(cycles) < 4000, (sum(cycles) / len(cycles), max(cycles))
+
+
+def test_the_title_plays_as_its_model(tmp_path):
+    """The composer's title (labs/score/title.m5, compiled by phgame.m5.score): its intro once,
+    then its body looped, the 6502 as the model chained alike, through the intro, the body and
+    into its loop again."""
+    from phgame.m5 import score
+    title = score.compile_piece("title")
+    assert len(title.parts) == 2 and title.loops
+    binary = B.build(tmp_path, [title])
+    cpu, board = host(binary)
+    cpu.call(B.ENTRIES["m5_start"], x=0)
+    want = bytearray(board.registers())
+    intro, body = (S.SequencePlayer(p) for p in title.parts)
+    player = intro
+    ticks = intro.ticks() + 2 * body.ticks() + 5
+    for tick in range(ticks):
+        cpu.call(B.ENTRIES["m5_tick"])
+        model_registers(want, player.tick())
+        if player is intro and not player.voices:
+            player = body
+        assert board.registers() == bytes(want), f"tick {tick}"

@@ -1,0 +1,536 @@
+"""The score's compiler: the composer's notation (labs/score: orchestra.m5 and a .m5 a piece;
+the notation in labs/score/m5sketch.py, the composer's sketch tool, whose parser this is,
+lifted) to the player's pieces (phgame.m5.sequencer), for the music bank (phgame.m5.bank).
+
+A piece with a loop point partway (`order: I A A,L | loop 2`) is two of the player's: its
+intro, played once, then its body, looped (the bank starts the body as the intro ends); with
+the loop at its start, one, looped; with none, one, played once.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field, replace
+from fractions import Fraction
+from pathlib import Path
+
+from . import music5000
+from . import sequencer
+
+GAME_DIRPATH = Path(__file__).resolve().parents[3]
+SCORE_DIRPATH = GAME_DIRPATH.parent / "labs" / "score"
+
+PANS = {"L": 8, "L1": 11, "L2": 12, "C": 13, "R2": 14, "R1": 15, "R": 0}
+NOTE_OFFSETS = {"c": 0, "d": 2, "e": 4, "f": 5, "g": 7, "a": 9, "b": 11}
+TAIL_SECONDS = 2.5
+
+
+class ScoreError(Exception):
+    pass
+
+
+# The orchestra
+
+def parse_wave(spec: str) -> bytes:
+    spec = spec.strip()
+    if spec.startswith("noise"):
+        import random
+        seed = int(re.search(r"seed=(\d+)", spec).group(1)) if "seed=" in spec else 1
+        rng = random.Random(seed)
+        values = [rng.uniform(-1, 1) for _ in range(music5000.WAVE_BYTES)]
+        values[0] = 0.0
+        peak = max(abs(v) for v in values)
+        return bytes(music5000.encode_sample(v / peak) for v in values)
+    harmonics = {}
+    for term in spec.split():
+        n, a = term.split(":")
+        harmonics[int(n)] = float(a)
+    return music5000.harmonic_wave(harmonics)
+
+
+def db_steps(db: float) -> int:
+    return round(-db / music5000.DB_PER_STEP)
+
+
+def parse_settings(text: str) -> dict[str, str]:
+    return dict(term.split("=", 1) for term in text.split())
+
+
+def parse_instrument(text: str) -> music5000.Instrument:
+    s = parse_settings(text)
+    depth = int(s.get("depth", 7))
+    if depth not in (7, 14):
+        raise ScoreError(f"depth is 7 or 14 cents, not {depth}")
+    return music5000.Instrument(
+        wave=s["wave"],
+        attack=int(s.get("attack", 128)),
+        decay=int(s.get("decay", 0)),
+        sustain=max(0, music5000.FULL - db_steps(float(s.get("sustain", 0)))),
+        release=int(s.get("release", 8)),
+        stereo=PANS[s.get("pan", "C")],
+        shift=8 if depth == 14 else 9,
+        vibrato=int(s.get("vibrato", 0)),
+    )
+
+
+# Pieces
+
+@dataclass
+class VoiceSpec:
+    name: str
+    fixed: bool = False
+    source: str | None = None           # a doubled voice: another's notes
+    transpose: int = 0
+    quieter_db: float = 0.0
+    detune: int = 0
+    pan: str | None = None
+    instrument: str | None = None
+    delay: int = 0                      # steps later: an echo
+
+
+@dataclass
+class Piece:
+    name: str
+    tempo: float = 100
+    steps: int = 24                     # a quarter's
+    time: tuple[int, int] = (4, 4)
+    level_db: float = 0.0
+    voices: list[VoiceSpec] = field(default_factory=list)
+    patterns: dict[str, dict[str, list[str]]] = field(default_factory=dict)
+    order: list[tuple[str, int]] = field(default_factory=list)
+    loop: int | None = None             # the entry looped to (0-based), None: played once
+    conductor: list[tuple[str, float]] = field(default_factory=list)
+
+    @property
+    def bar_steps(self) -> int:
+        n, d = self.time
+        bar = Fraction(self.steps * 4 * n, d)
+        if bar.denominator != 1:
+            raise ScoreError("a bar isn't a whole number of steps")
+        return int(bar)
+
+    @property
+    def ticks_per_step(self) -> float:
+        return 3000 / (self.tempo * self.steps)
+
+
+def read_lines(filepath: Path) -> list[tuple[int, str]]:
+    out = []
+    for number, line in enumerate(filepath.read_text().splitlines(), 1):
+        line = line.split("#", 1)[0].rstrip()
+        if line.strip():
+            out.append((number, line))
+    return out
+
+
+def parse_voice_spec(term: str) -> VoiceSpec:
+    m = re.fullmatch(r"(\w+)(?:=(\w+))?(?:\((.*)\))?", term)
+    if not m:
+        raise ScoreError(f"a voice: {term!r}")
+    name, source, options = m.groups()
+    spec = VoiceSpec(name, source=source)
+    for option in (options or "").split():
+        if option == "fixed":
+            spec.fixed = True
+        elif option[0] in "+-" and option[1:].isdigit():
+            spec.transpose = int(option)
+        elif option[0] == "v":
+            spec.quieter_db = -float(option[1:])
+        elif option[0] == "k":
+            spec.detune = int(option[1:])
+        elif option[0] == "p":
+            spec.pan = option[1:]
+        elif option[0] == ">":
+            spec.delay = int(option[1:])
+        elif option[0] == "@":
+            spec.instrument = option[1:]
+        else:
+            raise ScoreError(f"a voice option: {option!r}")
+    return spec
+
+
+def split_voice_terms(text: str) -> list[str]:
+    terms, depth, current = [], 0, ""
+    for ch in text:
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+        if ch.isspace() and depth == 0:
+            if current:
+                terms.append(current)
+            current = ""
+        else:
+            current += ch
+    if current:
+        terms.append(current)
+    return terms
+
+
+def parse_files(orchestra_filepath: Path, piece_filepath: Path):
+    waves: dict[str, bytes] = {}
+    instruments: dict[str, music5000.Instrument] = {}
+    piece: Piece | None = None
+    pattern: dict[str, list[str]] | None = None
+    for filepath in (orchestra_filepath, piece_filepath):
+        for number, line in read_lines(filepath):
+            where = f"{filepath.name}:{number}"
+            try:
+                indented = line[0].isspace()
+                text = line.strip()
+                if indented and pattern is not None:
+                    voice, mml = text.split(":", 1)
+                    pattern.setdefault(voice.strip(), []).append(mml)
+                    continue
+                pattern = None
+                keyword, rest = text.split(None, 1) if " " in text else (text, "")
+                if keyword == "wave":
+                    name, spec = rest.split(":", 1)
+                    waves[name.strip()] = parse_wave(spec)
+                elif keyword == "inst":
+                    name, spec = rest.split(":", 1)
+                    instruments[name.strip()] = parse_instrument(spec)
+                elif keyword == "piece":
+                    name, spec = rest.split(":", 1)
+                    s = parse_settings(spec)
+                    piece = Piece(name.strip(), tempo=float(s.get("tempo", 100)), steps=int(s.get("steps", 24)),
+                                  time=tuple(int(x) for x in s.get("time", "4/4").split("/")),
+                                  level_db=float(s.get("level", 0)))
+                elif keyword == "voices:":
+                    piece.voices = [parse_voice_spec(t) for t in split_voice_terms(rest)]
+                elif keyword == "pattern":
+                    pattern = piece.patterns[rest.rstrip(":").strip()] = {}
+                elif keyword == "order:":
+                    entries, _, tail = rest.partition("|")
+                    for entry in entries.split():
+                        m = re.fullmatch(r"([\w,]+?)([+-]\d+)?", entry)
+                        piece.order.append((m.group(1), int(m.group(2) or 0)))
+                    tail = tail.split()
+                    if tail and tail[0] == "loop":
+                        piece.loop = int(tail[1]) - 1 if len(tail) > 1 else 0
+                elif keyword == "conductor:":
+                    for point in rest.split():
+                        at, db = point.split(":")
+                        piece.conductor.append((at, float(db)))
+                else:
+                    raise ScoreError(f"what is {keyword!r}?")
+            except ScoreError as e:
+                raise ScoreError(f"{where}: {e}") from None
+            except (ValueError, KeyError, AttributeError) as e:
+                raise ScoreError(f"{where}: can't read {line.strip()!r} ({e!r})") from None
+    if piece is None:
+        raise ScoreError(f"{piece_filepath.name} has no piece")
+    return waves, instruments, piece
+
+
+# MML
+
+@dataclass
+class Sounding:
+    start: int                          # steps
+    end: int
+    pitch: int
+    instrument: str
+    quieter: int                        # amplitude steps
+    pan: int
+    detune: int
+
+
+@dataclass
+class VoiceState:
+    instrument: str | None = None
+    quieter: int = 0
+    pan: int | None = None
+    detune: int = 0
+    tie_open: bool = False              # a tie at the last line's end
+
+
+TOKEN = re.compile(r"""
+    (?P<note>[a-g])(?P<acc>[+#-]*)(?P<len>%\d+|\d*)(?P<dots>\.*)
+  | (?P<rest>r)(?P<rlen>%\d+|\d*)(?P<rdots>\.*)
+  | o(?P<octave>\d)
+  | (?P<shift>[<>])
+  | l(?P<deflen>%\d+|\d+)(?P<defdots>\.*)
+  | q(?P<gate>\d+)
+  | v(?P<volume>-?\d+(?:\.\d+)?)
+  | p(?P<pan>L1|L2|R1|R2|L|R|C)
+  | k(?P<detune>-?\d+)
+  | @(?P<inst>\w+)
+  | (?P<tie>&)(?P<tlen>%\d+|\d*)(?P<tdots>\.*)
+  | (?P<open>\{)
+  | \}(?P<tuplet>%\d+|\d+)(?P<tupdots>\.*)
+  | (?P<bar>\|)
+  | (?P<space>\s+)
+""", re.VERBOSE)
+
+
+def length_steps(piece: Piece, length: str, dots: str, default: Fraction) -> Fraction:
+    if length.startswith("%"):
+        base = Fraction(int(length[1:]))
+    else:
+        base = Fraction(piece.steps * 4, int(length)) if length else default
+    total, part = base, base
+    for _ in dots:
+        part /= 2
+        total += part
+    return total
+
+
+REPEAT = re.compile(r"\[([^\[\]]*)\](\d*)")
+
+
+def expand_repeats(mml: str) -> str:
+    """[...]n: the bracketed n times (nesting; no n: once, a group)."""
+    while (m := REPEAT.search(mml)):
+        mml = mml[:m.start()] + " ".join([m.group(1)] * int(m.group(2) or 1)) + mml[m.end():]
+    if "[" in mml or "]" in mml:
+        raise ScoreError("an unmatched [ or ]")
+    return mml
+
+
+def parse_line(piece: Piece, mml: str, state: VoiceState, instruments, transpose: int, where: str):
+    """A line's notes, as (start, length, pitch, instrument, quieter, pan,
+    detune, tied-from-before) with times in steps from the line's start; its
+    length; and whether it ends in a tie."""
+    events = []                         # [start, length, pitch|None, settings, tied]
+    time = Fraction(0)
+    octave, default, gate = 4, Fraction(piece.steps), 0
+    tuplet_stack: list[tuple[int, Fraction]] = []   # (events index, time at open)
+    position, tie_next = 0, False
+    first_note = True
+    mml = expand_repeats(mml)
+
+    def settings():
+        if state.instrument is None:
+            raise ScoreError(f"{where}: a note before an instrument")
+        pan = state.pan if state.pan is not None else instruments[state.instrument].stereo
+        return state.instrument, state.quieter, pan, state.detune, gate
+
+    while position < len(mml):
+        m = TOKEN.match(mml, position)
+        if not m:
+            raise ScoreError(f"{where}: can't read {mml[position:position + 12]!r}")
+        position = m.end()
+        g = m.groupdict()
+        if g["note"]:
+            pitch = 12 * (octave + 1) + NOTE_OFFSETS[g["note"]] + transpose
+            for a in g["acc"]:
+                pitch += -1 if a == "-" else 1
+            steps = length_steps(piece, g["len"], g["dots"], default)
+            if tie_next and events and events[-1][2] == pitch:
+                events[-1][1] += steps
+            elif tie_next and not events and first_note and state.tie_open:
+                events.append([time, steps, pitch, settings(), True])
+            else:
+                if tie_next:
+                    raise ScoreError(f"{where}: a tie between different pitches")
+                events.append([time, steps, pitch, settings(), first_note and state.tie_open])
+            first_note, tie_next = False, False
+            time += steps
+        elif g["rest"]:
+            steps = length_steps(piece, g["rlen"], g["rdots"], default)
+            events.append([time, steps, None, None, False])
+            first_note, tie_next = False, False
+            time += steps
+        elif g["octave"]:
+            octave = int(g["octave"])
+        elif g["shift"]:
+            octave += 1 if g["shift"] == ">" else -1
+        elif g["deflen"]:
+            default = length_steps(piece, g["deflen"], g["defdots"], default)
+        elif g["gate"]:
+            gate = int(g["gate"])
+        elif g["volume"]:
+            state.quieter = db_steps(float(g["volume"]))
+        elif g["pan"]:
+            state.pan = PANS[g["pan"]]
+        elif g["detune"]:
+            state.detune = int(g["detune"])
+        elif g["inst"]:
+            if g["inst"] not in instruments:
+                raise ScoreError(f"{where}: no instrument {g['inst']!r}")
+            state.instrument = g["inst"]
+            state.pan = None
+        elif g["tie"]:
+            if g["tlen"] or g["tdots"]:
+                steps = length_steps(piece, g["tlen"], g["tdots"], default)
+                events[-1][1] += steps
+                time += steps
+            else:
+                tie_next = True
+        elif g["open"]:
+            tuplet_stack.append((len(events), time))
+        elif g["tuplet"]:
+            index, began = tuplet_stack.pop()
+            target = length_steps(piece, g["tuplet"], g["tupdots"], default)
+            inner = time - began
+            scale = target / inner
+            t = began
+            for event in events[index:]:
+                event[0] = t
+                event[1] *= scale
+                t += event[1]
+            time = began + target
+        elif g["bar"]:
+            if time % piece.bar_steps:
+                raise ScoreError(f"{where}: a bar line {float(time % piece.bar_steps)} steps into a bar")
+    for event in events:
+        for value in event[:2]:
+            if value.denominator != 1:
+                raise ScoreError(f"{where}: a length of {float(value)} steps, not whole")
+    state.tie_open = tie_next
+    return events, time
+
+
+def entry_lines(piece: Piece, entry: str):
+    """An order entry's patterns (A,B: played together), line by line."""
+    for pattern_name in entry.split(","):
+        if pattern_name not in piece.patterns:
+            raise ScoreError(f"order: no pattern {pattern_name!r}")
+        for key, lines in piece.patterns[pattern_name].items():
+            yield pattern_name, key, lines
+
+
+def flatten(piece: Piece, instruments) -> tuple[dict[str, list[Sounding]], int]:
+    """Every voice's notes through the order list, played through once from
+    the start then the loop's entries again (the sketch's repeats)."""
+    states = {v.name: VoiceState() for v in piece.voices if v.source is None}
+    notes: dict[str, list[Sounding]] = {name: [] for name in states}
+    time = 0
+    for entry_index, (pattern_name, entry_transpose) in enumerate(piece.order):
+        lengths = {}
+        for pattern_name, key, lines in entry_lines(piece, pattern_name):
+            m = re.fullmatch(r"(\w+?)([+-]\d+)?", key.strip())
+            name, line_transpose = m.group(1), int(m.group(2) or 0)
+            if name not in states:
+                raise ScoreError(f"pattern {pattern_name}: no voice {name!r}")
+            spec = next(v for v in piece.voices if v.name == name)
+            transpose = line_transpose + (0 if spec.fixed else entry_transpose)
+            where = f"pattern {pattern_name}, {name}"
+            events, length = parse_line(piece, " ".join(lines), states[name], instruments, transpose, where)
+            lengths[name] = length
+            for start, steps, pitch, s, tied in events:
+                if pitch is None:
+                    continue
+                instrument, quieter, pan, detune, gate = s
+                begin = time + int(start)
+                if tied and notes[name] and notes[name][-1].end == begin and notes[name][-1].pitch == pitch:
+                    notes[name][-1].end = begin + int(steps) - gate
+                    continue
+                sounding = int(steps) - gate if int(steps) > gate else int(steps)
+                notes[name].append(Sounding(begin, begin + sounding, pitch, instrument, quieter, pan, detune))
+        if len(set(lengths.values())) > 1:
+            raise ScoreError(f"entry {entry_index + 1}: its voices' lengths differ: "
+                             + ", ".join(f"{k} {float(v)}" for k, v in lengths.items()))
+        length = int(next(iter(lengths.values())))
+        if length % piece.bar_steps:
+            raise ScoreError(f"entry {entry_index + 1} isn't whole bars")
+        time += length
+    for spec in piece.voices:
+        if spec.source is not None:
+            notes[spec.name] = [replace(n, start=n.start + spec.delay, end=min(time, n.end + spec.delay),
+                                        pitch=n.pitch + spec.transpose,
+                                        quieter=n.quieter + db_steps(spec.quieter_db),
+                                        detune=spec.detune or n.detune,
+                                        pan=PANS[spec.pan] if spec.pan else n.pan,
+                                        instrument=spec.instrument or n.instrument)
+                                for n in notes[spec.source] if n.start + spec.delay < time]
+    return notes, time
+
+
+def entry_steps(piece: Piece, instruments) -> list[int]:
+    """Each order entry's start, in steps."""
+    starts = []
+    for i in range(len(piece.order)):
+        sub = replace(piece, order=piece.order[:i])
+        starts.append(flatten(sub, instruments)[1] if i else 0)
+    return starts
+
+
+def conductor_points(piece: Piece, total: int) -> list[tuple[int, float]]:
+    base = db_steps(piece.level_db)
+    if not piece.conductor:
+        return [(0, base)]
+    beat_steps = Fraction(piece.steps * 4, piece.time[1])
+    points = []
+    for at, db in piece.conductor:
+        bar, _, beat = at.partition(".")
+        step = (int(bar) - 1) * piece.bar_steps + (Fraction(beat) - 1 if beat else 0) * beat_steps
+        points.append((int(step), base + db_steps(db)))
+    return points
+
+
+@dataclass
+class Compiled:
+    """A piece as the player plays it: its parts (the intro, if any, then the looped body or
+    the once-played whole), and whether the last loops."""
+    name: str
+    parts: list[sequencer.Piece]
+    loops: bool
+
+
+def orchestra(orchestra_filepath: Path | None = None, piece_filepath: Path | None = None):
+    """The waves and instruments (orchestra.m5's), as parse_files reads them."""
+    orchestra_filepath = orchestra_filepath or SCORE_DIRPATH / "orchestra.m5"
+    piece_filepath = piece_filepath or SCORE_DIRPATH / "title.m5"
+    waves, instruments, _ = parse_files(orchestra_filepath, piece_filepath)
+    return waves, instruments
+
+
+def encode_notes(piece: Piece, notes, steps: int, ending: int) -> sequencer.Piece:
+    voices = []
+    for spec in piece.voices:
+        v = sequencer.Voice()
+        v.notes = [sequencer.Note(n.start, n.end, n.pitch, spec.name, n.instrument, n.quieter, n.pan, n.detune)
+                   for n in notes[spec.name]]
+        for n in v.notes:
+            if not 0 <= n.pitch - music5000.LOWEST_NOTE < music5000.NOTES:
+                raise ScoreError(f"{spec.name}: pitch {n.pitch} is outside the board's 96")
+        voices.append(sequencer.voice_events(v, steps))
+    conductor = sequencer.conductor_events(conductor_points(piece, steps), steps)
+    return sequencer.encode(voices, conductor, piece.ticks_per_step, ending=ending)
+
+
+def compile_piece(name: str, orchestra_filepath: Path | None = None) -> Compiled:
+    """labs/score/<name>.m5, compiled (the orchestra installed: sequencer.use_orchestra)."""
+    orchestra_filepath = orchestra_filepath or SCORE_DIRPATH / "orchestra.m5"
+    waves, instruments, piece = parse_files(orchestra_filepath, SCORE_DIRPATH / f"{name}.m5")
+    sequencer.use_orchestra(waves, instruments)
+    if len(piece.voices) > music5000.CHANNELS:
+        raise ScoreError(f"{len(piece.voices)} voices, but the board has {music5000.CHANNELS}")
+    if piece.ticks_per_step < 1:
+        raise ScoreError(f"at {piece.tempo} bpm and {piece.steps} steps a quarter, a step is shorter than a tick")
+    if piece.loop is None:
+        notes, steps = flatten(piece, instruments)
+        return Compiled(name, [encode_notes(piece, notes, steps, sequencer.END)], False)
+    parts = []
+    if piece.loop:
+        intro = replace(piece, order=piece.order[:piece.loop])
+        notes, steps = flatten(intro, instruments)
+        parts.append(encode_notes(intro, notes, steps, sequencer.END))
+    body = replace(piece, order=piece.order[piece.loop:], conductor=body_conductor(piece, instruments))
+    notes, steps = flatten(body, instruments)
+    parts.append(encode_notes(body, notes, steps, sequencer.LOOP))
+    return Compiled(name, parts, True)
+
+
+def body_conductor(piece: Piece, instruments) -> list[tuple[str, float]]:
+    """The conductor's points from the loop's entry on, as the body counts its bars (the level
+    there first, as the whole piece's line has it)."""
+    if not piece.conductor or not piece.loop:
+        return piece.conductor
+    start = entry_steps(piece, instruments)[piece.loop]
+    bar = start // piece.bar_steps
+    points = []
+    whole = conductor_points(piece, 10 ** 9)
+    base = db_steps(piece.level_db)
+    level = whole[0][1]
+    for step, value in whole:
+        if step <= start:
+            level = value
+    points.append(("1.1", (level - base) * -sequencer.DB_PER_STEP))
+    for at, db in piece.conductor:
+        b, _, beat = at.partition(".")
+        if int(b) - 1 >= bar and (int(b) - 1 > bar or (beat and Fraction(beat) > 1)):
+            points.append((f"{int(b) - bar}.{beat or 1}", db))
+    return points

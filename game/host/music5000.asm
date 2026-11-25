@@ -143,18 +143,24 @@ RELEASE = 3
     STA music_slope + 1
 
     \ Every channel running, silent, so that each latches its amplitude
-    \ (the board takes a new one only at a wave wrap).
+    \ (the board takes a new one only at a wave wrap). (Planetoid Horizons:
+    \ but a piece following another, music_keep_pitch set, leaves each
+    \ channel's frequency as it was, so a release still sounding at the join
+    \ goes on at its own pitch.)
     LDA #REGISTER_PAGE
     STA JIM_COPY
     STA JIM_PAGE
     LDX #CHANNELS - 1
 .channel
+    LDA music_keep_pitch
+    BNE kept_pitch
     LDA #LO(PITCH_FIRST)
     STA FREQ_LOW,X
     LDA #HI(PITCH_FIRST)
     STA FREQ_MIDDLE,X
     LDA #PITCH_FIRST >> 16
     STA FREQ_HIGH,X
+.kept_pitch
     LDA voice_start_low,X
     STA voice_low,X
     LDA voice_start_high,X
@@ -699,6 +705,8 @@ INCLUDE "m5_tables.asm"                \ (generated: phgame.m5.bank)
 .piece_tempo        SKIP 2      \ Steps a tick, in 65536ths
 .piece_slots        SKIP SLOTS  \ Its notes' commonest lengths, in steps
 .piece_table_end
+
+.music_keep_pitch   EQUB 0      \ (Planetoid Horizons) set: music_play keeps the frequencies
 
 .music_state                    \ What a tick changes
 \ The clock and the conductor

@@ -134,6 +134,7 @@ WAVES = {
                               10: -0.07, 12: 0.04}),
 }
 WAVE_NUMBERS = {name: number for number, name in enumerate(WAVES)}
+STRATAGEM_WAVES = dict(WAVES)            # (Stratagem's: the tests', for sequencer.use_orchestra)
 
 
 # Pitches: MIDI note numbers, A4 = 69 = 440Hz.
@@ -228,7 +229,7 @@ INSTRUMENTS = {
     "plucked_bass": Instrument("bass", attack=128, decay=3, sustain=0, release=6, stereo=13),
     "drip": Instrument("sine", attack=128, decay=2, sustain=0, release=3, stereo=15),
 }
-TITLE_INSTRUMENTS = 13              # the overture's orchestra, first
+STRATAGEM_INSTRUMENTS = dict(INSTRUMENTS)
 MAX_INSTRUMENTS = 32
 assert len(INSTRUMENTS) <= MAX_INSTRUMENTS
 
