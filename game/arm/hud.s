@@ -115,9 +115,9 @@ hud_lines:
         ldr     r0, [r7, #FL_GROUND]
         mov     r0, r0, lsl #4
         bl      row_of
-        mov     r1, #135                @ (135, row, 135, ALT_BOT)
+        mov     r1, #ALT_X + 1          @ (ALT_X + 1, row, ALT_X + 1, ALT_BOT)
         orr     r1, r1, r0, lsl #8
-        orr     r1, r1, #135 << 16
+        orr     r1, r1, #(ALT_X + 1) << 16
         orr     r1, r1, #ALT_BOT << 24
         mov     r0, #RED
         bl      item
@@ -139,28 +139,28 @@ hud_lines:
 2:      ldr     r0, [r7, #FL_ALT]
         bl      row_of
 3:      mov     r9, r0                  @ yc
-        mov     r1, #136                @ (136, yc, 137, yc)
+        mov     r1, #ALT_X + 2          @ (ALT_X + 2, yc, ALT_X + 3, yc)
         orr     r1, r1, r9, lsl #8
-        orr     r1, r1, #137 << 16
+        orr     r1, r1, #(ALT_X + 3) << 16
         orr     r1, r1, r9, lsl #24
         mov     r0, r6
         bl      item
-        sub     r2, r9, #1              @ (137, yc - 1, 137, yc + 1)
-        mov     r1, #137
+        sub     r2, r9, #1              @ (ALT_X + 3, yc - 1, ALT_X + 3, yc + 1)
+        mov     r1, #ALT_X + 3
         orr     r1, r1, r2, lsl #8
-        orr     r1, r1, #137 << 16
+        orr     r1, r1, #(ALT_X + 3) << 16
         add     r2, r9, #1
         orr     r1, r1, r2, lsl #24
         mov     r0, r6
         bl      item
-        sub     r2, r9, #2              @ (138, yc - 2) and (138, yc + 2)
-        mov     r1, #138
+        sub     r2, r9, #2              @ (ALT_X + 4, yc - 2) and (ALT_X + 4, yc + 2)
+        mov     r1, #ALT_X + 4
         orr     r1, r1, r2, lsl #8
         orr     r1, r1, r1, lsl #16
         mov     r0, r6
         bl      item
         add     r2, r9, #2
-        mov     r1, #138
+        mov     r1, #ALT_X + 4
         orr     r1, r1, r2, lsl #8
         orr     r1, r1, r1, lsl #16
         mov     r0, r6
@@ -246,11 +246,11 @@ hud_lines:
         mov     r3, #GREEN
         bl      text
         ldr     r0, =hu                 @ the smart bombs: a magenta mark each,
-        ldr     r8, [r0, #HU_GAME]      @ (x, 21, x, 23), x from 20 by 3
+        ldr     r8, [r0, #HU_GAME]      @ (x, 21, x, 23), x from SHIP_X by 3
         ldr     r9, [r8, #G_BOMBS]
         cmp     r9, #SMART_SHOWN
         movgt   r9, #SMART_SHOWN
-        mov     r5, #20
+        mov     r5, #SHIP_X
 20:     subs    r9, r9, #1
         blt     21f
         orr     r1, r5, #21 << 8
@@ -270,8 +270,8 @@ hud_lines:
         add     r0, r0, #1 << 14
         movs    r0, r0, asr #15
         beq     11f
-        add     r0, r0, #3              @ (4, 28, 3 + bar, 28)
-        mov     r1, #4
+        add     r0, r0, #SHIP_X - 1     @ (SHIP_X, 28, SHIP_X - 1 + bar, 28)
+        mov     r1, #SHIP_X
         orr     r1, r1, #28 << 8
         orr     r1, r1, r0, lsl #16
         orr     r1, r1, #28 << 24

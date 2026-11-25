@@ -12,13 +12,14 @@ list (the host draws them with the terrain's, colour by colour after markers):
   (bombers magenta, pods and swarmers red, baiters green: the prototype's), humans not taken
   (yellow), and the ship (white, at the centre), with its foot;
   a contact at p is at (-p . left, p . h) / (|p| + p . u) (tan(theta / 2) along its bearing);
-* the altimeter at column 134 (0.95-1.70 R over rows 28-4), its ticks, the terrain beneath
+* the altimeter at column 152 (the right: the ship's state) (0.95-1.70 R over rows 28-4), its ticks, the terrain beneath
   the ship (red), the ship's marker (white; blinking red under 0.02 R of clearance); with the
   planetoid gone, its space scale (the shell the ship flies in, 0.02 R beyond it each way: a
   tick every 0.1 R, the shell's floor and top long, the motherships' height magenta:
   space_row), and no terrain or warning;
-* the score (six yellow digits), lives (white marks), humans left (H and two digits, green),
-  the speed bar (cyan; magenta in reverse); GAME OVER, PLANET LOST (but in the battle in
+* at the left, the game's state: the score (six yellow digits), lives (white marks), humans
+  left (H and two digits, green); at the right, the ship's: the altimeter, the speed bar (cyan;
+  magenta in reverse; row 28 from SHIP_X) and the smart bombs (magenta marks, rows 21-23); GAME OVER, PLANET LOST (but in the battle in
   space, whose words are sprites: objects_ref.text_sprites).
 
 While the HUD shows, the terrain and the motherships are clipped at row 32 (render_ref's
@@ -49,7 +50,8 @@ _pts = [(round(CX + 56 / ((4 / 3) * (256 / 160)) * math.cos(2 * math.pi * k / 16
 for _k in range(16):
     ELLIPSE.append((*_pts[_k], *_pts[(_k + 1) % 16]))
 
-ALT_X = 134
+ALT_X = 152                     # the altimeter, at the right (the ship's state, that side)
+SHIP_X = 124                    # the speed bar's and the smart bombs' left, between the scanner and it
 Q95 = round(0.95 * A16)
 ALT_TOP = 1.70                  # the scale's top, R (the ceiling, 1.65, and a little)
 ALT_MAX = round(ALT_TOP * A16)
@@ -156,7 +158,7 @@ def contact(ship, p, colour: int):
     return y16, x16, (r - S) >> STICK, colour
 
 
-SMART_SHOWN = 10                                    # the smart bombs marked, at most
+SMART_SHOWN = 8                                     # the smart bombs marked, at most (clear of the scale)
 RANKS = (MAGENTA, RED, GREEN, YELLOW, WHITE)      # the contacts' colours in drawing order
 FOE_COLOURS = {GR.BOMBER: MAGENTA, GR.POD: RED, GR.SWARMER: RED, GR.BAITER: GREEN}
 
@@ -211,12 +213,12 @@ def hud_items(game, ship, ground: int, ms_centres: list | None = None) -> list:
         items += [(WHITE, (x, 13, x, 13)), (WHITE, (x - 1, 14, x + 1, 14))]
     left = sum(1 for st in game.humans if st != GR.LOST)
     items += [(GREEN, l) for l in text('H' + digits(left, 2), 4, 20)]
-    for i in range(min(game.bombs, SMART_SHOWN)):  # the smart bombs: a magenta mark each
-        x = 20 + 3 * i
+    for i in range(min(game.bombs, SMART_SHOWN)):  # the smart bombs: a magenta mark each, right
+        x = SHIP_X + 3 * i
         items.append((MAGENTA, (x, 21, x, 23)))
     sb = (m16(abs(ship.speed), SPEED_K) + (1 << 14)) >> 15
     if sb > 0:
-        items.append((MAGENTA if ship.speed < 0 else CYAN, (4, 28, 3 + sb, 28)))
+        items.append((MAGENTA if ship.speed < 0 else CYAN, (SHIP_X, 28, SHIP_X - 1 + sb, 28)))
     if game.lives == 0 and game.dead == 0:
         items += [(WHITE, l) for l in text('GAME OVER', 62, 140)]
     elif left == 0 and game.phase not in (GR.SPACE, GR.WON):
@@ -282,6 +284,7 @@ def write_asm_tables(dirpath, ms_centres: list) -> None:
              f"        .equ    SPACE_HI, {SPACE_HI}",
              f"        .equ    SPACE_K, {SPACE_K}",
              f"        .equ    ALT_X, {ALT_X}",
+             f"        .equ    SHIP_X, {SHIP_X}",
              f"        .equ    CX, {CX}",
              f"        .equ    CY, {CY}",
              f"        .equ    ALT_BOT, {ALT_BOT}",

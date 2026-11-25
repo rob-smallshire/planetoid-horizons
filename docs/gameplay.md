@@ -93,7 +93,8 @@ circles. There are no global directions.
   Three lives. (The game has Planetoid's death instead, with the world
   running on: the screen white for a frame, the ship flashing red and white
   for 1 s, 32 chunky blocks of shrapnel bursting mostly up and down for
-  1.2 s, white then red, then 2 s more: [planetoid-death-and-laser.md](planetoid-death-and-laser.md).)
+  1.2 s, white then red, then 2 s more: [planetoid-death-and-laser.md](planetoid-death-and-laser.md).
+  Flown into the terrain, it bursts at once: no white frame, no flashing.)
 
 ## Weapons
 
@@ -373,15 +374,16 @@ debris_ref):
   Motherships magenta, raiders green (blinking yellow while carrying),
   bombers magenta, pods and swarmers red, baiters green, humans yellow; the ship a white stick of its own altitude. Coverage does
   not depend on altitude.
-* **Altimeter**: a vertical blue scale at column 134, rows 4–28 (the prototype 4–57), covering
+* The HUD's left is the game's state, its right the ship's.
+* **Score** (left): six yellow digits, top left. Below: lives (white marks), humans
+  remaining (H and two digits, green), and ASSIST when the assist is on.
+* **Altimeter** (right): a vertical blue scale at column 152, rows 4–28 (the prototype 4–57), covering
   0.95–1.70 R, ticks every 0.1 R (wider at 1.0). A red bar shows the terrain
   height beneath the ship; a white marker the ship's altitude, blinking red
   when clearance is under 0.02 R.
-* **Score**: six yellow digits, top left. Below: lives (white marks), humans
-  remaining (H and two digits, green), the smart bombs left (a magenta mark
-  each, 1 x 3 pixels, 3 apart from column 20 beside the humans, ten at most),
-  a speed bar (cyan, magenta in
-  reverse), and ASSIST when the assist is on.
+* **Speed and smart bombs** (right, between the scanner and the altimeter, from
+  column 124): the smart bombs left (a magenta mark each, 1 x 3 pixels, 3 apart,
+  rows 21–23, eight at most) and the speed bar (row 28; cyan, magenta in reverse).
 * Messages: PAUSED, GAME OVER (the prototype: Enter restarts; the game: the Hall of Fame
   after 2 s, see "Between games"), PLANET LOST (no humans
   left, until the battle in space); in space DESTROY THE MOTHERSHIPS and

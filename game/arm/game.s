@@ -423,7 +423,10 @@ sf_nofire:
         ldr     r1, [r9, #FL_ALT]
         cmp     r1, r0, lsl #4
         bge     4f
-        bl      kill_ship
+        bl      kill_ship               @ (flown in: it bursts at once, game_ref.crash_ship)
+        mov     r0, #SHRAP_START
+        str     r0, [r12, #G_DEAD]
+        sound   SND_SHIP
         ldmfd   r13!, {pc}
 4:      ldr     r2, [r12, #G_CARGO]     @ with cargo, low: delivered
         cmp     r2, #0

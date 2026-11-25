@@ -1447,7 +1447,7 @@ function drawHud() {
   const inSpace = G.planetGone;
   const AB = CLASSIC ? 57 : 28, AR = inSpace ? SPACE.top + 0.02 : FLIGHT.ceiling + 0.05;   // the scale's bottom row; its top, R
   const A0 = inSpace ? SPACE.floor - 0.02 : 0.95;
-  const x0 = Math.round(0.84 * W), row = (r) => Math.round(AB - (r - A0) / (AR - A0) * (AB - 4));
+  const x0 = Math.round(0.95 * W), row = (r) => Math.round(AB - (r - A0) / (AR - A0) * (AB - 4));
   for (let y = 4; y <= AB; y++) plot(x0, y, BLUE, 0);
   const longTick = (y) => { plot(x0 - 2, y, BLUE, 0); plot(x0 + 1, y, BLUE, 0); plot(x0 + 2, y, BLUE, 0); };
   if (inSpace) {
@@ -1461,17 +1461,19 @@ function drawHud() {
   const yc = row(Math.min(s.alt, AR)), cc = warn && (Math.floor(G.t * 6) & 1) ? RED : WHITE;
   for (const [dy, dx] of [[0, 2], [-1, 3], [1, 3], [0, 3], [-2, 4], [2, 4]]) plot(x0 + dx, yc + dy, cc, 0);
 
-  // score, lives, status
+  // the left: the game's state (score, lives, humans); the right: the ship's (the altimeter,
+  // the speed bar, the smart bombs), from SHIP_X
+  const SHIP_X = 124;
   text(String(G.score).padStart(6, '0'), 4, 4, YELLOW);
   for (let i = 0; i < G.lives; i++) { const x = 6 + i * 6; plot(x, 13, WHITE, 0); plot(x - 1, 14, WHITE, 0); plot(x + 1, 14, WHITE, 0); }
   const alive = G.humans.filter((h) => h.state !== 'lost').length;
   text('H' + String(alive).padStart(2, '0'), 4, 20, GREEN);
-  for (let i = 0; i < Math.min(G.smartBombs, 10); i++) {          // the smart bombs: a magenta mark each
-    for (let y = 21; y <= 23; y++) plot(20 + 3 * i, y, MAGENTA, 0);
+  for (let i = 0; i < Math.min(G.smartBombs, 8); i++) {           // the smart bombs: a magenta mark each
+    for (let y = 21; y <= 23; y++) plot(SHIP_X + 3 * i, y, MAGENTA, 0);
   }
   // speed bar
   const sb = Math.round(20 * Math.abs(s.speed) / FLIGHT.maxSpeed);
-  for (let i = 0; i < sb; i++) plot(4 + i, 28, s.speed < 0 ? MAGENTA : CYAN, 0);
+  for (let i = 0; i < sb; i++) plot(SHIP_X + i, 28, s.speed < 0 ? MAGENTA : CYAN, 0);
   if (G.assist) text('ASSIST', CLASSIC ? 4 : 20, CLASSIC ? 54 : 20, CYAN);
   if (G.paused) text('PAUSED', 68, 150, WHITE);
   if (G.over) { text('GAME OVER', 62, 140, WHITE); text('ENTER', 70, 150, YELLOW); }

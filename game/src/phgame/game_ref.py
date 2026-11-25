@@ -126,6 +126,7 @@ NPLANS = 9                       # levels with their own plan; from the last on,
 # a frame; the ship, stopped, flashing red and white (FLASH_FRAMES: 1 s); 32 chunky blocks of
 # shrapnel bursting from it, mostly up and down, white then red (SHRAP_FRAMES: 1.2 s, red
 # from SHRAP_RED: 0.84 s); a pause (2 s); then its return. G_DEAD counts down from DEAD_FRAMES.
+# Flown into the terrain, it bursts at once (crash_ship: G_DEAD from SHRAP_START).
 FLASH_FRAMES, SHRAP_FRAMES, SHRAP_RED, PAUSE_FRAMES = 12, 15, 10, 25
 DEAD_FRAMES = FLASH_FRAMES + SHRAP_FRAMES + PAUSE_FRAMES
 SHRAP_START = DEAD_FRAMES - FLASH_FRAMES    # dead at the shrapnel's first frame (its age 0)
@@ -1144,7 +1145,7 @@ def ship_frame(g: Game, world: "World", ship, ground: int, keys: int) -> None:
             g.cool = LASER_COOL
             g.sounds |= 1 << SND_LASER
         if g.invuln == 0 and ship.alt < ground * 16:
-            kill_ship(g, ship)
+            crash_ship(g, ship)
         elif g.cargo >= 0 and ship.alt - ground * 16 < DELIVER:
             i, g.cargo = g.cargo, -1
             g.humans[i] = MOVED
@@ -1772,6 +1773,14 @@ def kill_ship(g: Game, ship) -> None:
         g.hd[i] = tuple(c >> 14 for c in ship.u)
         g.hr[i] = g.hdrop[i] = ship.alt
         g.hv[i] = 0
+
+
+def crash_ship(g: Game, ship) -> None:
+    """The ship flown into the terrain: destroyed (kill_ship), but bursting at once, its
+    shrapnel flying this frame, the burst's sound with it: no white frame, no flashing."""
+    kill_ship(g, ship)
+    g.dead = SHRAP_START
+    g.sounds |= 1 << SND_SHIP
 
 
 def human_point(g: Game, i: int) -> tuple:

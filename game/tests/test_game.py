@@ -574,6 +574,22 @@ def test_smart_bomb():
     assert g.bombs == 1
 
 
+def test_a_crash_bursts_at_once():
+    """Flown into the terrain, the ship bursts that frame (shrapnel, the burst's sound): no
+    white frame, no flashing, as a hit's."""
+    from phgame import flight_ref as F
+    from phgame.radial_ref import radius
+    rad, w = world()
+    g = GR.new_game(w)
+    s = F.Ship.start(alt=1.25)
+    g.invuln = 0
+    ground = radius(rad, F.hi(s.u))
+    s.alt = ground * 16 - 1
+    GR.game_frame(g, w, s, ground, 0)
+    assert g.dead == GR.SHRAP_START and g.lives == GR.LIVES - 1 and g.sounds & 1 << GR.SND_SHIP
+    assert GR.palette(g)[0] == (GR.BLACK, GR.BLACK) and not g.shown
+
+
 def test_the_laser_hits_foes():
     """The laser's beam destroys the nearest raider or foe along it (Planetoid's scores: a
     bomber 250, a baiter 150), stopping there; a raider of equals."""
@@ -812,6 +828,19 @@ def scenario_smart(rad, w):
 
 
 scenario_smart.frames = 300
+
+
+def scenario_crash(rad, w):
+    """The ship, low, diving at full thrust into the terrain: it bursts at once (no white frame,
+    no flashing), then returns, and dives again."""
+    from phgame import flight_ref as F
+    g = GR.new_game(w)
+    s = F.Ship.start(alt=1.1)
+    g.invuln = 0
+    return g, s, lambda f: F.KEY_DOWN | F.KEY_THRUST
+
+
+scenario_crash.frames = 200
 
 
 def scenario_baiters(rad, w):
@@ -1119,7 +1148,7 @@ def shot_events(g: GR.Game, w, before: list, score: int, dead: int) -> set:
                                       scenario_levels, scenario_restore, scenario_fire, scenario_flak,
                                       scenario_bombers, scenario_pods, scenario_baiters, scenario_planet_lost,
                                       scenario_battle, scenario_wrecks, scenario_clean, scenario_hull,
-                                      scenario_smart])
+                                      scenario_smart, scenario_crash])
 def test_scenarios(scenario):
     """The scenarios do what they are for, in the reference."""
     from phgame import flight_ref as F
@@ -1172,6 +1201,8 @@ def test_scenarios(scenario):
         assert {("foe", GR.BOMBER), ("mine", True), ("mine hit",)} <= seen and g.lives < GR.LIVES - 1, seen
     elif scenario is scenario_smart:
         assert g.bombs == 0 and g.score > 0, (g.bombs, g.score)
+    elif scenario is scenario_crash:
+        assert g.lives < GR.LIVES - 1, g.lives
     elif scenario is scenario_pods:
         assert {("foe", GR.SWARMER), ("foe shot", True), ("swarmer sound", True)} <= seen, seen
         assert g.score >= 1000 and g.lives < GR.LIVES
@@ -1221,7 +1252,7 @@ def test_scenarios(scenario):
                                       scenario_levels, scenario_restore, scenario_fire, scenario_flak,
                                       scenario_bombers, scenario_pods, scenario_baiters, scenario_planet_lost,
                                       scenario_battle, scenario_wrecks, scenario_clean, scenario_hull,
-                                      scenario_smart])
+                                      scenario_smart, scenario_crash])
 def test_arm_matches_the_reference(tmp_path, capsys, scenario):
     """The ARM's game frame and the reference's, frame by frame: their blocks, and the ship's
     fields a return sets. (No scenario: the game without a ship.)"""
