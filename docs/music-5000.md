@@ -213,3 +213,8 @@ its MIT notice and credited. In outline:
   (m5_start) and ticks it from a vsync handler of its own, and HFRAME's music_install, finding
   the bank's host bytes set (&8016: playing, EVNTV as it was), takes the event over without a
   restart. The first tick is now 1.7 s after the picture.
+- **Flight's music in bank 7** (2026-11-26; docs/decisions.md). The composer's flight piece, on
+  its own orchestra and waves, from a second bank, with the player's extensions (wave sequences,
+  pitch envelopes, glide, a beat-synced pump, one-shot drums: game/data/score/flight-player.md).
+  The throb and the whine are retired. The retrigger writes the frequency low, high, then
+  middle: the spec's low, middle, high lost alternate hits.

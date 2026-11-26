@@ -4,7 +4,7 @@
 #   Dm Bb F C Dm Bb Gm A
 
 piece battle: tempo=132 steps=12 time=4/4 level=-2
-voices: bass bass2=bass(+12 v-9 k2) arp arpE=arp(>9 v-12 pR2) pad1 pad2 pad3 st1 st2 st3 lead leadE=lead(>9 v-10 pR1) kick hat(fixed) snare(fixed) noise(fixed)
+voices: bass bass2=bass(+12 v0 k2) arp arpE=arp(>9 v0 pR2) pad1 pad2 pad3 st1 st2 st3 lead leadE=lead(>9 v0 pR1) kick hat(fixed) snare(fixed) noise(fixed)
 
 pattern I:
   bass: @sbass pC o2 l16 q1 [d d>d<d]8 |

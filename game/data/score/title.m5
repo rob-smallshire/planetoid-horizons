@@ -16,7 +16,7 @@
 # loop; the conductor only fades the first bars in.
 
 piece title: tempo=100 steps=24 time=4/4 level=-2
-voices: arp arpE=arp(>18 v-12 pR2) bass bass2=bass(+12 v-9 k2) pad1 pad2 pad3 st1 st2 st3 lead leadE=lead(>18 v-10 pR1) kick hat(fixed) snare(fixed) noise(fixed)
+voices: arp arpE=arp(>18 v0 pR2) bass bass2=bass(+12 v0 k2) pad1 pad2 pad3 st1 st2 st3 lead leadE=lead(>18 v0 pR1) kick hat(fixed) snare(fixed) noise(fixed)
 
 pattern I:
   arp: @arp pL2 o3 l16 [e b>e g b g e<b]4 |

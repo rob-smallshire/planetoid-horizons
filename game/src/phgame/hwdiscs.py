@@ -19,7 +19,9 @@ from .packing import packed_program
 GAME_DIRPATH = Path(__file__).resolve().parents[2]
 HW_DIRPATH = GAME_DIRPATH / "build" / "hw"
 MUSIC_BANK = 6                  # the music bank's sideways RAM bank (host/music.asm, phgame.m5.bank)
-MUSIC_PIECES = ("title", "flight", "battle")     # its pieces, numbered in order (flight's: none)
+MUSIC_PIECES = ("title", "flight", "battle")     # its pieces, numbered in order (flight's: none,
+                                                 # the flight bank's in its place)
+FLIGHT_BANK = 7                 # flight's music bank: its piece, on its own orchestra and waves
 
 
 def hello_aes(out_dirpath: Path = HW_DIRPATH) -> Path:
@@ -171,21 +173,24 @@ def play_aes(out_dirpath: Path = HW_DIRPATH, loops: int = 0, quick: bool = False
     a = packed_program(a, out_dirpath / ("arm-play-quick" if quick else "arm-play") / "packed")
     parts = program_parts(a)
     sprites = sprite_files()
-    music = music_file(out_dirpath / "music")
     hframe = DiscFile("HFRAME", h.data, h.io_load, h.io_load)
-    music_chunks, music_steps = bank_chunks(music, "MUSIC", MUSIC_BANK)
+    flight = flight_file(out_dirpath / "flight")
+    music = music_file(out_dirpath / "music")           # (each compiled, then built: the orchestra
+    music_chunks, music_steps = bank_chunks(music, "MUSIC", MUSIC_BANK)   # its own as it builds)
+    flight_chunks, flight_steps = bank_chunks(flight, "FLIGHT", FLIGHT_BANK)
     sprite_chunks, sprite_steps = [], []
     for f, (_, bank) in zip(sprites, sprite_names()):
+        assert bank not in (MUSIC_BANK, FLIGHT_BANK)
         chunks, steps = bank_chunks(f, f"SPRITE{bank}", bank)
         sprite_chunks += chunks
         sprite_steps += steps
-    steps = (music_steps + [(STEP_MUSIC, 0)] + sprite_steps
+    steps = (music_steps + [(STEP_MUSIC, 0)] + sprite_steps + flight_steps
              + [(step_command("RUN HFRAME"), len(hframe.data))]
              + [(step_command(f"LOAD {p.name}"), len(p.data)) for p in parts[:-1]]
              + [(step_command(f"RUN {parts[-1].name}"), len(parts[-1].data))])
     return make_adl(out_dirpath / filename,
                     [boot_file("*RUN LOADER"), title_loader(out_dirpath, h, steps), title_file(),
-                     hframe, *music_chunks, *sprite_chunks, *parts],
+                     hframe, *music_chunks, *sprite_chunks, *flight_chunks, *parts],
                     title="PLAY AES", boot_option=BOOT_EXEC)
 
 
@@ -286,12 +291,25 @@ def sprite_files() -> list[DiscFile]:
 def music_file(out_dirpath: Path) -> DiscFile:
     """MUSIC: the music bank (phgame.m5.bank): the Music 5000 player and the score's pieces,
     compiled from game/data/score (phgame.m5.score; the composer's labs/score, pinned): 0 the
-    title, 1 flight's (none: score.silence), 2 the battle's; and the motherships' throb
-    (music_throb) and the carrier whine (music_whine). Loaded first, into MUSIC_BANK (in
-    chunks: bank_chunks), and the title started by the loader; HFRAME's install takes it over."""
-    from .m5 import bank, music5000, score
+    title, 1 flight's (none: score.silence; flight's own bank plays it, flight_file), 2 the
+    battle's. (The motherships' throb and the carrier whine, music_throb and music_whine, are
+    retired: flight's piece has all sixteen channels.) Loaded first, into MUSIC_BANK (in chunks:
+    bank_chunks), and the title started by the loader; HFRAME's install takes it over."""
+    from .m5 import bank, score
     pieces = [score.silence(name) if name == "flight" else score.compile_piece(name) for name in MUSIC_PIECES]
-    b = bank.build(out_dirpath, pieces, throb=music_throb(), whine=music_whine())
+    b = bank.build(out_dirpath, pieces)
+    return DiscFile("MUSIC", b.data, 0xFFFF8000, 0xFFFF8000)
+
+
+def flight_file(out_dirpath: Path) -> DiscFile:
+    """FLIGHT: flight's music bank, for FLIGHT_BANK: the player (with its extensions,
+    labs/score/flight-player.md) and the flight piece (game/data/score/flight.m5) on its own
+    orchestra and waves (orchestra-flight.m5), its intro once and its body looped; all sixteen
+    channels its own (the throb and the carrier whine retired). host/music.asm switches to it
+    for flight, and back to MUSIC_BANK for the battle and the title."""
+    from .m5 import bank, score
+    flight = score.compile_piece("flight", score.SCORE_DIRPATH / "orchestra-flight.m5")
+    b = bank.build(out_dirpath, [flight])
     return DiscFile("MUSIC", b.data, 0xFFFF8000, 0xFFFF8000)
 
 

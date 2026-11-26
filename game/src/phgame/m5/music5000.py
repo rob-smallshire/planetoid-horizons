@@ -178,10 +178,37 @@ class Instrument:
     stereo: int = CENTRE
     shift: int = 8
     vibrato: int = 0
+    # (Planetoid Horizons: the flight piece's extensions, labs/score/flight-player.md; all
+    # optional.) A wave sequence, (wave, ticks) stages from the note's start, the last held; a
+    # pitch envelope, offsets in 1/16 semitones a tick from its start, the last held; a glide
+    # (portamento), ticks to slide from the voice's last pitch; a pump, steps quieter a tick
+    # from each beat, the last held; a one-shot, the frequency register (even) that plays the
+    # wave once from its start (drawn whole: no envelope).
+    waves: tuple = ()
+    pitch: tuple = ()
+    glide: int = 0
+    pump: tuple = ()
+    oneshot: int = 0
+
+    @property
+    def flags(self) -> int:
+        return ((FLAG_WAVES if self.waves else 0) | (FLAG_PITCH if self.pitch else 0)
+                | (FLAG_GLIDE if self.glide > 1 else 0) | (FLAG_PUMP if self.pump else 0)
+                | (FLAG_ONESHOT if self.oneshot else 0))
 
     def release_ticks(self) -> int:
         """The longest release, from FULL."""
         return -(-FULL // self.release)
+
+
+FLAG_WAVES, FLAG_PITCH, FLAG_GLIDE, FLAG_PUMP, FLAG_ONESHOT = 1, 2, 4, 8, 16   # an instrument's extensions
+ONESHOT_NOTE = 60                   # c4: a one-shot's notes, played at its own frequency
+
+
+def oneshot_register(seconds: float) -> int:
+    """A one-shot's frequency register: one pass of its wave in seconds (even: bit 0 is the
+    phase-set)."""
+    return round((1 << 24) / (SAMPLE_RATE * seconds)) & ~1
 
 
 # How a voice plays an instrument's envelope, a phase at a time; and its
@@ -259,4 +286,54 @@ def tables_source() -> list[str]:
                          ("shift", [i.shift - 8 for i in instruments]),      # (8 or more)
                          ("vibrato", [i.vibrato for i in instruments])):
         lines += [f".instrument_{name}s", "    EQUB " + ", ".join(f"&{v:02X}" for v in values)]
-    return [f"MAX_INSTRUMENTS = {MAX_INSTRUMENTS}"] + lines
+    return [f"MAX_INSTRUMENTS = {MAX_INSTRUMENTS}"] + lines + extension_source(instruments)
+
+
+def check_extensions(name: str, i: Instrument) -> None:
+    """An instrument's extensions as the player can hold them."""
+    assert len(i.waves) <= 3 and all(1 <= t <= 15 for _, t in i.waves[:-1]), (name, i.waves)
+    assert len(i.pitch) <= 256 and all(-32768 <= v < 32768 for v in i.pitch), name
+    assert 0 <= i.glide <= 255 and len(i.pump) <= 256 and all(0 <= v <= 255 for v in i.pump), name
+    assert not (i.oneshot and (i.pitch or i.glide or i.waves)), f"{name}: a one-shot is its wave alone"
+
+
+def extension_source(instruments: list[Instrument]) -> list[str]:
+    """The extensions' tables (labs/score/flight-player.md), by instrument: its flags; its wave
+    sequence's stages (a byte each: the wave select's high nibble, the stage's ticks the low)
+    and its last stage; its pitch envelope (low and high bytes, each a table) and its last
+    index; its glide's ticks and their reciprocal (256/N); its pump and its last index; its
+    one-shot's frequency. Equal tables are shared."""
+    tables: dict[tuple, str] = {}
+    out: list[str] = []
+
+    def table(values: tuple) -> str:
+        if values not in tables:
+            tables[values] = label = f"ext_table_{len(tables)}"
+            out.extend([f".{label}"] + ["    EQUB " + ", ".join(f"&{v & 0xFF:02X}" for v in values[k:k + 16])
+                                        for k in range(0, len(values), 16)])
+        return tables[values]
+
+    columns: dict[str, list[str]] = {k: [] for k in (
+        "flags", "wave0", "wave1", "wave2", "wave_last", "pitch_low_l", "pitch_low_h", "pitch_high_l",
+        "pitch_high_h", "pitch_last", "glide", "glide_recip", "pump_l", "pump_h", "pump_last",
+        "shot_low", "shot_middle", "shot_high")}
+    for i in instruments:
+        stages = [(WAVE_NUMBERS[w] << 4) | min(t, 15) for w, t in i.waves] + [0] * (3 - len(i.waves))
+        lo = table(tuple(v & 0xFF for v in i.pitch)) if i.pitch else "0"
+        hi = table(tuple(v >> 8 & 0xFF for v in i.pitch)) if i.pitch else "0"
+        pump = table(tuple(i.pump)) if i.pump else "0"
+        row = {"flags": str(i.flags), "wave0": str(stages[0]), "wave1": str(stages[1]), "wave2": str(stages[2]),
+               "wave_last": str(max(0, len(i.waves) - 1)),
+               "pitch_low_l": f"LO({lo})", "pitch_low_h": f"HI({lo})",
+               "pitch_high_l": f"LO({hi})", "pitch_high_h": f"HI({hi})", "pitch_last": str(max(0, len(i.pitch) - 1)),
+               "glide": str(i.glide), "glide_recip": str(min(255, round(256 / i.glide)) if i.glide else 0),
+               "pump_l": f"LO({pump})", "pump_h": f"HI({pump})", "pump_last": str(max(0, len(i.pump) - 1)),
+               "shot_low": str(i.oneshot & 0xFF), "shot_middle": str(i.oneshot >> 8 & 0xFF),
+               "shot_high": str(i.oneshot >> 16)}
+        for k, v in row.items():
+            columns[k].append(v)
+    lines = [f"FLAG_WAVES = {FLAG_WAVES}", f"FLAG_PITCH = {FLAG_PITCH}", f"FLAG_GLIDE = {FLAG_GLIDE}",
+             f"FLAG_PUMP = {FLAG_PUMP}", f"FLAG_ONESHOT = {FLAG_ONESHOT}"]
+    for k, values in columns.items():
+        lines += [f".instrument_{k}", "    EQUB " + ", ".join(values)]
+    return lines + out

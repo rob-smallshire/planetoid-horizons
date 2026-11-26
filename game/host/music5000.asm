@@ -57,6 +57,47 @@ MACRO MUSIC_BYTE
 .done
 ENDMACRO
 
+\ (Planetoid Horizons) Into music_argument, voice X's steps below its envelope: its own level
+\ and the conductor's (each signed), if that's quieter at all; its layer's (layer 0's: none);
+\ and its pump's: at most 255.
+MACRO QUIETER
+    CLC
+    LDA voice_quieter,X
+    ADC music_level + 1
+    BVS overflowed
+    BPL quieter
+    LDA #0
+    BEQ quieter                 \ (always)
+.overflowed
+    BMI quieter                 \ (both quieter: 128 to 254)
+    LDA #0
+.quieter
+    STA music_argument
+    LDY voice_layer,X
+    LDA layer_quieter,Y
+    CLC
+    ADC music_argument
+    BCC layered
+    LDA #255
+.layered
+    CLC
+    ADC voice_pumped,X
+    BCC pumped
+    LDA #255
+.pumped
+    STA music_argument
+ENDMACRO
+
+\ (Planetoid Horizons) At least one of the board's samples (21.3us; 42.7 cycles at 2 MHz):
+\ 12 times round, 83 cycles. Corrupts A.
+MACRO A_SAMPLE
+    LDA #12
+.wait
+    SEC
+    SBC #1
+    BNE wait
+ENDMACRO
+
 ATTACK = 0                      \ A voice's phase
 DECAY = 1
 SUSTAIN = 2
@@ -66,8 +107,10 @@ RELEASE = 3
 \ voices silent (music_play: only start the piece).
 .music_init
 {
-    \ Zero the board's RAM: every wave, and both banks of registers.
-    LDX #FIRST_PAGE
+    \ Zero the board's RAM: every wave, and both banks of registers. (Planetoid Horizons: those
+    \ the waves leave, the waves written over the rest: the bank switched in the game, its
+    \ interrupt shorter.)
+    LDX #FIRST_PAGE + WAVES
 .clear_page
     STX JIM_COPY
     STX JIM_PAGE
@@ -186,8 +229,29 @@ RELEASE = 3
     STA voice_vibrato,X
     LDA #RELEASE
     STA voice_phase,X
+    LDA #0                      \ (Planetoid Horizons) the extensions' state
+    STA voice_flags,X
+    STA voice_age,X
+    STA voice_stage,X
+    STA voice_stage_ticks,X
+    STA voice_base_low,X
+    STA voice_base_high,X
+    STA voice_step_low,X
+    STA voice_step_high,X
+    STA voice_glide_left,X
+    STA voice_sounded,X
+    STA voice_pumped,X
+    LDA #&FF                    \ (no pitch written yet)
+    STA voice_last_low,X
+    STA voice_last_high,X
     DEX
-    BPL channel
+    BMI channels_set
+    JMP channel
+.channels_set
+    LDA #BEAT_STEPS - 1         \ (Planetoid Horizons) the first step a beat
+    STA music_beat_steps
+    LDA #0
+    STA music_beat_tick
     RTS
 }
 
@@ -237,18 +301,38 @@ RELEASE = 3
     BEQ conducted
     JSR conduct
 .conducted
+    LDA music_stepped           \ (Planetoid Horizons) the pump's beat: a step
+    BEQ beat_on                 \ each BEAT_STEPS, its ticks counted since (to 255)
+    LDY music_beat_steps
+    INY
+    CPY #BEAT_STEPS
+    BNE beat_step
+    LDA #0
+    STA music_beat_steps
+    STA music_beat_tick
+    BEQ beaten                  \ (always)
+.beat_step
+    STY music_beat_steps
+.beat_on
+    INC music_beat_tick
+    BNE beaten
+    DEC music_beat_tick
+.beaten
     LDX voice_count
     BNE voices
     RTS                         \ (It ended this step)
 .voices
     DEX
 .voice
+    LDA #0
+    STA music_started
     LDA music_stepped
     BEQ vibrato
     DEC voice_steps,X
     BNE not_over
     JSR read
     BCC vibrato
+    INC music_started
     JMP envelope                \ (a note started: no vibrato yet)
 .not_over
     LDA voice_steps,X
@@ -307,6 +391,14 @@ RELEASE = 3
     STA FREQ_HIGH,Y
 
 .envelope
+    LDA voice_flags,X           \ (Planetoid Horizons) the instrument's extensions
+    BEQ plain
+    JSR extend
+    LDA voice_flags,X
+    AND #FLAG_ONESHOT
+    BEQ plain
+    JMP shot
+.plain
     LDY voice_phase,X
     BEQ attack
     DEY
@@ -346,26 +438,7 @@ RELEASE = 3
 .store
     STA voice_level,X
 .write
-    CLC                         \ Quieter by the voice's level and the
-    LDA voice_quieter,X         \ conductor's (each signed), if that's
-    ADC music_level + 1         \ quieter at all
-    BVS overflowed
-    BPL quieter
-    LDA #0
-    BEQ quieter                 \ (always)
-.overflowed
-    BMI quieter                 \ (both quieter: 128 to 254)
-    LDA #0
-.quieter
-    STA music_argument
-    LDY voice_layer,X           \ (Planetoid Horizons) and by its layer's
-    LDA layer_quieter,Y         \ level (layer 0's: none), at most 255
-    CLC
-    ADC music_argument
-    BCC layered
-    LDA #255
-.layered
-    STA music_argument
+    QUIETER
     LDA voice_level,X
     SEC
     SBC music_argument
@@ -374,9 +447,58 @@ RELEASE = 3
 .loud
     LDY voice_port,X
     STA AMPLITUDE,Y
+.next_voice
     DEX
-    BMI done
+    BMI finished
     JMP voice
+.finished
+    JMP done
+
+    \ (Planetoid Horizons) A one-shot (labs/score/flight-player.md): at its note's start, held
+    \ at &FFFFFF since its note was read, the board's retrigger: a sample's wait (the hold
+    \ taken), its level (FULL, less the voice's and the conductor's), then its frequency: the
+    \ low byte first (the phase-set cleared: from &FFFFFF the next sample wraps, latching the
+    \ level), the high, then the middle. (Low and high in, the frequency is at least &00FF00,
+    \ so from the top it wraps at the next sample, to the wave's start, whenever the samples
+    \ fall among the writes. Middle before high, a sample between the two would leave the
+    \ phase near the top, &FF0000 and more, for (&10000 - f) / f samples: up to 15, a snare's,
+    \ and amplitude 0 written before its wrap would silence the hit.) Another sample's wait
+    \ (the wrap to the start taken), and amplitude 0, pending, so the pass's end latches
+    \ silence. Nothing at its other ticks.
+.shot
+    LDA music_started
+    BEQ next_voice
+    LDA #FULL
+    STA voice_level,X
+    QUIETER
+    LDA #FULL
+    SEC
+    SBC music_argument
+    BCS shot_loud
+    LDA #0
+.shot_loud
+    STA music_tmp
+    LDY voice_inst,X
+    LDA instrument_shot_low,Y
+    STA voice_freq_low,X
+    LDA instrument_shot_middle,Y
+    STA voice_freq_middle,X
+    LDA instrument_shot_high,Y
+    STA voice_freq_high,X
+    A_SAMPLE
+    LDY voice_port,X
+    LDA music_tmp
+    STA AMPLITUDE,Y
+    LDA voice_freq_low,X
+    STA FREQ_LOW,Y
+    LDA voice_freq_high,X
+    STA FREQ_HIGH,Y
+    LDA voice_freq_middle,X
+    STA FREQ_MIDDLE,Y
+    A_SAMPLE
+    LDA #0
+    STA AMPLITUDE,Y
+    JMP next_voice
 .done
 .*music_tick_end
     RTS
@@ -514,6 +636,12 @@ RELEASE = 3
     STA voice_shift,X
     LDA instrument_vibratos,Y
     STA voice_vibrato,X
+    LDA instrument_flags,Y      \ (Planetoid Horizons) its extensions
+    STA voice_flags,X
+    TYA
+    STA voice_inst,X
+    LDA #0
+    STA voice_pumped,X
     LDY voice_port,X
     LDA voice_wave,X
     STA WAVE_SELECT,Y
@@ -625,8 +753,37 @@ RELEASE = 3
     LDA pitch_high,Y
     STA voice_freq_high,X
     STA music_unit + 2
-    LDY voice_shift,X           \ ... its unit (the pitch's top two bytes,
-    BEQ unit                    \ shifted right a further shift - 8)...
+    JSR tune                    \ ... its unit, detuned
+    LDA voice_flags,X           \ (Planetoid Horizons) written now, or by the
+    AND #FLAG_PITCH OR FLAG_GLIDE OR FLAG_ONESHOT   \ extensions (a pitch
+    BEQ plain                   \ envelope's, a glide's), or held (a one-shot's)
+    AND #FLAG_ONESHOT
+    BEQ written
+    LDY voice_port,X            \ Held at &FFFFFF, the wave's last byte (silent),
+    LDA #&FF                    \ for the retrigger: the low byte first (its bit
+    STA FREQ_LOW,Y              \ 0 the phase-set)
+    STA FREQ_MIDDLE,Y
+    STA FREQ_HIGH,Y
+    BNE written                 \ (always)
+.plain
+    JSR write_frequency
+.written
+    LDA voice_vibrato,X
+    STA voice_vibrato_count,X
+    LDA #0
+    STA voice_lfo,X
+    LDA #ATTACK
+    STA voice_phase,X
+    SEC
+    RTS
+}
+
+\ Voice X's unit, from its frequency (in music_unit too: its top two bytes shifted right a
+\ further shift - 8), and its frequency detuned by so many units.
+.tune
+{
+    LDY voice_shift,X
+    BEQ unit
 .shift
     LSR music_unit + 2
     ROR music_unit + 1
@@ -637,7 +794,7 @@ RELEASE = 3
     STA voice_unit_low,X
     LDA music_unit + 2
     STA voice_unit_high,X
-    LDY voice_detune,X          \ ... detuned
+    LDY voice_detune,X
     BEQ tuned
     BMI flat
 .sharp
@@ -650,14 +807,6 @@ RELEASE = 3
     INY
     BNE flat
 .tuned
-    JSR write_frequency
-    LDA voice_vibrato,X
-    STA voice_vibrato_count,X
-    LDA #0
-    STA voice_lfo,X
-    LDA #ATTACK
-    STA voice_phase,X
-    SEC
     RTS
 }
 
@@ -714,6 +863,388 @@ RELEASE = 3
     LDA voice_freq_high,X
     STA FREQ_HIGH,Y
     RTS
+}
+
+\ (Planetoid Horizons) Voice X's instrument's extensions this tick (labs/score/flight-player.md;
+\ phgame.m5.sequencer.SequencePlayer.extend, its model): its age (ticks since its note's start,
+\ to 255); its wave sequence's stage, the wave written at each change; its pitch, in 1/16
+\ semitones of the pitch table, gliding from the voice's last (if it sounded one) over its
+\ glide's ticks and moved by its pitch envelope, its frequency written when it changes; and its
+\ pump's steps quieter, by the ticks since the beat. music_started is set at a note's start.
+.extend
+{
+    LDA music_started
+    BEQ later
+    LDA #0                      \ A note's start
+    STA voice_age,X
+    LDA voice_flags,X
+    AND #FLAG_WAVES
+    BEQ pitch_started
+    LDA #0
+    STA voice_stage,X
+    JSR wave_stage
+.pitch_started
+    LDA voice_flags,X
+    AND #FLAG_PITCH OR FLAG_GLIDE
+    BNE pitched
+    JMP pump
+.pitched
+    JSR target16
+    LDA voice_flags,X
+    AND #FLAG_GLIDE
+    BEQ no_glide
+    LDA voice_sounded,X
+    BEQ no_glide
+    JSR glide_start
+    JMP sounded
+.no_glide
+    LDA music_p16
+    STA voice_base_low,X
+    LDA music_p16 + 1
+    STA voice_base_high,X
+    LDA #0
+    STA voice_glide_left,X
+.sounded
+    LDA #1
+    STA voice_sounded,X
+    JSR enveloped
+    JMP write_pitch
+
+.later
+    INC voice_age,X             \ Older (to 255)
+    BNE aged
+    DEC voice_age,X
+.aged
+    LDA voice_flags,X
+    AND #FLAG_WAVES
+    BEQ pitch_later
+    LDY voice_inst,X
+    LDA voice_stage,X           \ (the last stage held)
+    CMP instrument_wave_last,Y
+    BCS pitch_later
+    DEC voice_stage_ticks,X
+    BNE pitch_later
+    INC voice_stage,X
+    JSR wave_stage
+.pitch_later
+    LDA voice_flags,X
+    AND #FLAG_PITCH OR FLAG_GLIDE
+    BNE pitched_later
+    JMP pump
+.pitched_later
+    LDA voice_glide_left,X
+    BEQ glided
+    DEC voice_glide_left,X
+    BNE gliding
+    JSR target16                \ (arrived)
+    LDA music_p16
+    STA voice_base_low,X
+    LDA music_p16 + 1
+    STA voice_base_high,X
+    JMP glided
+.gliding
+    CLC
+    LDA voice_base_low,X
+    ADC voice_step_low,X
+    STA voice_base_low,X
+    LDA voice_base_high,X
+    ADC voice_step_high,X
+    STA voice_base_high,X
+.glided
+    JSR enveloped
+    LDA music_p16               \ Written if it changed
+    CMP voice_last_low,X
+    BNE write_pitch
+    LDA music_p16 + 1
+    CMP voice_last_high,X
+    BEQ pump
+.write_pitch
+    LDA music_p16
+    STA voice_last_low,X
+    LDA music_p16 + 1
+    STA voice_last_high,X
+    JSR pitch_frequency
+
+.pump
+    LDA voice_flags,X
+    AND #FLAG_PUMP
+    BEQ done
+    LDY voice_inst,X
+    LDA instrument_pump_l,Y
+    STA zp_ptr
+    LDA instrument_pump_h,Y
+    STA zp_ptr + 1
+    LDA music_beat_tick
+    CMP instrument_pump_last,Y
+    BCC pump_at
+    LDA instrument_pump_last,Y
+.pump_at
+    TAY
+    LDA (zp_ptr),Y
+    STA voice_pumped,X
+.done
+    RTS
+}
+
+\ Voice X's wave sequence's stage (voice_stage): its wave written, its ticks counted.
+.wave_stage
+{
+    LDY voice_inst,X
+    LDA voice_stage,X
+    BEQ first
+    CMP #1
+    BEQ second
+    LDA instrument_wave2,Y
+    JMP staged
+.second
+    LDA instrument_wave1,Y
+    JMP staged
+.first
+    LDA instrument_wave0,Y
+.staged
+    PHA
+    AND #&0F
+    STA voice_stage_ticks,X
+    PLA
+    AND #&F0
+    STA voice_wave,X
+    LDY voice_port,X
+    STA WAVE_SELECT,Y
+    RTS
+}
+
+\ Voice X's note, in 1/16 semitones of the pitch table, into music_p16.
+.target16
+{
+    LDA #0
+    STA music_p16 + 1
+    LDA voice_pitch,X
+    ASL A
+    ROL music_p16 + 1
+    ASL A
+    ROL music_p16 + 1
+    ASL A
+    ROL music_p16 + 1
+    ASL A
+    ROL music_p16 + 1
+    STA music_p16
+    RTS
+}
+
+\ A glide from voice X's last pitch (voice_base) to its note (music_p16): its step a tick, the
+\ difference times the reciprocal of the glide's ticks, shifted right 8 (rounded towards 0);
+\ its ticks left; and its first tick's pitch, a step on.
+.glide_start
+{
+    SEC
+    LDA music_p16
+    SBC voice_base_low,X
+    STA music_delta
+    LDA music_p16 + 1
+    SBC voice_base_high,X
+    STA music_delta + 1
+    STA music_sign
+    BPL positive
+    SEC                         \ (its size)
+    LDA #0
+    SBC music_delta
+    STA music_delta
+    LDA #0
+    SBC music_delta + 1
+    STA music_delta + 1
+.positive
+    LDY voice_inst,X
+    LDA instrument_glide_recip,Y
+    STA music_frac
+    LDA #0
+    STA music_acc
+    STA music_acc + 1
+    STA music_acc + 2
+    LDY #8
+.multiply
+    ASL music_acc
+    ROL music_acc + 1
+    ROL music_acc + 2
+    ASL music_frac
+    BCC no_add
+    CLC
+    LDA music_acc
+    ADC music_delta
+    STA music_acc
+    LDA music_acc + 1
+    ADC music_delta + 1
+    STA music_acc + 1
+    LDA music_acc + 2
+    ADC #0
+    STA music_acc + 2
+.no_add
+    DEY
+    BNE multiply
+    LDA music_sign              \ (the product shifted right 8, its sign put back)
+    BPL stepped
+    SEC
+    LDA #0
+    SBC music_acc + 1
+    STA music_acc + 1
+    LDA #0
+    SBC music_acc + 2
+    STA music_acc + 2
+.stepped
+    LDA music_acc + 1
+    STA voice_step_low,X
+    LDA music_acc + 2
+    STA voice_step_high,X
+    LDY voice_inst,X
+    LDA instrument_glide,Y
+    SEC
+    SBC #1
+    STA voice_glide_left,X
+    CLC
+    LDA voice_base_low,X
+    ADC voice_step_low,X
+    STA voice_base_low,X
+    LDA voice_base_high,X
+    ADC voice_step_high,X
+    STA voice_base_high,X
+    RTS
+}
+
+\ Voice X's pitch (voice_base) moved by its pitch envelope at its age (the last value held),
+\ into music_p16.
+.enveloped
+{
+    LDA voice_base_low,X
+    STA music_p16
+    LDA voice_base_high,X
+    STA music_p16 + 1
+    LDA voice_flags,X
+    AND #FLAG_PITCH
+    BEQ done
+    LDY voice_inst,X
+    LDA voice_age,X
+    CMP instrument_pitch_last,Y
+    BCC at
+    LDA instrument_pitch_last,Y
+.at
+    STA music_tmp
+    LDA instrument_pitch_low_l,Y
+    STA zp_ptr
+    LDA instrument_pitch_low_h,Y
+    STA zp_ptr + 1
+    LDY music_tmp
+    LDA (zp_ptr),Y
+    CLC
+    ADC music_p16
+    STA music_p16
+    LDY voice_inst,X            \ (LDY, LDA and STA keep the carry)
+    LDA instrument_pitch_high_l,Y
+    STA zp_ptr
+    LDA instrument_pitch_high_h,Y
+    STA zp_ptr + 1
+    LDY music_tmp
+    LDA (zp_ptr),Y
+    ADC music_p16 + 1
+    STA music_p16 + 1
+.done
+    RTS
+}
+
+\ Voice X's frequency at music_p16 (1/16 semitones of the pitch table: its note's, and between
+\ it and the next, the difference times the sixteenths shifted right 4), tuned and written.
+.pitch_frequency
+{
+    LDA music_p16
+    AND #15
+    STA music_frac
+    LDA music_p16
+    LSR A
+    LSR A
+    LSR A
+    LSR A
+    STA music_tmp
+    LDA music_p16 + 1
+    ASL A
+    ASL A
+    ASL A
+    ASL A
+    ORA music_tmp
+    TAY
+    LDA pitch_low,Y
+    STA voice_freq_low,X
+    LDA pitch_middle,Y
+    STA voice_freq_middle,X
+    LDA pitch_high,Y
+    STA voice_freq_high,X
+    LDA music_frac
+    BNE between
+    JMP found
+.between
+    SEC                         \ The difference to the next
+    LDA pitch_low + 1,Y
+    SBC pitch_low,Y
+    STA music_delta
+    LDA pitch_middle + 1,Y
+    SBC pitch_middle,Y
+    STA music_delta + 1
+    LDA pitch_high + 1,Y
+    SBC pitch_high,Y
+    STA music_delta + 2
+    LDA #0
+    STA music_acc
+    STA music_acc + 1
+    STA music_acc + 2
+    LDA music_frac              \ (its four bits at the top)
+    ASL A
+    ASL A
+    ASL A
+    ASL A
+    STA music_frac
+    LDY #4
+.multiply
+    ASL music_acc
+    ROL music_acc + 1
+    ROL music_acc + 2
+    ASL music_frac
+    BCC no_add
+    CLC
+    LDA music_acc
+    ADC music_delta
+    STA music_acc
+    LDA music_acc + 1
+    ADC music_delta + 1
+    STA music_acc + 1
+    LDA music_acc + 2
+    ADC music_delta + 2
+    STA music_acc + 2
+.no_add
+    DEY
+    BNE multiply
+    LDY #4
+.sixteenths
+    LSR music_acc + 2
+    ROR music_acc + 1
+    ROR music_acc
+    DEY
+    BNE sixteenths
+    CLC
+    LDA voice_freq_low,X
+    ADC music_acc
+    STA voice_freq_low,X
+    LDA voice_freq_middle,X
+    ADC music_acc + 1
+    STA voice_freq_middle,X
+    LDA voice_freq_high,X
+    ADC music_acc + 2
+    STA voice_freq_high,X
+.found
+    LDA voice_freq_low,X
+    STA music_unit
+    LDA voice_freq_middle,X
+    STA music_unit + 1
+    LDA voice_freq_high,X
+    STA music_unit + 2
+    JSR tune
+    JMP write_frequency
 }
 
 \ The triangle's steps: up (1) or down (0), into each of its eight ticks.
@@ -780,4 +1311,28 @@ INCLUDE "m5_tables.asm"                \ (generated: phgame.m5.bank)
 .music_argument     SKIP 1
 .music_slot         SKIP 1
 .music_unit         SKIP 3
+\ (Planetoid Horizons) The extensions' (labs/score/flight-player.md)
+.voice_flags        SKIP MAX_VOICES \ Its instrument's extensions (FLAG_*)
+.voice_inst         SKIP MAX_VOICES \ Its instrument's number
+.voice_age          SKIP MAX_VOICES \ Ticks since its note's start (to 255)
+.voice_stage        SKIP MAX_VOICES \ Its wave sequence's stage
+.voice_stage_ticks  SKIP MAX_VOICES \ and ticks left of it
+.voice_base_low     SKIP MAX_VOICES \ Its pitch, 1/16 semitones of the table (gliding)
+.voice_base_high    SKIP MAX_VOICES
+.voice_last_low     SKIP MAX_VOICES \ The pitch last written (with its envelope's)
+.voice_last_high    SKIP MAX_VOICES
+.voice_step_low     SKIP MAX_VOICES \ Its glide's step a tick
+.voice_step_high    SKIP MAX_VOICES
+.voice_glide_left   SKIP MAX_VOICES \ Ticks left of its glide
+.voice_sounded      SKIP MAX_VOICES \ 1 once it played a note (so the next glides)
+.voice_pumped       SKIP MAX_VOICES \ Steps quieter, its pump's, this tick
+.music_beat_steps   SKIP 1      \ Steps into the pump's beat
+.music_beat_tick    SKIP 1      \ Ticks since it (to 255)
+.music_started      SKIP 1      \ 1 if the voice's note started this tick
+.music_p16          SKIP 2      \ A pitch, 1/16 semitones of the table
+.music_delta        SKIP 3
+.music_acc          SKIP 3
+.music_frac         SKIP 1
+.music_sign         SKIP 1
+.music_tmp          SKIP 1
 .music_state_end

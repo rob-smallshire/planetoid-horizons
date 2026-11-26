@@ -302,3 +302,62 @@ def test_the_whine_as_its_model(tmp_path):
         pans.add(regs[0x70 + whine.first])
     assert loudest > 0x70 and {8, 13, 0} <= pans
     assert board.registers()[0x60 + whine.first] == board.registers()[0x60 + whine.second] == 0
+
+
+SAMPLE_CYCLES = 2_000_000 / M.SAMPLE_RATE        # a board sample, in the host's cycles (42.7)
+
+
+def test_the_flight_plays_as_its_model(tmp_path):
+    """The flight piece (game/data/score/flight.m5, on its own orchestra: bank 7's), with the
+    player's extensions (labs/score/flight-player.md): through its intro, its body and into its
+    loop, the 6502's registers after every tick are the model's; each one-shot's channel is
+    written in the model's order (held at &FFFFFF, then its level, its frequency's low byte,
+    high, then middle, then amplitude 0); and its writes are a board sample apart at least: the
+    hold to the level, the last frequency byte to amplitude 0."""
+    from phgame.m5 import score
+    flight = score.compile_piece("flight", score.SCORE_DIRPATH / "orchestra-flight.m5")
+    assert len(flight.parts) == 2 and flight.loops
+    shots = {k for k, i in enumerate(M.INSTRUMENTS.values()) if i.oneshot}
+    assert shots
+    binary = B.build(tmp_path, [flight])
+    cpu, board = host(binary)
+    log = []
+    write = board.write
+
+    def logged(address, value):
+        if address != JIM_PAGE and board.page == 0x3E:
+            log.append((cpu.mpu.processorCycles, address & 0xFF, value))
+        write(address, value)
+
+    board.write = logged
+    cpu.call(B.ENTRIES["m5_start"], x=0)
+    want = bytearray(board.registers())
+    intro, body = (S.SequencePlayer(p) for p in flight.parts)
+    player = intro
+    hits = 0
+    for tick in range(intro.ticks() + body.ticks() + 50):
+        log.clear()
+        cycles = cpu.call(B.ENTRIES["m5_tick"])
+        writes = player.tick()
+        model_registers(want, writes)
+        assert board.registers() == bytes(want), f"tick {tick}"
+        for channel in {r & 15 for r, _ in writes}:
+            state = player.voices[channel]
+            if not (state.instrument and state.instrument.oneshot):
+                continue
+            mine = [(a, v) for _, a, v in log if a & 15 == channel]
+            theirs = [(r, v) for r, v in writes if r & 15 == channel]
+            assert mine == theirs, f"tick {tick}, channel {channel}"
+            times = {(a, v): c for c, a, v in log if a & 15 == channel}
+            if (M.AMPLITUDE + channel, 0) in times and len(theirs) >= 8:
+                hits += 1
+                hold = [c for c, a, v in log if a == M.FREQ_HIGH + channel and v == 0xFF][0]
+                level = [c for c, a, v in log if a == M.AMPLITUDE + channel][0]
+                order = [a & 0xF0 for c, a, v in log if a & 15 == channel and c > level and a & 0xF0 < 0x30]
+                assert order == [M.FREQ_LOW & 0xF0, M.FREQ_HIGH & 0xF0, M.FREQ_MIDDLE & 0xF0], order
+                last = [c for c, a, v in log if a == M.FREQ_MIDDLE + channel][-1]
+                silence = [c for c, a, v in log if a == M.AMPLITUDE + channel][-1]
+                assert level - hold > SAMPLE_CYCLES and silence - last > SAMPLE_CYCLES, (tick, channel)
+        if player is intro and not player.voices:
+            player = body
+    assert hits > 100

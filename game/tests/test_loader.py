@@ -34,7 +34,8 @@ def catalogue(disc_filepath):
 
 
 def test_the_parts_tile_the_program(play_disc):
-    from phgame.hwdiscs import (CHUNK_BUFFER, GAME_DIRPATH, MUSIC_BANK, PROGRAM_PARTS, music_file, sprite_files,
+    from phgame.hwdiscs import (CHUNK_BUFFER, FLIGHT_BANK, GAME_DIRPATH, MUSIC_BANK, PROGRAM_PARTS, flight_file,
+                                music_file, sprite_files,
                                 sprite_names)
     from phgame.live import build_live
     from phgame.packing import packed_program
@@ -97,6 +98,7 @@ def test_the_parts_tile_the_program(play_disc):
         else:
             assert step.startswith("LOAD ") and isinstance(steps[k + 1], tuple)
     assert bytes(banks.pop(MUSIC_BANK)) == music_file(dirpath / "music-again").data
+    assert bytes(banks.pop(FLIGHT_BANK)) == flight_file(dirpath / "flight-again").data
     assert {b: bytes(d) for b, d in banks.items()} == {
         bank: f.data for f, (_, bank) in zip(sprite_files(), sprite_names())}
     assert not any(n.startswith("SRLOAD") for n in steps if isinstance(n, str))

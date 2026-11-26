@@ -50,10 +50,11 @@ from dataclasses import dataclass, field
 
 from .music5000 import (AMPLITUDE, ATTACK, CHANNELS, CONTROL, DB_PER_STEP, DECAY, FREQ_HIGH, FREQ_LOW,
                                   FREQ_MIDDLE, FULL, INSTRUMENTS, LOWEST_NOTE, MAX_INSTRUMENTS, MAX_VOICES, PITCHES,
-                                  RELEASE, RIGHT,
+                                  RELEASE, RIGHT, FLAG_GLIDE, FLAG_ONESHOT, FLAG_PITCH, FLAG_PUMP, FLAG_WAVES,
                                   SUSTAIN, VIBRATO_UP, WAVE_NUMBERS, WAVE_SELECT, note_number, tables_source)
 
 MAX_LENGTH = 255                    # steps in one event
+BEAT_STEPS = 12                     # (Planetoid Horizons) the pump's beat: a quarter, at 12 steps a quarter
 
 
 @dataclass(frozen=True)
@@ -569,6 +570,25 @@ class VoiceState:
     unit: int = 0
     vibrato_count: int = 0
     lfo: int = 0
+    # (Planetoid Horizons) the extensions' (labs/score/flight-player.md)
+    age: int = 0                    # ticks since the note's start (to 255)
+    stage: int = 0                  # its wave sequence's
+    stage_ticks: int = 0
+    base: int = 0                   # its pitch in 1/16 semitones of the table (gliding)
+    last: int = -1                  # the pitch last written (with the envelope)
+    step: int = 0                   # the glide's, a tick
+    glide_left: int = 0
+    sounded: bool = False           # a note played (so the next glides)
+    pumped: int = 0                 # steps quieter, the pump's, this tick
+
+
+def pitch_frequency(p16: int) -> int:
+    """The frequency at a pitch in 1/16 semitones of the table: between its two notes, as the
+    6502 interpolates (the difference times the sixteenths, shifted right 4)."""
+    i, fraction = p16 >> 4, p16 & 15
+    if not fraction:
+        return PITCHES[i]
+    return PITCHES[i] + ((PITCHES[i + 1] - PITCHES[i]) * fraction >> 4)
 
 
 @dataclass
@@ -589,6 +609,9 @@ class SequencePlayer:
     wave: list[int] = field(default_factory=lambda: [0] * CHANNELS)           # its own, or + &80 (the
     control: list[int] = field(default_factory=lambda: [0] * CHANNELS)        # alternate bank's) while
                                     # borrowed; and its wave and control, as last set (to give it back)
+
+    beat_steps: int = BEAT_STEPS - 1    # (Planetoid Horizons) the pump's beat: steps into it,
+    beat_tick: int = 0                  # and ticks since it (to 255)
 
     def __post_init__(self):
         self.voices = [VoiceState(stream) for stream in self.piece.voices]
@@ -643,6 +666,7 @@ class SequencePlayer:
                 state.detune = token[1]
             elif kind == "instrument":
                 state.instrument = INSTRUMENTS[token[1]]
+                state.pumped = 0
                 writes += [(WAVE_SELECT + channel, WAVE_NUMBERS[state.instrument.wave] << 4),
                            (CONTROL + channel, state.instrument.stereo)]
             elif kind == "quieter":
@@ -660,14 +684,69 @@ class SequencePlayer:
                 state.pitch += interval
                 state.count = slot
                 state.release_at = state.gap
-                pitch = PITCHES[state.pitch]
-                state.unit = pitch >> state.instrument.shift & 0xFFFF
-                state.frequency = (pitch + state.detune * state.unit) & 0xFFFFFF
-                writes += frequency_writes(channel, state)
+                self.tune(state, PITCHES[state.pitch])
+                flags = state.instrument.flags
+                if flags & FLAG_ONESHOT:                # held, at the wave's last byte, for the
+                    writes += [(FREQ_LOW + channel, 0xFF), (FREQ_MIDDLE + channel, 0xFF),   # retrigger
+                               (FREQ_HIGH + channel, 0xFF)]
+                elif not flags & (FLAG_PITCH | FLAG_GLIDE):
+                    writes += frequency_writes(channel, state)
                 state.vibrato_count = state.instrument.vibrato
                 state.lfo = 0
                 state.phase = ATTACK
                 return True
+
+    @staticmethod
+    def tune(state: VoiceState, pitch: int) -> None:
+        """The voice's frequency at this pitch, detuned, and its unit."""
+        state.unit = pitch >> state.instrument.shift & 0xFFFF
+        state.frequency = (pitch + state.detune * state.unit) & 0xFFFFFF
+
+    def extend(self, channel: int, state: VoiceState, started: bool, writes: list) -> None:
+        """(Planetoid Horizons) The instrument's extensions this tick, as the 6502's extend: its
+        wave sequence's stage, its pitch (gliding, and its envelope's) written when it changes,
+        and its pump's level from the beat."""
+        i = state.instrument
+        flags = i.flags
+        if started:
+            state.age = 0
+            if flags & FLAG_WAVES:
+                state.stage = 0
+                writes.append(self.stage_write(channel, state))
+        else:
+            state.age = min(255, state.age + 1)
+            if flags & FLAG_WAVES and state.stage < len(i.waves) - 1:
+                state.stage_ticks = (state.stage_ticks - 1) & 0xFF   # (a byte, as the 6502's)
+                if state.stage_ticks == 0:
+                    state.stage += 1
+                    writes.append(self.stage_write(channel, state))
+        if flags & (FLAG_PITCH | FLAG_GLIDE):
+            target = state.pitch * 16
+            if started:
+                if flags & FLAG_GLIDE and state.sounded:
+                    delta = target - state.base
+                    state.step = (abs(delta) * min(255, round(256 / i.glide)) >> 8) * (1 if delta >= 0 else -1)
+                    state.glide_left = i.glide - 1
+                    state.base += state.step
+                else:
+                    state.base, state.glide_left = target, 0
+                state.sounded = True
+            elif state.glide_left:
+                state.glide_left -= 1
+                state.base = target if state.glide_left == 0 else state.base + state.step
+            p16 = state.base + (i.pitch[min(state.age, len(i.pitch) - 1)] if flags & FLAG_PITCH else 0)
+            if started or p16 != state.last:
+                state.last = p16
+                self.tune(state, pitch_frequency(p16))
+                writes += frequency_writes(channel, state)
+        if flags & FLAG_PUMP:
+            state.pumped = i.pump[min(self.beat_tick, len(i.pump) - 1)]
+
+    @staticmethod
+    def stage_write(channel: int, state: VoiceState) -> tuple[int, int]:
+        wave, ticks = state.instrument.waves[state.stage]
+        state.stage_ticks = min(ticks, 15)
+        return (WAVE_SELECT + channel, WAVE_NUMBERS[wave] << 4)
 
     def conducted(self) -> int:
         """The conductor's level, in whole steps (signed)."""
@@ -687,6 +766,11 @@ class SequencePlayer:
         stepped, self.clock = self.clock >> 16, self.clock & 0xFFFF
         if stepped:
             self.conduct()
+        if stepped and self.beat_steps + 1 == BEAT_STEPS:
+            self.beat_steps, self.beat_tick = 0, 0
+        else:
+            self.beat_steps += stepped
+            self.beat_tick = min(255, self.beat_tick + 1)
         conducted = self.conducted()
         for channel, state in enumerate(self.voices):
             started = False
@@ -705,6 +789,18 @@ class SequencePlayer:
                     step = state.unit if VIBRATO_UP[state.lfo] else -state.unit
                     state.frequency = (state.frequency + step) & 0xFFFFFF
                     writes += frequency_writes(channel, state)
+            if instrument and instrument.flags:
+                self.extend(channel, state, started, writes)
+                if instrument.flags & FLAG_ONESHOT:
+                    if started:                         # the retrigger: the level, the frequency
+                        state.level = FULL              # low byte first (phase-set clear), then 0
+                        quieter = self.quieter_of(channel, state, conducted)   # pending (the pass's
+                        f = instrument.oneshot                                  # end latches silence)
+                        state.frequency = f
+                        writes += [(AMPLITUDE + channel, max(0, FULL - quieter)), (FREQ_LOW + channel, f & 0xFE),
+                                   (FREQ_HIGH + channel, f >> 16), (FREQ_MIDDLE + channel, f >> 8 & 0xFF),
+                                   (AMPLITUDE + channel, 0)]   # (low, high, middle: music5000.asm's shot)
+                    continue
             if state.phase == ATTACK:
                 state.level = min(FULL, state.level + instrument.attack)
                 if state.level == FULL:
@@ -715,14 +811,19 @@ class SequencePlayer:
                     state.phase = SUSTAIN
             elif state.phase == RELEASE and instrument:
                 state.level = max(0, state.level - instrument.release)
-            quieter = max(0, state.quieter + conducted) + self.layer_quieter[self.voice_layers[channel]]
-            writes.append((AMPLITUDE + channel, max(0, state.level - quieter)))
+            writes.append((AMPLITUDE + channel, max(0, state.level - self.quieter_of(channel, state, conducted))))
         for register, value in writes:
             if register & 0xF0 == WAVE_SELECT:
                 self.wave[register & 15] = value
             elif register & 0xF0 == CONTROL:
                 self.control[register & 15] = value
         return [(register & 0xF0 | self.ports[register & 15], value) for register, value in writes]
+
+    def quieter_of(self, channel: int, state: VoiceState, conducted: int) -> int:
+        """Steps below the envelope: the voice's and the conductor's (if quieter at all), its
+        layer's and (Planetoid Horizons) its pump's, at most 255."""
+        quieter = max(0, state.quieter + conducted) + self.layer_quieter[self.voice_layers[channel]]
+        return min(255, min(255, quieter) + state.pumped)
 
     def given_back(self, channel: int) -> list[tuple[int, int]]:
         """A borrowed channel's port its own again, and what the player last set there written
@@ -826,7 +927,7 @@ def common_source() -> list[str]:
                  "LAYER_OUT": LAYER_OUT, "SLOTS": SLOTS, "GAP": GAP, "PAN": PAN, "DETUNE": DETUNE, "INSTRUMENT": INSTRUMENT,
                  "NOTE": NOTE, "PITCH": PITCH, "REST": REST, "HOLD": HOLD, "QUIETER": QUIETER, "CALL": CALL,
                  "RETURN": RETURN, "LEVEL": LEVEL, "SLOPE": SLOPE, "WAIT": WAIT, "END": END, "LOOP": LOOP,
-                 "MAX_DEPTH": MAX_DEPTH}
+                 "MAX_DEPTH": MAX_DEPTH, "BEAT_STEPS": BEAT_STEPS}
     return [f"{name} = &{value:02X}" for name, value in constants.items()] + tables_source()
 
 

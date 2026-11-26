@@ -33,3 +33,8 @@
 
 * `fonts/Lobster-Regular.ttf`: Lobster (Pablo Impallari), for the title's
   byline (phgame.title), under the SIL Open Font License (`fonts/OFL.txt`).
+
+* `score/`: the Music 5000 score, pinned from the composer's labs/score (phgame.m5.score
+  compiles it): `orchestra.m5` (bank 6's waves and instruments), `title.m5`, `battle.m5`;
+  `orchestra-flight.m5` and `flight.m5` (bank 7's), and `flight-player.md`, the composer's
+  spec of the player's extensions the flight piece uses.

@@ -9,6 +9,7 @@ the loop at its start, one, looped; with none, one, played once.
 
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
@@ -34,6 +35,13 @@ class ScoreError(Exception):
 
 def parse_wave(spec: str) -> bytes:
     spec = spec.strip()
+    if spec.startswith("bytes"):                       # the 128 bytes as the board holds them
+        data = bytes.fromhex(spec[5:].strip())
+        if len(data) != music5000.WAVE_BYTES:
+            raise ScoreError(f"a wave is {music5000.WAVE_BYTES} bytes, not {len(data)}")
+        return data
+    if spec.startswith("lowpass"):
+        return lowpass_wave(spec[7:])
     if spec.startswith("noise"):
         import random
         seed = int(re.search(r"seed=(\d+)", spec).group(1)) if "seed=" in spec else 1
@@ -49,6 +57,37 @@ def parse_wave(spec: str) -> bytes:
     return music5000.harmonic_wave(harmonics)
 
 
+def lowpass_wave(spec: str) -> bytes:
+    """A saw (mix 1) to a square (0), its harmonics through a 2-pole low-pass at a harmonic
+    (labs/score/m5flight.py's)."""
+    s = parse_settings(spec)
+    mix, cutoff, resonance = float(s.get("mix", 1)), float(s.get("cutoff", 99)), float(s.get("resonance", 0))
+    amps = {}
+    for n in range(1, 41):
+        a = mix / n + ((1 - mix) / n if n % 2 else 0)
+        x = n / cutoff
+        amps[n] = a / math.sqrt(1 + x ** 4) * (1 + resonance * math.exp(-((x - 1) ** 2) / 0.05))
+    return music5000.harmonic_wave(amps)
+
+
+def parse_pitch(text: str) -> tuple[int, ...]:
+    """A pitch envelope, in 1/16 semitones a tick: one a tick (the last held), or breakpoints
+    (offset@tick), straight lines between, each tick's to the nearest."""
+    terms = [t for t in text.split(",") if t]
+    if not any("@" in t for t in terms):
+        return tuple(int(t) for t in terms)
+    points = [(int(t.split("@")[1]), int(t.split("@")[0])) for t in terms]
+    values = []
+    for age in range(points[-1][0] + 1):
+        value = points[-1][1]
+        for (t0, v0), (t1, v1) in zip(points, points[1:]):
+            if age < t1:
+                value = v0 + (v1 - v0) * max(0, age - t0) / (t1 - t0)
+                break
+        values.append(round(value))
+    return tuple(values)
+
+
 def db_steps(db: float) -> int:
     return round(-db / music5000.DB_PER_STEP)
 
@@ -62,6 +101,10 @@ def parse_instrument(text: str) -> music5000.Instrument:
     depth = int(s.get("depth", 7))
     if depth not in (7, 14):
         raise ScoreError(f"depth is 7 or 14 cents, not {depth}")
+    waves = []
+    for term in filter(None, s.get("waves", "").split(",")):
+        wave, _, ticks = term.partition(":")
+        waves.append((wave, int(ticks or 1)))
     return music5000.Instrument(
         wave=s["wave"],
         attack=int(s.get("attack", 128)),
@@ -71,6 +114,11 @@ def parse_instrument(text: str) -> music5000.Instrument:
         stereo=PANS[s.get("pan", "C")],
         shift=8 if depth == 14 else 9,
         vibrato=int(s.get("vibrato", 0)),
+        waves=tuple(waves),
+        pitch=parse_pitch(s.get("pitch", "")),
+        glide=int(s.get("glide", 0)),
+        pump=tuple(int(v) for v in filter(None, s.get("pump", "").split(","))),
+        oneshot=music5000.oneshot_register(float(s["oneshot"])) if "oneshot" in s else 0,
     )
 
 
@@ -138,7 +186,7 @@ def parse_voice_spec(term: str) -> VoiceSpec:
         elif option[0] in "+-" and option[1:].isdigit():
             spec.transpose = int(option)
         elif option[0] == "v":
-            spec.quieter_db = -float(option[1:])
+            spec.quieter_db = float(option[1:])
         elif option[0] == "k":
             spec.detune = int(option[1:])
         elif option[0] == "p":
@@ -539,7 +587,8 @@ def compile_piece(name: str, orchestra_filepath: Path | None = None) -> Compiled
         raise ScoreError(f"{len(piece.voices)} voices, but the board has {music5000.CHANNELS}")
     if piece.ticks_per_step < 1:
         raise ScoreError(f"at {piece.tempo} bpm and {piece.steps} steps a quarter, a step is shorter than a tick")
-    flatten(piece, instruments)                        # (doubled voices take their sources' layers)
+    notes, _ = flatten(piece, instruments)             # (doubled voices take their sources' layers)
+    check_extensions(piece, notes, instruments)
     layers = sorted({v.layer for v in piece.voices if v.layer})
     if len(layers) > MAX_LAYERS:
         raise ScoreError(f"{len(layers)} layers, but the player has {MAX_LAYERS}")
@@ -565,6 +614,27 @@ def compile_piece(name: str, orchestra_filepath: Path | None = None) -> Compiled
     notes, steps = flatten(body, instruments)
     parts.append(encode_notes(body, notes, steps, sequencer.LOOP))
     return Compiled(name, parts, True, layers, voice_layers, voice_names=names)
+
+
+def check_extensions(piece: Piece, notes, instruments) -> None:
+    """The extensions as the player can play them (labs/score/flight-player.md): one-shots at
+    c4; pitch envelopes within the pitch table; a pump's beat the player's (BEAT_STEPS)."""
+    for name, instrument in instruments.items():
+        try:
+            music5000.check_extensions(name, instrument)
+        except AssertionError as e:
+            raise ScoreError(f"instrument {name}: {e}") from None
+    for voice, sounding in notes.items():
+        for n in sounding:
+            i = instruments[n.instrument]
+            if i.oneshot and n.pitch != music5000.ONESHOT_NOTE:
+                raise ScoreError(f"{voice}: the one-shot {n.instrument} at {n.pitch}, not c4")
+            if i.pitch:
+                index = (n.pitch - music5000.LOWEST_NOTE) * 16
+                if index + min(i.pitch) < 0 or index + max(i.pitch) > (music5000.NOTES - 1) * 16:
+                    raise ScoreError(f"{voice}: {n.instrument}'s pitch envelope leaves the pitch table")
+            if i.pump and piece.steps != sequencer.BEAT_STEPS:
+                raise ScoreError(f"a pump's beat is {sequencer.BEAT_STEPS} steps, not {piece.steps}")
 
 
 def body_conductor(piece: Piece, instruments) -> list[tuple[str, float]]:

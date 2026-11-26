@@ -157,15 +157,22 @@ def test_shift_smart_bombs(new_game):
 
 @pytest.mark.xdist_group("quick")
 def test_the_game_plays_its_music(new_game):
-    """A game's first frames ask for the in-game piece (its MUSIC line), and the music plays it;
-    Escape back to the screens between games, the title's again."""
+    """A game's first frames ask for flight's piece (its MUSIC line), and the music plays it from
+    flight's own bank (7: its waves written to the board), the board sounding on both sides;
+    Escape back to the screens between games, the title's again, from the music bank (6)."""
     p = new_game
     hf = p.disc.hframe
+    bank = lambda: p.m.host_peek(hf["music_bank"], 1)[0]                    # noqa: E731
     assert p.until_frames(5, 30)
     assert p.m.host_peek(hf["music_piece"], 1)[0] == 1 and p.m.host_peek(hf["music_playing"], 1)[0] == 1
+    assert p.m.host_peek(hf["flight_bank"], 1)[0] == 7 and bank() == 7
+    rms = lambda xs: (sum(x * x for x in xs) / len(xs)) ** 0.5                # noqa: E731
+    heard = p.m.board_audio()
+    assert rms([l for l, _ in heard]) > 30 and rms([r for _, r in heard]) > 30
     p.to_screens()
     p.run(0.2)
     assert p.m.host_peek(hf["music_piece"], 1)[0] == 0 and p.m.host_peek(hf["music_playing"], 1)[0] == 1
+    assert bank() == 6
 
 
 @pytest.mark.xdist_group("quick")

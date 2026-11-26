@@ -119,3 +119,22 @@ class Machine:
 
     def host_peek(self, address: int, length: int) -> bytes:
         return bytes(self.bbc.memory.address.peek[address:address + length])
+
+    def board_audio(self, seconds: float = 3.0) -> list[tuple[int, int]]:
+        """The Music 5000's output (its field of the audio stream: sources 2, left and right) over
+        the last second of ``seconds`` of real-time running (the stream starts with what it had
+        buffered: silence), at speed 1.0; the machine left stopped, at its pacing again."""
+        import struct
+        self.bbc.system.set_speed_multiplier(1.0)
+        self.bbc.debugger.ensure_running()
+        fmt = self.bbc.audio.format
+        assert fmt.source_count >= 3
+        frames = []
+        for chunk in self.bbc.audio.subscribe(chunk_size=1024):
+            for i in range(chunk.sample_count):
+                frames.append(struct.unpack_from(f"<{fmt.source_count * 2}h", chunk.samples, i * fmt.source_count * 4))
+            if len(frames) >= seconds * 48000:
+                break
+        self.bbc.debugger.ensure_stopped()
+        self.bbc.system.set_speed_multiplier(0.0)
+        return [(f[4], f[5]) for f in frames[-48000:]]

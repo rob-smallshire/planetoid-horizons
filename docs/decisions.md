@@ -2,6 +2,41 @@
 
 A log of decisions taken, newest first, with the evidence behind them.
 
+## 2026-11-26: flight's music in bank 7, with the player's extensions
+
+* **The flight piece** (the composer's flight.m5, on its own orchestra, orchestra-flight.m5:
+  14 waves of its own; pinned at 1f286d8, its spec flight-player.md at c0b840c) plays in
+  flight from a second music bank, bank 7 (phgame.hwdiscs.flight_file): the player, its
+  tables and the piece, 8.7 KB, 7.6 KB free. Its intro once, its body looped. All sixteen
+  channels its own: the motherships' throb and the carrier whine are retired (dropped from
+  bank 6; the ARM's NEAR and WHINE lines still sent, unused).
+* **Switching banks:** host/music.asm plays flight's piece from bank 7 (if its mark is there)
+  and the title and the battle from bank 6. A piece in the other bank starts with m5_start,
+  the board's waves rewritten (about 18 ms in the interrupt, once a switch; music_init now
+  clears only the pages the waves leave), else m5_play.
+* **The player's extensions** (host/music5000.asm, both banks; inert without them): a wave
+  sequence (three stages, a byte each), a pitch envelope (1/16 semitones a tick, the riser's
+  breakpoints expanded at build to 181 values), a glide (its step a tick from the difference
+  times 256/N, shifted 8), a pump (by ticks since the beat, BEAT_STEPS 12), and one-shot drums.
+  The model (sequencer.SequencePlayer.extend) is exact; the 6502 matches it register for
+  register through the flight piece (tests/test_music5000.py). Against the composer's m5x
+  reference, through m5x's board, each voice within 0.4 dB.
+* **The one-shot retrigger:** held at &FFFFFF at the note's read, a sample's wait, the level,
+  then the frequency low byte, **high**, then middle, a sample's wait, amplitude 0. The spec's
+  low, middle, high lost every other hat in Beebium: a sample between the middle and high
+  writes leaves the phase near the top (&FF0000 and up), (&10000 - f) / f samples from its
+  wrap (4 for the hat, 15 for the snare), and amplitude 0 written before it latched silence.
+  With low and high in, the frequency is at least &00FF00, so the next sample wraps to the
+  wave's start. beebium-music-5000 confirmed it against its model and the schematic; not yet
+  heard on a real board.
+* **The doubled voices' v sign** (m5sketch and score.py): `v-10` was +10 dB, then -27 steps,
+  louder; the player's clamp at 0 played those echoes at their source's level. Fixed in both;
+  the composer re-marked every doubled voice v0 (the title's and the battle's echoes now
+  follow the conductor: about 2 dB quieter than heard, and they fade in with the rest).
+* **Cost:** a tick in flight averages 4,800 cycles (the title 3,200, the battle 3,400), at
+  worst 14,600 (the battle's 15,900); flight's frame rate unchanged (10.0 a second, music on
+  or off, in Beebium).
+
 ## 2026-11-26: the banks loaded in chunks, the title music from the loader
 
 * **The music came 35 s after the picture** (Beebium): `*SRLOAD` reads a byte at a time, about

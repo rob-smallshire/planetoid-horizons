@@ -19,14 +19,19 @@
 \ or the music (2) is off, no ticks: the board silenced once.
 \
 \ music_request (the game's, from the foreground): &FF nothing, MUSIC_STOP the music stopped
-\ (silenced), else a piece's number, started at the next vsync.
+\ (silenced), else a piece's number, started at the next vsync. Flight's piece is in a bank of
+\ its own, FLIGHT_BANK, with its own waves (phgame.hwdiscs); the title's and the battle's in
+\ MUSIC_BANK. A piece in the other bank from the one playing starts with m5_start (the board's
+\ waves rewritten: about 18 ms, the interrupt's); in the same, with m5_play.
 
 M_ROMSEL  = &FE30
 M_ROMSEL_COPY = &F4     \ the MOS's copy of ROMSEL
 M_JIM_PAGE = &FCFF      \ write-only: never read
 M_JIM_COPY = &EE        \ the OS's copy of it
 EVNTV     = &0220
-MUSIC_BANK = 6
+MUSIC_BANK = 6           \ the title's and the battle's (and the loader's)
+FLIGHT_BANK = 7          \ flight's: its own waves (phgame.hwdiscs.FLIGHT_BANK)
+FLIGHT = 1               \ the game's piece numbers: 0 the title, 1 flight, 2 the battle
 M5_START  = &8000       \ the bank's entries (phgame.m5.bank)
 M5_TICK   = &8003
 M5_SILENCE = &8006
@@ -42,7 +47,13 @@ MUSIC_STOP = &FE
         LDA EVNTV : CMP #LO(music_event) : BNE mi1
         RTS
 .mi1    LDA M_ROMSEL_COPY : PHA
-        LDA #MUSIC_BANK : STA M_ROMSEL_COPY : STA M_ROMSEL
+        LDA #FLIGHT_BANK : STA M_ROMSEL_COPY : STA M_ROMSEL
+        LDX #3                                           \ flight's bank there? (its mark)
+.mi6    LDA M5_MARK,X : CMP m5_mark,X : BNE mi7
+        DEX : BPL mi6
+        LDA #FLIGHT_BANK : STA flight_bank : LDA #0 : STA flight_piece
+.mi7    LDA #MUSIC_BANK : STA M_ROMSEL_COPY : STA M_ROMSEL
+        STA music_bank
         LDX #3
 .mi2    LDA M5_MARK,X : CMP m5_mark,X : BNE mi3
         DEX : BPL mi2
@@ -84,15 +95,21 @@ MUSIC_STOP = &FE
         LDA M_ROMSEL_COPY : PHA
         LDA M_JIM_COPY : PHA
         JSR m5_zp_save
-        LDA #MUSIC_BANK : STA M_ROMSEL_COPY : STA M_ROMSEL
+        LDA music_bank : STA M_ROMSEL_COPY : STA M_ROMSEL
         LDX music_request : CPX #&FF : BEQ me1
         LDA #&FF : STA music_request
         CPX #MUSIC_STOP : BNE me0
         LDA #0 : STA music_playing                       \ stopped
         JSR M5_SILENCE
         JMP me_out
-.me0    JSR M5_PLAY                                      \ a piece started
-        LDA #1 : STA music_playing
+.me0    LDA #MUSIC_BANK : CPX #FLIGHT : BNE me2          \ a piece started: in its bank (flight's
+        LDA flight_bank : LDX flight_piece               \ its own, its number there 0)
+.me2    CMP music_bank : BEQ me3
+        STA music_bank : STA M_ROMSEL_COPY : STA M_ROMSEL
+        JSR M5_START                                     \ another bank: the board its waves
+        JMP me4
+.me3    JSR M5_PLAY
+.me4    LDA #1 : STA music_playing
 .me1    LDA music_playing : BEQ me_out
         LDA sound_on : AND music_on : BEQ me_quiet
         LDA #0 : STA music_quiet
@@ -140,5 +157,8 @@ MUSIC_STOP = &FE
 .music_near     EQUB 0          \ the nearest mothership's closeness (0-63): its throb
 .music_whine    EQUB 0, 0, 0    \ the nearest carrier's closeness, height, side: its whine
 .music_playing  EQUB 0
+.music_bank     EQUB MUSIC_BANK \ the bank playing
+.flight_bank    EQUB MUSIC_BANK \ flight's bank, and its number there: bank 7's 0 if it is
+.flight_piece   EQUB FLIGHT     \ there (install), else the music bank's (no music)
 .music_quiet    EQUB 0          \ silenced while the sound or the music is off
 .music_ticks    EQUW 0          \ vsync events seen
