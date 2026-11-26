@@ -1,7 +1,19 @@
-# Title and loader. E minor, with a Neapolitan F before the turn back:
-#   Em Em C C Am Am F B
-# A pulse arpeggio with a dotted-eighth echo, octave bass, a string
-# machine, orchestral stabs, then a slow saw lead over it.
+# Title and loader, and the hall of fame between games: about three minutes
+# before it loops, climbing to a chorus, then up a tone to the top.
+#
+#   I    the arpeggio alone (once only)
+#   A    Em Em C C Am Am F B: arpeggio with an echo, octave bass, pads, stabs
+#   A,L  the same, the slow saw lead over it
+#   B    C D Em Em C D B B: climbing, the stabs pushing, a snare roll
+#   C,M  Em C G D Em C D B: the chorus, the lead an octave up, stabs on a 3-3-2
+#   D    Am Am Em Em C C B B: a breakdown, soft arpeggio, bells
+#   E+2  D E C# C#: the build, rolls, the arpeggio rising
+#   then A,L, B and the chorus twice (the second with its own melody, M2),
+#   all a tone up (F# minor), and
+#   R    C C B B: back down to E minor, into A again
+#
+# Dynamics are in the voices (v), not the conductor, so they hold round the
+# loop; the conductor only fades the first bars in.
 
 piece title: tempo=100 steps=24 time=4/4 level=-2
 voices: arp arpE=arp(>18 v-12 pR2) bass bass2=bass(+12 v-9 k2) pad1 pad2 pad3 st1 st2 st3 lead leadE=lead(>18 v-10 pR1) kick hat(fixed) snare(fixed) noise(fixed)
@@ -11,21 +23,102 @@ pattern I:
   pad3: @pad pR1 o2 e1&e1 |
 
 pattern A:
-  arp: @arp pL2 o3 l16 [e b>e g b g e<b]4 | [c g>c e g e c<g]4 | [a>c e a e c<a e]4 | [f>c f a>c<a f c<]2 [b>d+ f+ b>d+<b f+ d+<]2 |
-  bass: @pbass o2 l8 q3 [e>e<]8 | [c>c<]8 | o1 [a>a<]8 | o2 [f>f<]4 o1 [b>b<]4 |
-  pad1: @pad pL1 o3 b1&b1 | >c1&c1 | c1&c1 | c1 d+1 |
-  pad2: @pad pC o3 g1&g1 | g1&g1 | a1&a1 | a1 b1 |
-  pad3: @pad pR1 o3 e1&e1 | e1&e1 | e1&e1 | f1 f+1 |
-  st1: @stab pL2 o4 b8 r8 r2. | r1 | >c8 r8 r2. | r1 | c8 r8 r2. | r1 | c8 r4. r4. d+8 | r2 d+8 r8 d+8 r8 |
-  st2: @stab pC o4 g8 r8 r2. | r1 | g8 r8 r2. | r1 | a8 r8 r2. | r1 | a8 r4. r4. b8 | r2 b8 r8 b8 r8 |
-  st3: @stab pR2 o4 e8 r8 r2. | r1 | e8 r8 r2. | r1 | e8 r8 r2. | r1 | f8 r4. r4. f+8 | r2 f+8 r8 f+8 r8 |
+  arp: @arp pL2 v0 o3 l16 [e b>e g b g e<b]4 | [c g>c e g e c<g]4 | [a>c e a e c<a e]4 | [f>c f a>c<a f c<]2 [b>d+ f+ b>d+<b f+ d+<]2 |
+  bass: @pbass v0 o2 l8 q3 [e>e<]8 | [c>c<]8 | o1 [a>a<]8 | o2 [f>f<]4 o1 [b>b<]4 |
+  pad1: @pad pL1 v-2 o3 b1&b1 | >c1&c1 | c1&c1 | c1 d+1 |
+  pad2: @pad pC v-2 o3 g1&g1 | g1&g1 | a1&a1 | a1 b1 |
+  pad3: @pad pR1 v-2 o3 e1&e1 | e1&e1 | e1&e1 | f1 f+1 |
+  st1: @stab pL2 v0 o4 b8 r8 r2. | r1 | >c8 r8 r2. | r1 | c8 r8 r2. | r1 | c8 r4. r4. d+8 | r2 d+8 r8 d+8 r8 |
+  st2: @stab pC v0 o4 g8 r8 r2. | r1 | g8 r8 r2. | r1 | a8 r8 r2. | r1 | a8 r4. r4. b8 | r2 b8 r8 b8 r8 |
+  st3: @stab pR2 v0 o4 e8 r8 r2. | r1 | e8 r8 r2. | r1 | e8 r8 r2. | r1 | f8 r4. r4. f+8 | r2 f+8 r8 f+8 r8 |
   kick: @kick [o3 c%1 <a%1 f%1 d%1 <a%4 r%16]32 |
   hat: @hat pR2 o2 [v-12 c16 v-18 c16 v-4 c16 v-18 c16]32 |
-  snare: @snare pC o3 [r4 a4]16 |
+  snare: @snare pC v0 o3 [r4 a4]16 |
   noise: @noise pC v-3 o3 [r4 c4]16 |
 
 pattern L:
-  lead: @lead pL1 o4 q3 b2. a8 b8 | >e2 <b2 | >c2. <b8 a8 | g1 | a2. g8 a8 | >c2 <a2 | >c2 <a4 >c4 | d+1 |
+  lead: @lead pL1 v0 o4 q3 b2. a8 b8 | >e2 <b2 | >c2. <b8 a8 | g1 | a2. g8 a8 | >c2 <a2 | >c2 <a4 >c4 | d+1 |
 
-order: I A A,L | loop 2
+pattern B:
+  arp: @arp pL2 v0 o3 l16 [c g>c e g e c<g]2 | [d a>d f+ a f+ d<a]2 | [e b>e g b g e<b]2 | [e b>e g b g e<b]2 | [c g>c e g e c<g]2 | [d a>d f+ a f+ d<a]2 | [<b>d+ f+ b>d+<b f+ d+]2 | [<b>d+ f+ b>d+<b f+ d+]2 |
+  bass: @pbass v0 o2 l8 q3 [c>c<]4 | [d>d<]4 | [e>e<]4 | [e>e<]4 | [c>c<]4 | [d>d<]4 | o1 [b>b<]4 | [b>b<]4 |
+  pad1: @pad pL1 v-3 o4 c1 | d1 | <b1 | b1 | >c1 | d1 | d+1 | d+1 |
+  pad2: @pad pC v-3 o3 g1 | a1 | g1 | g1 | g1 | a1 | b1 | b1 |
+  pad3: @pad pR1 v-3 o3 e1 | f+1 | e1 | e1 | e1 | f+1 | f+1 | f+1 |
+  st1: @stab pL2 v0 o4 c8 r4 c8 r2 | d8 r4 d8 r2 | <b8 r4 b8 r2 | b8 r4 b8 r2 | >c8 r4 c8 r2 | d8 r4 d8 r2 | d+8 r4 d+8 r2 | [d+8 r8]4 |
+  st2: @stab pC v0 o3 g8 r4 g8 r2 | a8 r4 a8 r2 | g8 r4 g8 r2 | g8 r4 g8 r2 | g8 r4 g8 r2 | a8 r4 a8 r2 | b8 r4 b8 r2 | [b8 r8]4 |
+  st3: @stab pR2 v0 o3 e8 r4 e8 r2 | f+8 r4 f+8 r2 | e8 r4 e8 r2 | e8 r4 e8 r2 | e8 r4 e8 r2 | f+8 r4 f+8 r2 | f+8 r4 f+8 r2 | [f+8 r8]4 |
+  lead: @lead pL1 v0 o4 q3 e4 g4 >c4 <b4 | a4 >d4 c4 <a4 | b2. a8 g8 | e1 | e4 g4 >c4 e4 | d4 c4 <a4 >d4 | d+2. e8 f+8 | b1 |
+  kick: @kick [o3 c%1 <a%1 f%1 d%1 <a%4 r%16]32 |
+  hat: @hat pR2 o2 [v-12 c16 v-18 c16 v-4 c16 v-18 c16]32 |
+  snare: @snare pC v0 o3 [r4 a4]12 | v-12 [a16]4 v-9 [a16]4 v-6 [a16]4 v-3 [a16]4 | v-4 [a32]8 v-2 [a32]8 v0 [a32]16 |
+  noise: @noise pC v-3 o3 [r4 c4]12 | r1 | v-10 [c8]4 v-4 [c16]8 |
+
+# The chorus: the backing, and its melody (apart, so the order can move them).
+
+pattern C:
+  arp: @arp pL2 v0 o4 l16 [e b>e g b g e<b]2 | [c g>c e g e c<g]2 | [<g>d g b>d<b g d]2 | [d a>d f+ a f+ d<a]2 | [e b>e g b g e<b]2 | [c g>c e g e c<g]2 | [d a>d f+ a f+ d<a]2 | [<b>d+ f+ b>d+<b f+ d+]2 |
+  bass: @pbass v0 o2 l8 q3 [e>e<]4 | [c>c<]4 | o1 [g>g<]4 | o2 [d>d<]4 | [e>e<]4 | [c>c<]4 | [d>d<]4 | o1 [b>b<]4 |
+  pad1: @strings pL1 v0 o4 g1 | g1 | g1 | f+1 | g1 | g1 | f+1 | f+1 |
+  pad2: @strings pC v0 o4 e1 | e1 | d1 | d1 | e1 | e1 | d1 | d+1 |
+  pad3: @pad pR1 v0 o3 b1 | >c1 | <b1 | a1 | b1 | >c1 | <a1 | b1 |
+  st1: @stab pL2 v0 o4 g8 r4 g8 r4 g8 r8 | g8 r4 g8 r4 g8 r8 | g8 r4 g8 r4 g8 r8 | f+8 r4 f+8 r4 f+8 r8 | g8 r4 g8 r4 g8 r8 | g8 r4 g8 r4 g8 r8 | f+8 r4 f+8 r4 f+8 r8 | f+8 r4 f+8 r4 f+8 r8 |
+  st2: @stab pC v0 o4 e8 r4 e8 r4 e8 r8 | e8 r4 e8 r4 e8 r8 | d8 r4 d8 r4 d8 r8 | d8 r4 d8 r4 d8 r8 | e8 r4 e8 r4 e8 r8 | e8 r4 e8 r4 e8 r8 | d8 r4 d8 r4 d8 r8 | d+8 r4 d+8 r4 d+8 r8 |
+  st3: @stab pR2 v0 o3 b8 r4 b8 r4 b8 r8 | >c8 r4 c8 r4 c8 r8 | <b8 r4 b8 r4 b8 r8 | a8 r4 a8 r4 a8 r8 | b8 r4 b8 r4 b8 r8 | >c8 r4 c8 r4 c8 r8 | <a8 r4 a8 r4 a8 r8 | b8 r4 b8 r4 b8 r8 |
+  kick: @kick [o3 c%1 <a%1 f%1 d%1 <a%4 r%16]32 |
+  hat: @hat pR2 o2 [v-12 c16 v-18 c16 v-4 c16 v-18 c16]32 |
+  snare: @snare pC v0 o3 [r4 a4]14 | r4 a4 a8 a16 a16 a8 a8 |
+  noise: @noise pC v-3 o3 [r4 c4]14 | r4 c4 c8 c16 c16 c8 c8 |
+
+pattern M:
+  lead: @lead pL1 v0 o5 q3 e2 g2 | g2. f+8 e8 | d2 <b4 >d4 | f+1 | g2 b2 | >c2. <b8 a8 | b2 a4 f+4 | f+2 d+2 |
+
+# The second chorus's melody: higher, busier, to the top of the piece.
+
+pattern M2:
+  lead: @lead pL1 v0 o5 q3 b4 a4 g4 b4 | >c2 e2 | d2. <b8 >d8 | d2 <a2 | b4 a4 g4 b4 | >e2. d8 c8 | d2 <a4 >d4 | <b1 |
+
+# The breakdown: the drums all but gone, the arpeggio soft, bells.
+
+pattern D:
+  arp: @arpsoft pL2 v0 o3 l16 [a>c e a e c<a e]4 | [e b>e g b g e<b]4 | [c g>c e g e c<g]4 | [<b>d+ f+ b>d+<b f+ d+]4 |
+  bass: @pbass v-3 o1 a1 a1 | o2 e1 e1 | c1 c1 | o1 b1 b1 |
+  pad1: @strings pL1 v-6 o4 c1&c1 | <b1&b1 | >c1&c1 | d+1&d+1 |
+  pad2: @strings pC v-6 o3 a1&a1 | g1&g1 | g1&g1 | b1&b1 |
+  pad3: @strings pR1 v-6 o3 e1&e1 | e1&e1 | e1&e1 | f+1&f+1 |
+  lead: @bell pR2 v0 o5 e8 r8 a8 r8 >c4 <b4 | a2 r2 | g8 r8 b8 r8 >e4 d4 | <b2 r2 | c8 r8 e8 r8 g4 a4 | g2 r2 | f+8 r8 b8 r8 >d+4 <b4 | f+2 r2 |
+  kick: @kick [o3 c%1 <a%1 f%1 d%1 <a%4 r%16 r2.]8 |
+  hat: @hat pR2 o2 [v-22 c16 v-26 c16 v-14 c16 v-26 c16]32 |
+
+# The build, written in E minor (C D B B), played a tone up into F# minor.
+
+pattern E:
+  arp: @arp pL2 v0 o3 l16 [c g>c e g e c<g]2 | [d a>d f+ a f+ d<a]2 | o4 [<b>d+ f+ b>d+<b f+ d+]2 | o5 [<b>d+ f+ b>d+<b f+ d+]2 |
+  bass: @pbass v0 o2 l8 q3 [c>c<]4 | [d>d<]4 | o1 [b>b<]4 | l16 q2 [b>b<]8 |
+  pad1: @strings pL1 v-4 o4 c1 | d1 | d+1 | d+1 |
+  pad2: @strings pC v-4 o3 g1 | a1 | b1 | b1 |
+  pad3: @strings pR1 v-4 o3 e1 | f+1 | f+1 | f+1 |
+  st1: @stab pL2 v0 o4 r1 | r1 | r1 | [d+8 r8]4 |
+  st2: @stab pC v0 o3 r1 | r1 | r1 | [b8 r8]4 |
+  st3: @stab pR2 v0 o3 r1 | r1 | r1 | [f+8 r8]4 |
+  kick: @kick [o3 c%1 <a%1 f%1 d%1 <a%4 r%16]12 | [o3 c%1 <a%1 f%1 d%1 <a%2 r%6]8 |
+  hat: @hat pR2 o2 [v-12 c16 v-18 c16 v-4 c16 v-18 c16]16 |
+  snare: @snare pC o3 v-10 [a8]8 | v-7 [a8]8 | v-4 [a16]16 | v0 [a32]32 |
+  noise: @noise pC o3 r1 | r1 | v-12 [c8]8 | v-3 [c16]16 |
+
+# Back down to E minor, thinning, into A again.
+
+pattern R:
+  arp: @arp pL2 v0 o3 l16 [c g>c e g e c<g]4 | v-3 [<b>d+ f+ b>d+<b f+ d+]4 |
+  bass: @pbass v0 o2 c1 c1 | o1 b1 b1 |
+  pad1: @pad pL1 v-4 o4 c1&c1 | <b1&b1 |
+  pad2: @pad pC v-2 o3 g1&g1 | f+1&f+1 |
+  pad3: @pad pR1 v-4 o3 e1&e1 | d+1&d+1 |
+  lead: @lead pL1 v0 o5 q3 e1&e1 | d+1&d+1 |
+  kick: @kick [o3 c%1 <a%1 f%1 d%1 <a%4 r%16]8 | r1 r1 |
+  hat: @hat pR2 o2 [v-12 c16 v-18 c16 v-4 c16 v-18 c16]8 [v-18 c16 v-24 c16 v-12 c16 v-24 c16]8 |
+  snare: @snare pC v0 o3 [r4 a4]4 | r1 r1 |
+  noise: @noise pC v-3 o3 [r4 c4]4 | r1 r1 |
+
+order: I A A,L B C,M D E+2 A,L+2 B+2 C,M+2 C,M2+2 R | loop 2
 conductor: 1.1:-20 3.1:0

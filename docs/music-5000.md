@@ -200,3 +200,8 @@ its MIT notice and credited. In outline:
   side, 80 to 120 with its closeness less a 7 Hz tremolo (bank.Whine, whine_tables). A carrier
   shot, its human dropped or its mothership reached: no carrier, silent at the next wave cycle.
   Flight's channels: the whine's 12-13, the throb's 14-16. 1.0 R and 0.25 R are to tune by ear.
+- **The longer title** (the score at 19a421d, title.m5 only). 82 bars at 100 bpm, about 3.3
+  minutes: theme, climb, chorus, breakdown, build, everything a tone up with a second chorus, and
+  back to E minor; it loops to entry 2, so the 2-bar intro plays once. 2679 bytes encoded (697
+  before). No new notation: the order's transposed combined entries (C,M2+2) transpose every
+  pattern in the entry, the sketch's and the game's parsers giving the same notes.
