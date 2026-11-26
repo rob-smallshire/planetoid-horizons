@@ -49,6 +49,46 @@ def sampled_kick() -> bytes:
     return bytes(wave)
 
 
+def sampled(f, seed=1) -> bytes:
+    """A short hit drawn whole into a wave, normalised, its last byte silent
+    (the retrigger holds byte 127)."""
+    rng = np.random.default_rng(seed)
+    noise = rng.uniform(-1, 1, WAVE_BYTES)
+    values = np.array([f(i / WAVE_BYTES, noise[i]) for i in range(WAVE_BYTES)])
+    values /= np.abs(values).max()
+    wave = bytearray(music5000.encode_sample(v) for v in values)
+    wave[127] = 0x80
+    return bytes(wave)
+
+
+def highpassed(seed, cutoff):
+    """Noise high-passed at a fraction of the wave's own rate: its energy
+    near the top, where a hat's is."""
+    rng = np.random.default_rng(seed)
+    x = rng.normal(0, 1, WAVE_BYTES * 3)
+    y = signal.lfilter(*signal.butter(2, cutoff, btype="high"), x)[WAVE_BYTES:WAVE_BYTES * 2]
+    return y / np.abs(y).max()
+
+
+HAT_NOISE = highpassed(5, 0.45)
+OPEN_NOISE = highpassed(6, 0.35)
+CLAP_NOISE = highpassed(7, 0.12)
+
+
+def snare_shape(x, n):      # 128 samples over ~85 ms: a body at 190 Hz and a crack of noise
+    t = x * 0.085
+    body = math.sin(2 * math.pi * (180 * t + 60 * 0.006 * (1 - math.exp(-t / 0.006)))) * math.exp(-t / 0.03)
+    return 0.7 * body + n * math.exp(-t / 0.035) * 0.9
+
+
+def clap_shape(x, n):       # ~60 ms: three bursts 10 ms apart, then a short tail
+    t = x * 0.06
+    k = int(x * WAVE_BYTES)
+    burst = sum(math.exp(-(t - d) / 0.003) for d in (0, 0.01, 0.02) if t >= d)
+    tail = math.exp(-(t - 0.025) / 0.02) if t >= 0.025 else 0
+    return CLAP_NOISE[k] * (0.6 * burst + tail)
+
+
 WAVES = {
     "sine": m5x.harmonic_wave({1: 1}),
     "thump": m5x.harmonic_wave({1: 1, 2: .3, 3: .1}),
@@ -58,6 +98,10 @@ WAVES = {
     "metal": m5x.harmonic_wave({11: 1, 17: -.9, 23: .8, 29: -.7, 37: .6, 41: -.5, 47: .45, 53: -.4}),
     "metal2": m5x.harmonic_wave({7: 1, 10: -.8, 13: .9, 19: -.7, 26: .6, 31: -.6, 38: .5}),
     "kickwave": sampled_kick(),
+    "snarewave": sampled(snare_shape, 2),
+    "clapwave": sampled(clap_shape, 3),
+    "hatwave": sampled(lambda x, n: HAT_NOISE[int(x * 128)] * math.exp(-x * 4.5), 4),
+    "ohatwave": sampled(lambda x, n: OPEN_NOISE[int(x * 128)] * math.exp(-x * 2.2), 5),
 }
 NAMES = list(WAVES)
 
@@ -72,10 +116,12 @@ class Board(m5x.Board):
         self.reset = [False] * channels
         self.alternate = [None] * channels      # for n+1: (frequency, wave, amplitude)
         self.modulates = [False] * channels
+        self.oneshot = [False] * channels
 
-    def set(self, channel, hz, amplitude, wave, pan, reset=False, alternate=None, modulates=False):
+    def set(self, channel, hz, amplitude, wave, pan, reset=False, alternate=None, modulates=False, oneshot=False):
         super().set(channel, hz, amplitude, wave, pan)
-        self.reset[channel] = reset
+        self.reset[channel] = reset or oneshot
+        self.oneshot[channel] = oneshot
         self.modulates[channel] = modulates
         if alternate:
             ahz, aamp, awave = alternate
@@ -89,6 +135,8 @@ class Board(m5x.Board):
             phase = 0
             self.amplitude[channel] = self.pending[channel]
             self.reset[channel] = False
+            if self.oneshot[channel]:       # amplitude 0 just after: latched at the pass's end
+                self.pending[channel] = 0
         old, new = self.amplitude[channel], self.pending[channel]
         wave = self.wave[channel]
         if control is not None and self.alternate[channel]:
@@ -163,6 +211,43 @@ def kick_sampled(age):      # the kick drawn in a wave, played once from its sta
     return [(1 / 0.28, 128 if age < 13 else 0, "kickwave", 13, age == 0)]
 
 
+def shot(wave, seconds, level=128, pan=13):
+    """A wave played once from its start, lasting `seconds`."""
+    def play(age):
+        return (1 / seconds, level if age == 0 else 0, wave, pan, False, None, False, age == 0)
+    return play
+
+
+def snare_sampled(age):     # the snare drawn in a wave
+    return [shot("snarewave", 0.085)(age)]
+
+
+def snare_sampled_tail(age):    # and a jittered noise tail to carry it
+    jitter = [0, 3, -2, 4, -3, 1][min(age, 5)]
+    return [shot("snarewave", 0.085)(age), (note(72 + jitter), decay(age - 1, 104, 10) if age else 0, "hiss", 13)]
+
+
+def clap_sampled(age):
+    return [shot("clapwave", 0.06)(age)]
+
+
+def clap_sampled_tail(age):
+    jitter = [0, 3, -2, 4, -3, 1][min(age, 5)]
+    return [shot("clapwave", 0.06)(age), (note(70 + jitter), decay(age - 2, 100, 12) if age > 1 else 0, "hiss2", 13)]
+
+
+def hat_sampled(age):
+    return [shot("hatwave", 0.025, pan=14)(age)]
+
+
+def hat_sampled_fast(age):  # shorter, so brighter
+    return [shot("hatwave", 0.016, pan=14)(age)]
+
+
+def ohat_sampled(age):
+    return [shot("ohatwave", 0.09, pan=14)(age)]
+
+
 def snare_noise(age):       # as the draft
     return [(note(67), decay(age, 128, 5), "hiss", 13)]
 
@@ -207,10 +292,60 @@ def clap_noise(age):
     return [(note(67), decay(age, 128, 5), "hiss", 13)]
 
 
+# The Beeb's own SN76489 noise channel, as another way: a 15-bit shift
+# register (white: taps 0 and 1) clocked at 4 MHz / 16 / (16 << rate) for
+# rates 0-2 (7.8, 3.9, 1.95 kHz), volume in 2 dB steps (15 silent), written
+# a tick at a time by the player; the Beeb's speaker, not the board's filter.
+
+SN_RATES = [4_000_000 / 16 / 32, 4_000_000 / 16 / 64, 4_000_000 / 16 / 128]
+
+
+def sn_noise(volumes: list[tuple[int, int]], ticks: int, rate: int = 0) -> np.ndarray:
+    """volumes: (start tick, list of attenuations a tick) hits; mono at the
+    board's rate."""
+    n = int(ticks * SAMPLE_RATE / 50)
+    att = np.full(ticks, 15)
+    for start, levels in volumes:
+        for k, a in enumerate(levels):
+            if start + k < ticks:
+                att[start + k] = min(att[start + k], a)
+    shift_hz = SN_RATES[rate]
+    shifts = int(n * shift_hz / SAMPLE_RATE) + 2
+    reg, bits = 0x4000, np.empty(shifts)
+    for i in range(shifts):
+        bit = (reg ^ (reg >> 1)) & 1
+        bits[i] = 1.0 if reg & 1 else -1.0
+        reg = (reg >> 1) | (bit << 14)
+    x = bits[(np.arange(n) * shift_hz / SAMPLE_RATE).astype(int)]
+    gain = np.where(att == 15, 0, 10 ** (-2 * att / 20))
+    x = x * gain[np.minimum((np.arange(n) * 50 // SAMPLE_RATE), ticks - 1)]
+    # the Beeb's little speaker and its amplifier: roughly 200 Hz to 6 kHz
+    return signal.sosfilt(signal.butter(1, [200, 6000], btype="band", fs=SAMPLE_RATE, output="sos"), x)
+
+
+def render_with_sn(parts, sn_hits, rate=0, sn_level=0.5, bars=2):
+    board = render(parts, bars)
+    ticks = int(bars * 4 * TICKS_PER_BEAT) + 30
+    hits = [(int(round((bar * 16 + s) * TICKS_PER_BEAT / 4)), levels)
+            for bar in range(bars) for s, levels in sn_hits]
+    sn = sn_noise(hits, ticks, rate)[:len(board)]
+    if not parts:
+        board = np.zeros((len(sn), 2))
+    return board[:len(sn)] + sn_level * sn[:, None]
+
+
+SN_SNARE = [0, 1, 2, 4, 6, 8, 11]          # attenuations a tick: a crack, then dying
+SN_CLAP = [2, 0, 1, 3, 5, 8, 12]
+SN_HAT = [1, 9]
+SN_OHAT = [1, 3, 5, 8, 12]
+
+
 # Rendering: hits placed on a two-bar beat.
 
 def render(parts, bars=2):
     """parts: (drum function, beats it hits on, in sixteenths within a bar)."""
+    if not parts:
+        return np.zeros((int((bars * 4 * TICKS_PER_BEAT + 30) * SAMPLE_RATE / 50), 2))
     ticks = int(bars * 4 * TICKS_PER_BEAT) + 30
     lanes = []
     for drum, sixteenths in parts:
@@ -248,21 +383,47 @@ SOLOS = {
     "snare-a-draft": [(snare_noise, BACKBEAT)],
     "snare-b-layered": [(snare_layered, BACKBEAT)],
     "snare-c-modulated": [(snare_modulated, BACKBEAT)],
+    "snare-d-sampled": [(snare_sampled, BACKBEAT)],
+    "snare-e-sampled-tail": [(snare_sampled_tail, BACKBEAT)],
     "clap-a-draft": [(clap_noise, BACKBEAT)],
+    "clap-c-sampled": [(clap_sampled, BACKBEAT)],
+    "clap-d-sampled-tail": [(clap_sampled_tail, BACKBEAT)],
     "clap-b-layered": [(clap_layered, BACKBEAT)],
     "hat-a-draft": [(hat_noise, OFFBEATS)],
     "hat-b-metal": [(hat_metal, OFFBEATS)],
     "hat-c-modulated": [(hat_modulated, OFFBEATS)],
+    "hat-d-sampled": [(hat_sampled, SIXTEENTHS)],
+    "hat-e-sampled-short": [(hat_sampled_fast, SIXTEENTHS)],
+    "hat-f-open-sampled": [(ohat_sampled, OFFBEATS)],
+    "hat-g-closed-and-open": [(hat_sampled, [0, 1, 3, 4, 5, 7, 8, 9, 11, 12, 13, 15]), (ohat_sampled, OFFBEATS)],
 }
 KITS = {
+    "kit-4-sampled": [(kick_fit, FOUR), (snare_sampled_tail, BACKBEAT), (hat_sampled, [0, 1, 3, 4, 5, 7, 8, 9, 11, 12, 13, 15]),
+                      (ohat_sampled, OFFBEATS)],
     "kit-1-layered": [(kick_layered, FOUR), (snare_layered, BACKBEAT), (hat_metal, OFFBEATS)],
     "kit-2-sampled": [(kick_sampled, FOUR), (clap_layered, BACKBEAT), (hat_metal, OFFBEATS)],
     "kit-3-modulated": [(kick_layered, FOUR), (snare_modulated, BACKBEAT), (hat_modulated, OFFBEATS)],
 }
 
 
+SN_SOLOS = {
+    "snare-f-sn-noise-with-body": ([(lambda age: [(180 + 60 * math.exp(-age / 0.6), decay(age, 124, 9), "thump", 13)], BACKBEAT)],
+                                   [(s, SN_SNARE) for s in BACKBEAT], 1),
+    "clap-e-sn-noise": ([], [(s, SN_CLAP) for s in BACKBEAT], 1),
+    "hat-h-sn-noise": ([], [(s, SN_HAT) for s in SIXTEENTHS if s % 2 == 0] + [(s, SN_HAT[:1] + [12]) for s in SIXTEENTHS if s % 2], 0),
+    "hat-i-sn-open-offbeats": ([], [(s, SN_OHAT) for s in OFFBEATS] + [(s, [6, 14]) for s in (0, 4, 8, 12)], 0),
+    "kit-5-board-kick-sn-noise": ([(kick_fit, FOUR), (lambda age: [(180 + 60 * math.exp(-age / 0.6), decay(age, 124, 9), "thump", 13)], BACKBEAT)],
+                                  [(s, SN_SNARE) for s in BACKBEAT] + [(s, SN_OHAT[:3]) for s in OFFBEATS] +
+                                  [(s, [7, 14]) for s in (1, 3, 5, 7, 9, 11, 13, 15)], 0),
+}
+
+
 def main():
     OUT_DIRPATH.mkdir(parents=True, exist_ok=True)
+    for name, (parts, hits, rate) in SN_SOLOS.items():
+        audio = render_with_sn(parts, hits, rate)
+        m5x.write_wav(audio, OUT_DIRPATH / f"{name}.wav")
+        print(OUT_DIRPATH / f"{name}.wav")
     reel = []
     for name, parts in {**SOLOS, **KITS}.items():
         audio = render(parts)
