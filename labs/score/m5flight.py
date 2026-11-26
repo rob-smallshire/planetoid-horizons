@@ -19,6 +19,7 @@ The orchestra's notation is m5sketch's, and more:
         pitch=0@0,576@180                      #   or breakpoints, offset@tick, lines between
         glide=3                                # portamento: ticks to slide from the last note
         pump=24,18,12,6,0                      # steps quieter, a tick from each beat
+    inst hathit: wave=hatwave oneshot=0.025    # a drum drawn in its wave, played once (25 ms at c4)
 
 The size printed is the score's notes, as Stratagem's encoder packs them,
 and the instruments' extra tables.
@@ -40,7 +41,7 @@ import m5x  # noqa: E402
 from m5sketch import OUT_DIRPATH, SCORE_DIRPATH, ScoreError, music5000  # noqa: E402
 
 ORCHESTRA_FILEPATH = SCORE_DIRPATH / "orchestra-flight.m5"
-EXTENDED_KEYS = ("waves", "pitch", "glide", "pump")
+EXTENDED_KEYS = ("waves", "pitch", "glide", "pump", "oneshot")
 
 
 def lowpass_wave(spec: str) -> bytes:
@@ -89,7 +90,8 @@ def read_orchestra(filepath: Path) -> tuple[dict[str, bytes], dict[str, m5x.Patc
                 pan=base.stereo, vibrato=base.vibrato, shift=base.shift, waves=seq,
                 pitch=parse_pitch(s.get("pitch", "")),
                 glide=int(s.get("glide", 0)),
-                pump=[int(v) for v in filter(None, s.get("pump", "").split(","))])
+                pump=[int(v) for v in filter(None, s.get("pump", "").split(","))],
+                oneshot=float(s.get("oneshot", 0)))
             line = "inst " + name + ": " + " ".join(f"{k}={v}" for k, v in s.items() if k not in EXTENDED_KEYS)
         plain.append(line)
     return waves, patches, plain
@@ -108,6 +110,7 @@ def extra_bytes(patches: dict[str, m5x.Patch]) -> int:
                 seen.add(table)
                 total += len(table) * width + 1
         total += 1 if p.glide else 0
+        total += 1 if p.oneshot else 0
     return total
 
 

@@ -425,8 +425,8 @@ def orchestra() -> None:
     add_wave("hiss", m5x.noise_wave(3))
     sweep = ",".join(str(int(k[f"p{t}"])) for t in range(5)) + ",0"
     click = "waves=hiss:1,thump " if k["click"] < 24 else ""
-    insts.append(f"inst kick: wave=thump attack=128 decay={int(k['decay'])} sustain={sus(k['sustain'])} "
-                 f"release={int(k['release'])} {click}pitch={sweep}")
+    # as the user chose it on the drum bench (kick-a): the fitted sweep, dying 4 steps a tick
+    insts.append(f"inst kick: wave=thump attack=128 decay=4 sustain=-48 release=4 {click}pitch={sweep}")
     for name in ("snare", "tom"):
         d = load_fit(name)
         sweep = ",".join(str(int(d[f"p{t}"])) for t in range(4)) + ",0"
@@ -435,17 +435,19 @@ def orchestra() -> None:
         if name == "snare":     # its noise: the clap voice plays it alongside
             insts.append(f"inst snoise: wave=hiss attack=128 decay={int(d['noise_decay'])} sustain=-48 "
                          f"release={int(d['noise_decay'])}")
-    for name in ("clap", "hat", "ohat", "crash", "riser"):
-        n = load_fit(name)
-        ticks = MODELS[name]().ticks
-        jit = [round((n.get("sweep", 0) * t / ticks if "sweep" in n else 0) + n["jitter"] * JITTER[t % 16])
-               for t in range(16)]
-        pitch = ",".join(map(str, jit))
-        if "sweep" in n:
-            pitch = f"0@0,{int(n['sweep'])}@{ticks}"
-        insts.append(f"inst {name}: wave=hiss attack={int(n['attack'])} decay={int(n['decay'])} "
-                     f"sustain={sus(n['sustain'])} release={int(n['release'])} pitch={pitch}"
-                     f"  # play at {librosa_note(n['pitch'])}")
+    # the drums drawn whole into waves, played once (drum_bench: the user's picks
+    # snare-e, clap-d, hat-d), and the noise tails beside the snare and clap
+    import drum_bench
+    for name, seconds in (("snarewave", 0.085), ("clapwave", 0.06), ("hatwave", 0.025)):
+        add_wave(name, drum_bench.WAVES[name])
+        insts.append(f"inst {name[:-4]}hit: wave={name} oneshot={seconds}  # c4 plays it as drawn")
+    insts.append("inst tail: wave=hiss attack=128 decay=11 sustain=-48 release=11 pitch=0,48,-32,64,-48,16"
+                 "  # the snare's and clap's noise tail, a step after them; play at c5")
+    # set by hand: the fits buzzed (crash) and swept the wrong way (riser)
+    insts.append("inst crash: wave=hiss attack=128 decay=3 sustain=-48 release=3 pan=L2 "
+                 "pitch=112,-164,32,-63,175,-14,-119,74,-178,131,9,-94,158,-43,56,-142  # play at o4 f+")
+    insts.append("inst riser: wave=hiss attack=1 decay=0 sustain=0 release=16 pitch=0@0,768@180"
+                 "  # play at o2 c: four octaves up over two bars, swelling")
     # pitched: their stage waves pooled
     tones = {}
     for name in ("bass", "pluck", "lead", "pad"):
@@ -458,8 +460,7 @@ def orchestra() -> None:
     tones["orch0"] = m5x.harmonic_wave(oh)
     tones["orch1"] = m5x.harmonic_wave(filtered_harmonics(oh, o["cutoff1"]))
     tones["orch2"] = m5x.harmonic_wave(filtered_harmonics(oh, o["cutoff2"]))
-    tones["sine"] = m5x.harmonic_wave({1: 1})
-    stand_in = cluster(tones, 14 - len(waves), fixed=["sine", "orch0"])
+    stand_in = cluster(tones, 14 - len(waves), fixed=["orch0"])
     for name in sorted(set(stand_in.values())):
         add_wave(name, tones[name])
     for name in ("bass", "pluck", "lead", "pad"):

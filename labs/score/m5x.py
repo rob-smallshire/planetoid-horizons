@@ -11,7 +11,14 @@ amplitude steps a tick; vibrato) and, all optional:
   breakpoints, (tick, offset), straight lines between (a riser's climb);
 - glide: portamento, ticks to slide from the voice's last pitch (0 none);
 - pump: a level envelope synced to the beat, steps below the envelope a
-  tick from each beat: sidechain ducking.
+  tick from each beat: sidechain ducking;
+- oneshot: a drum drawn whole into its wave, played once from its start:
+  the wave at 1/oneshot Hz (so one pass lasts oneshot seconds; a note above
+  or below c4 plays it faster or slower), retriggered (the phase from 0, the
+  amplitude latched at once) and its amplitude 0 just after, so the pass's
+  end latches silence. On the board: with the frequency at &FFFFFF, write
+  the amplitude, then the frequency low byte first, then middle, high; then
+  amplitude 0. The wave's last byte must be silent (the hold plays it).
 
 Everything is per 50 Hz tick, as the player runs; each tick's registers go
 to a model of the board (the log DAC, amplitude changes at a wave's wrap,
@@ -74,6 +81,7 @@ class Patch:
     pitch: list[int] = field(default_factory=list)
     glide: int = 0
     pump: list[int] = field(default_factory=list)
+    oneshot: float = 0.0
 
 
 @dataclass
@@ -115,7 +123,11 @@ class Board:
         self.left = [0.5] * channels
         self.phase = [0] * channels
 
-    def set(self, channel: int, hz: float, amplitude: int, wave: str, pan: int) -> None:
+    def set(self, channel: int, hz: float, amplitude: int, wave: str, pan: int, trigger: bool = False) -> None:
+        if trigger:                 # the retrigger: phase from 0, this amplitude at once, then 0 pending
+            self.phase[channel] = 0
+            self.amplitude[channel] = max(0, min(FULL, amplitude))
+            amplitude = 0
         self.frequency[channel] = music5000.frequency_register(hz) if hz > 0 else 0
         self.wave[channel] = self.names.index(wave)
         self.pending[channel] = max(0, min(FULL, amplitude))
@@ -184,7 +196,7 @@ class Voice:
     def tick(self, beat_tick: int) -> tuple[float, int, str, int]:
         p, n = self.patch, self.note
         if n is None:
-            return 0.0, 0, p.wave, p.pan
+            return 0.0, 0, p.wave, p.pan, False
         # pitch: glide, envelope, detune, vibrato
         if p.glide and self.age < p.glide:
             pitch = self.glide_from + (self.target - self.glide_from) * (self.age + 1) / p.glide
@@ -193,6 +205,11 @@ class Voice:
         self.pitch = pitch
         if p.pitch:
             pitch += pitch_offset(p.pitch, self.age) / 16
+        if p.oneshot:
+            trigger = self.age == 0
+            self.age += 1
+            hz = 2 ** ((pitch - 60) / 12) / p.oneshot
+            return hz, max(0, FULL - n.quieter) if trigger else 0, p.wave, (n.pan if n.pan is not None else p.pan), trigger
         hz = note_hz(pitch)
         unit = hz / (1 << p.shift)
         hz += n.detune * unit
@@ -226,7 +243,7 @@ class Voice:
         if p.pump:
             level -= p.pump[min(beat_tick, len(p.pump) - 1)]
         self.age += 1
-        return hz, max(0, level), wave, n.pan if n.pan is not None else p.pan
+        return hz, max(0, level), wave, n.pan if n.pan is not None else p.pan, False
 
 
 def render(waves: dict[str, bytes], tracks: list[tuple[Patch, list[Note]]], ticks: int,
