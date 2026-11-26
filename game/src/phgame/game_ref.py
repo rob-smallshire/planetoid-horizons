@@ -57,7 +57,8 @@ rates doubled a step), with these differences:
   frames from FRANTIC hits left (Game.white). Every mothership destroyed: victory, the ship
   hyperspaced home behind the tally (hyperspace), then a new planetoid (the next colour,
   Game.shift; its humans, Game.new_planet). For testing, on the
-  quick disc (World.quick), Z X H loses every human at once (lose_planet_now).
+  quick disc (World.quick), Z X H loses every human at once (lose_planet_now), Z X L leaves one
+  (one_left_now), Z X C skips the level (skip_level_now).
 * Raiders spawn from a mothership's lowest point (its green apex, motherships_ref), not
   jittered about its centre; and dock at the nearest present one.
 * The motherships stay at their stations (docs/decisions.md; the prototype's drift slowly)
@@ -152,8 +153,10 @@ DELIVER = round(0.06 * A16)      # flown this low with cargo: delivered
 
 KEY_FIRE, KEY_HUD = 64, 128     # the host's keys byte: L, H (after flight_ref's six)
 KEY_BOMB = 256                  # a smart bomb (Shift pressed: the host's BOMB, live.s sets it a frame)
-KEY_BOTH = 3                    # Z and X held together (flight_ref's left and right): with H, on the
-                                # quick disc, the planet lost (World.quick)
+KEY_BOTH = 3                    # Z and X held together (flight_ref's left and right): on the quick
+                                # disc (World.quick), with H the planet lost, with L one human left,
+                                # with C the level skipped
+KEY_REVERSE = 32                # C (flight_ref's KEY_REVERSE)
 LASER_RANGE = 0.5                # R: the beam's length, straight along the nose
 LASER_TILT = math.radians(12)    # the nose's pitch: the beam's, up climbing, down diving (flight_ref.ship_pitch)
 LASER_LEN = round(LASER_RANGE * S)
@@ -808,6 +811,52 @@ def lose_planet_now(g: Game) -> None:
         g.left[m] = max(g.left[m], 4)
 
 
+def one_left_now(g: Game) -> None:
+    """For testing (the quick disc's Z X L, the prototype's H): attacking, one human left, the one
+    nearest a mothership present (its direction's dot with theirs, the greatest; the first of
+    equals), the rest lost; the ship's cargo, if another, gone; a raider carrying or seeking a lost
+    human seeking afresh (one carrying or seeking the one left, as it was)."""
+    if g.phase != ATTACK:
+        return
+    ships = present_ships(g)
+    keep, best = -1, 0
+    for i, st in enumerate(g.humans):
+        if st == LOST:
+            continue
+        near = max((sum(a * b for a, b in zip(g.hd[i], g.ms_d[m])) for m in ships), default=-(1 << 31))
+        if keep < 0 or near > best:
+            keep, best = i, near
+    if keep < 0:
+        return
+    for i in range(len(g.humans)):
+        if i != keep:
+            g.humans[i] = LOST
+    if g.cargo >= 0 and g.cargo != keep:
+        g.cargo = -1
+    for r in g.raiders:
+        if r.state == FREE:
+            continue
+        if (r.carrying >= 0 and r.carrying != keep) or (r.carrying < 0 and r.target >= 0 and r.target != keep):
+            r.state, r.target, r.carrying = SEEK, -1, -1
+
+
+def skip_level_now(g: Game) -> None:
+    """For testing (the quick disc's Z X C): attacking, the level over: no raider left to launch,
+    none about (a human carried set where its raider is, for level_reset to set down), no foe; the
+    motherships warp out this frame, then the tally and the next level as ever."""
+    if g.phase != ATTACK:
+        return
+    g.left[:] = [0] * len(g.left)
+    for r in g.raiders:
+        if r.state == FREE:
+            continue
+        if r.carrying >= 0:
+            g.hd[r.carrying] = tuple(r.d)
+        r.state, r.target, r.carrying = FREE, -1, -1
+    for f in g.foes:
+        f[:] = [0] * FOE_WORDS
+
+
 def become_escort(g: Game, r: Raider) -> None:
     """A raider in space becomes an escort (the prototype's, at its first frame there): its own
     bearing (phi, at random), rate (ESC_OMEGA, either way), range (ESC_RANGE) and height's offset
@@ -1073,11 +1122,16 @@ def game_frame(g: Game, world: World, ship=None, ground: int = 0, keys: int = 0)
     g.frame += 1
     g.sounds = 1 << SND_START if g.frame == 1 else 0
     g.frame3 = g.frame3 + 1 if g.frame3 < GROUND_EVERY - 1 else 0
-    if keys & KEY_HUD and not g.prev_keys & KEY_HUD:
-        if world.quick and keys & KEY_BOTH == KEY_BOTH:     # (testing: Z X H, the planet lost)
-            lose_planet_now(g)
-        else:
-            g.hud ^= 1
+    pressed = keys & ~g.prev_keys
+    if world.quick and keys & KEY_BOTH == KEY_BOTH:         # (testing, Z and X held: H the planet
+        if pressed & KEY_HUD:                               # lost, L one human left, C the level
+            lose_planet_now(g)                              # skipped)
+        if pressed & KEY_FIRE:
+            one_left_now(g)
+        if pressed & KEY_REVERSE:
+            skip_level_now(g)
+    elif pressed & KEY_HUD:
+        g.hud ^= 1
     g.prev_keys = keys
     if g.blast > 0:
         g.blast -= 1
@@ -2323,7 +2377,7 @@ def write_asm_tables(dirpath, world: World) -> None:
                   ESC_RANGE_LO=ESC_RANGE[0], ESC_RANGE_HI=ESC_RANGE[1], ESC_DZ=ESC_DZ, ESC_CATCH=ESC_CATCH,
                   ESC_SETTLE=ESC_SETTLE, ESC_KEEP28=ESC_KEEP28, ESC_KEEP_C=ESC_KEEP[0], ESC_KEEP_S=ESC_KEEP[1],
                   ESC_CLIMB=ESC_CLIMB, ESC_ODDS=ESC_ODDS, DEBRIS_WHITE=DEBRIS_WHITE, QUICK=int(world.quick),
-                  KEY_BOTH=KEY_BOTH, SHIP_WORDS=SHIP_WORDS, GEOM_WORDS=GEOM_WORDS,
+                  KEY_BOTH=KEY_BOTH, KEY_REVERSE=KEY_REVERSE, SHIP_WORDS=SHIP_WORDS, GEOM_WORDS=GEOM_WORDS,
                   FL_SPACE=_F().BLOCK["SPACE"], FL_RADIAL=_F().BLOCK["RADIAL"],
                   MS_FLASH=MS_FLASH, FRANTIC=FRANTIC, SPACE_FLOOR=_F().SPACE_FLOOR, SPACE_TOP=_F().SPACE_TOP,
                   FL_BANK=_F().BLOCK["BANK"], FL_CAM_CLIMB=_F().BLOCK["CAM_CLIMB"], FL_RATE=_F().BLOCK["RATE"],

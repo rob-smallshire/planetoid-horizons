@@ -401,17 +401,19 @@ debris_ref):
 | ; | release bomb (the game: not yet; see decisions.md) |
 | H | the game: show or hide the scanner and HUD (the prototype: one human left, for testing) |
 | Z X H | the game's quick disc, for testing: H pressed while Z and X are held loses every human |
+| Z X L | the game's quick disc, for testing: one human left, the one nearest a mothership (the prototype's H); the planet lost when it goes |
+| Z X C | the game's quick disc, for testing: the level skipped (the motherships warp out at once, then the tally and the next level) |
 | S | the prototype, for testing: straight to space |
 | A | terrain assist on/off |
 | D | drop line on/off |
 | P | pause (the prototype) |
 | Escape | the game: abandon the game, at once, the score nothing (Planetoid's), to the Hall of Fame |
 | 1 | the game: sound on or off, all of it (\*FX210; a press, at any time but naming) |
-| 2 | the game: the Music 5000 score on or off (heard only while the sound is on; docs/music-5000.md: the title's piece while loading and between games, the battle's in space; in flight no music, but the motherships' throb as one nears, and a whine as a raider carrying a human passes) |
+| 2 | the game: the Music 5000 score on or off (heard only while the sound is on; docs/music-5000.md: the title's piece while loading and between games, flight's in flight, from its own bank, the battle's in space) |
 | Enter | restart (the prototype; the game has its screens between games instead) |
 
 The game's keys screen lists only the game's own keys (Z X K M Space C L H, the host's
-`key_codes`, Shift and Escape): not the prototype's, nor the quick disc's Z X H.
+`key_codes`, Shift and Escape): not the prototype's, nor the quick disc's Z X H, Z X L and Z X C.
 
 ## Between games (the game only)
 

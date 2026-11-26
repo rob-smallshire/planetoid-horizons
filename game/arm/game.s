@@ -150,18 +150,27 @@ game_frame:
         ldrne   r0, [r0, #FL_KEYS]
         ldr     r1, [r12, #G_PREV_KEYS]
         str     r0, [r12, #G_PREV_KEYS]
+        .if     QUICK                   @ (testing, on the quick disc, Z and X held: H the planet
+        and     r2, r0, #KEY_BOTH       @ lost, L one human left, C the level skipped)
+        cmp     r2, #KEY_BOTH
+        bne     0f
+        bic     r2, r0, r1              @ (pressed this frame)
+        str     r2, [r13, #-4]!
+        tst     r2, #KEY_HUD
+        blne    lose_planet_now
+        ldr     r2, [r13]
+        tst     r2, #KEY_FIRE
+        blne    one_left_now
+        ldr     r2, [r13], #4
+        tst     r2, #KEY_REVERSE
+        blne    skip_level_now
+        b       1f
+0:
+        .endif
         tst     r0, #KEY_HUD
         beq     1f
         tst     r1, #KEY_HUD
         bne     1f
-        .if     QUICK                   @ (testing, on the quick disc: Z X H, the planet lost)
-        and     r2, r0, #KEY_BOTH
-        cmp     r2, #KEY_BOTH
-        bne     0f
-        bl      lose_planet_now
-        b       1f
-0:
-        .endif
         ldr     r0, [r12, #G_HUD]
         eor     r0, r0, #1
         str     r0, [r12, #G_HUD]
@@ -4501,6 +4510,133 @@ lose_planet_now:
         cmp     r2, #NSHIPS
         blo     3b
         mov     pc, r14
+
+@ Testing (the quick disc's Z X L: game_ref.one_left_now): attacking, one human
+@ left, the one nearest a mothership present (its direction's dot with theirs, the
+@ greatest; the first of equals), the rest lost; the ship's cargo, if another,
+@ gone; a raider carrying or seeking a lost human seeking afresh. Corrupts R0-R3.
+one_left_now:
+        ldr     r0, [r12, #G_PHASE]
+        cmp     r0, #ATTACK
+        movne   pc, r14
+        stmfd   r13!, {r4-r10, r14}
+        mvn     r4, #0                  @ the one kept (none yet)
+        mov     r5, #0                  @ its nearness
+        mov     r6, #0                  @ each human
+1:      add     r0, r12, #G_HUMANS
+        ldr     r0, [r0, r6, lsl #2]
+        cmp     r0, #LOST
+        beq     4f
+        mov     r7, #0x80000000         @ its nearness: the greatest dot (none: the least)
+        mov     r8, #0
+2:      add     r0, r12, #G_PRESENT
+        ldr     r0, [r0, r8, lsl #2]
+        cmp     r0, #0
+        beq     3f
+        human_dir r0, r6                @ its direction . the ship's (1.14 each)
+        add     r1, r12, #G_SHIPS
+        add     r1, r1, r8, lsl #5      @ (SHIP_BYTES: 40)
+        add     r1, r1, r8, lsl #3
+        dot28   r14, r0, r1, r2, r3, r9, r10
+        cmp     r14, r7
+        movgt   r7, r14
+3:      add     r8, r8, #1
+        cmp     r8, #NSHIPS
+        blo     2b
+        cmp     r4, #0
+        blt     0f
+        cmp     r7, r5
+        ble     4f
+0:      mov     r4, r6
+        mov     r5, r7
+4:      add     r6, r6, #1
+        cmp     r6, #NHUMANS
+        blo     1b
+        cmp     r4, #0
+        ldmltfd r13!, {r4-r10, pc}
+        add     r1, r12, #G_HUMANS      @ the rest lost
+        mov     r0, #LOST
+        mov     r6, #0
+5:      cmp     r6, r4
+        strne   r0, [r1, r6, lsl #2]
+        add     r6, r6, #1
+        cmp     r6, #NHUMANS
+        blo     5b
+        ldr     r0, [r12, #G_CARGO]     @ the cargo, if another
+        cmp     r0, #0
+        blt     6f
+        cmp     r0, r4
+        mvnne   r0, #0
+        strne   r0, [r12, #G_CARGO]
+6:      add     r1, r12, #G_RAIDERS
+        mov     r2, #MAX_RAIDERS
+7:      ldr     r3, [r1, #R_STATE]
+        cmp     r3, #FREE
+        beq     9f
+        ldr     r3, [r1, #R_CARRY]
+        cmp     r3, #0
+        blt     8f
+        cmp     r3, r4                  @ carrying: the one left, as it was
+        beq     9f
+        b       0f
+8:      ldr     r3, [r1, #R_TARGET]
+        cmp     r3, #0
+        blt     9f
+        cmp     r3, r4                  @ seeking: the one left, as it was
+        beq     9f
+0:      mov     r3, #SEEK
+        str     r3, [r1, #R_STATE]
+        mvn     r3, #0
+        str     r3, [r1, #R_TARGET]
+        str     r3, [r1, #R_CARRY]
+9:      add     r1, r1, #RAIDER_BYTES
+        subs    r2, r2, #1
+        bne     7b
+        ldmfd   r13!, {r4-r10, pc}
+
+@ Testing (the quick disc's Z X C: game_ref.skip_level_now): attacking, the level
+@ over: none left to launch, no raider about (a human carried set where its raider
+@ is, for level_reset to set down), no foe. Corrupts R0-R3.
+skip_level_now:
+        ldr     r0, [r12, #G_PHASE]
+        cmp     r0, #ATTACK
+        movne   pc, r14
+        stmfd   r13!, {r4-r6, r14}
+        mov     r0, #0
+        add     r1, r12, #G_LEFT
+        mov     r2, #NSHIPS
+1:      str     r0, [r1], #4
+        subs    r2, r2, #1
+        bne     1b
+        add     r1, r12, #G_RAIDERS
+        mov     r2, #MAX_RAIDERS
+2:      ldr     r3, [r1, #R_STATE]
+        cmp     r3, #FREE
+        beq     4f
+        ldr     r3, [r1, #R_CARRY]
+        cmp     r3, #0
+        blt     3f
+        add     r0, r12, #G_HD          @ its human where it is
+        add     r0, r0, r3, lsl #3
+        add     r0, r0, r3, lsl #2
+        add     r3, r1, #R_D
+        ldmia   r3, {r4-r6}
+        stmia   r0, {r4-r6}
+3:      mov     r3, #FREE
+        str     r3, [r1, #R_STATE]
+        mvn     r3, #0
+        str     r3, [r1, #R_TARGET]
+        str     r3, [r1, #R_CARRY]
+4:      add     r1, r1, #RAIDER_BYTES
+        subs    r2, r2, #1
+        bne     2b
+        mov     r0, #0
+        add     r1, r12, #G_FOES
+        mov     r2, #FOE_BYTES * MAX_FOES / 4
+5:      str     r0, [r1], #4
+        subs    r2, r2, #1
+        bne     5b
+        ldmfd   r13!, {r4-r6, pc}
 
 @ R9 -> a raider: an escort now (game_ref.become_escort). Corrupts R0-R4.
 become_escort:

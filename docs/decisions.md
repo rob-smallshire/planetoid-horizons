@@ -2,6 +2,19 @@
 
 A log of decisions taken, newest first, with the evidence behind them.
 
+## 2026-11-26: two more testing keys on the quick disc
+
+* **Z X L, one human left** (game_ref.one_left_now, game.s; the prototype's H): attacking, the
+  human nearest a mothership present kept (its direction's dot with theirs, the greatest; the
+  first of equals), every other lost, the ship's cargo if another gone, and a raider carrying or
+  seeking a lost human seeking afresh; so the planet is lost the ordinary way, when that one goes.
+* **Z X C, the level skipped** (skip_level_now): attacking, nothing left to launch, no raider (a
+  human carried set where its raider was, for level_reset to set down) and no foe; the
+  motherships warp out that frame, then the tally and the next level as ever.
+* As Z X H: only on the quick disc, Z and X held (no bank), the third key's press; L still fires
+  and C still reverses. Scenarios scenario_one_left and scenario_skip_level, the ARM against the
+  reference frame by frame.
+
 ## 2026-11-26: flight's music in bank 7, with the player's extensions
 
 * **The flight piece** (the composer's flight.m5, on its own orchestra, orchestra-flight.m5:

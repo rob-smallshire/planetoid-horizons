@@ -956,6 +956,43 @@ scenario_planet_lost.frames = 900
 scenario_planet_lost.seen = lambda f: [1] * GR.NSEEN
 
 
+def scenario_one_left(rad, w):
+    """Quick level 2, the ship flying the demo route: Z X L (the quick disc's key) leaves one
+    human, the one nearest a mothership, every other lost; the raiders seek it."""
+    from phgame import flight_ref as F
+    from phgame.live import demo_keys
+    g = GR.new_game(w)
+    GR.start_level(g, w, 2)
+    s = F.Ship.start(alt=1.25)
+
+    def keys(f):
+        if f in (40, 41):
+            return GR.KEY_BOTH | GR.KEY_FIRE
+        return demo_keys(2 * f) if f > 60 else 0
+    return g, s, keys
+
+
+scenario_one_left.quick = True
+scenario_one_left.frames = 400
+
+
+def scenario_skip_level(rad, w):
+    """Quick level 2, its raiders about: Z X C (the quick disc's key) skips the level: the
+    motherships warp out at once, the tally, and level 3."""
+    from phgame import flight_ref as F
+    g = GR.new_game(w)
+    GR.start_level(g, w, 2)
+    s = F.Ship.start(alt=1.25)
+
+    def keys(f):
+        return GR.KEY_BOTH | GR.KEY_REVERSE if f in (120, 121) else 0
+    return g, s, keys
+
+
+scenario_skip_level.quick = True
+scenario_skip_level.frames = 300
+
+
 def battle_setup(w, left=(2, 1, 0)):
     """Level 2 in space: two motherships, their lower apexes both on the ship's beam (0.30 and 0.46
     R along it: the ship hovering at 1.82 R), each SPACE_HP hits from destruction, with left
@@ -1197,7 +1234,7 @@ def shot_events(g: GR.Game, w, before: list, score: int, dead: int) -> set:
                                       scenario_levels, scenario_restore, scenario_fire, scenario_flak,
                                       scenario_bombers, scenario_pods, scenario_baiters, scenario_planet_lost,
                                       scenario_battle, scenario_wrecks, scenario_clean, scenario_hull,
-                                      scenario_smart, scenario_crash])
+                                      scenario_smart, scenario_crash, scenario_one_left, scenario_skip_level])
 def test_scenarios(scenario):
     """The scenarios do what they are for, in the reference."""
     from phgame import flight_ref as F
@@ -1233,6 +1270,8 @@ def test_scenarios(scenario):
         seen |= {("escort", r.state == GR.ESCORT) for r in g.raiders if r.state != GR.FREE}
         seen |= {("white", any(g.white)), ("wrecks", sum(1 for k in g.wreck if k))}
         seen |= {("clunk", bool(g.sounds & 1 << GR.SND_CLUNK))}
+        seen |= {("humans left", sum(h != GR.LOST for h in g.humans), f)} if f in (39, 42) else set()
+        seen |= {("raiders about", f, sum(r.state != GR.FREE for r in g.raiders) > 0)} if f == 119 else set()
         seen |= {("space", s.space, s.alt >= F.SPACE_TOP)} | {("vantage", s.vantage > (1 << 14) * 9 // 10)}
         assert all(m[3] <= GR.MINE_LIFE for m in g.mines) and sum(f[0] == GR.BAITER for f in g.foes) <= 3
     fired = {e for e in seen if e[0] == "shot"}
@@ -1257,6 +1296,13 @@ def test_scenarios(scenario):
         assert g.score >= 1000 and g.lives < GR.LIVES
     elif scenario is scenario_baiters:
         assert {("foe", GR.BAITER), ("sweep", True), ("foe shot", True)} <= seen and g.score >= 150, (g.score, seen)
+    elif scenario is scenario_one_left:
+        before = next(n for e, n, f in (x for x in seen if x[0] == "humans left") if f == 39)
+        assert before > 1 and ("humans left", 1, 42) in seen, seen
+    elif scenario is scenario_skip_level:
+        assert ("raiders about", 119, True) in seen, seen
+        assert {("level", 2, GR.DEPART), ("level", 2, GR.TALLY), ("level", 3, GR.ATTACK)} <= seen, seen
+        assert g.level == 3
     elif scenario is scenario_planet_lost:
         assert {("level", 2, p) for p in (GR.ATTACK, GR.BEAMS, GR.SHATTER, GR.SPACE)} <= seen, seen
         assert {("vantage", True), ("space", 1, True), ("escort", True)} <= seen, seen
@@ -1301,7 +1347,7 @@ def test_scenarios(scenario):
                                       scenario_levels, scenario_restore, scenario_fire, scenario_flak,
                                       scenario_bombers, scenario_pods, scenario_baiters, scenario_planet_lost,
                                       scenario_battle, scenario_wrecks, scenario_clean, scenario_hull,
-                                      scenario_smart, scenario_crash])
+                                      scenario_smart, scenario_crash, scenario_one_left, scenario_skip_level])
 def test_arm_matches_the_reference(tmp_path, capsys, scenario):
     """The ARM's game frame and the reference's, frame by frame: their blocks, and the ship's
     fields a return sets. (No scenario: the game without a ship.)"""
