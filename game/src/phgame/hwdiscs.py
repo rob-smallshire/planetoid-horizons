@@ -158,8 +158,9 @@ def play_aes(out_dirpath: Path = HW_DIRPATH, loops: int = 0, quick: bool = False
     Z X H (H pressed while Z and X are held), attacking, loses every human at once: the
     planet lost, its beams, the break-up and the battle in space.
 
-    It boots to the title screen (LOADER, TITLE): the bar down its right fills as the
-    sprites, HFRAME and the program's parts (PLAY00 on) load; the last part's *RUN starts
+    It boots to the title screen (LOADER, TITLE): the bar down its right fills as the music
+    (its bank, in chunks: the title started as soon as it is in), the sprites (in chunks too),
+    HFRAME and the program's parts (PLAY00 on) load; the last part's *RUN starts
     the ARM, which unpacks the program. Then Planetoid's MODE 7 screens (host/session.asm):
     the keys and the Hall of Fame in turn until SPACE, the game (MODE 2), and at its end the
     Hall of Fame (a name entered for a score in it), and SPACE plays again."""
@@ -172,14 +173,19 @@ def play_aes(out_dirpath: Path = HW_DIRPATH, loops: int = 0, quick: bool = False
     sprites = sprite_files()
     music = music_file(out_dirpath / "music")
     hframe = DiscFile("HFRAME", h.data, h.io_load, h.io_load)
-    steps = ([(f"SRLOAD MUSIC 8000 {MUSIC_BANK}", len(music.data))]
-             + [(c.lstrip("*"), len(f.data)) for c, f in zip(sprite_loads(), sprites)]
-             + [("RUN HFRAME", len(hframe.data))]
-             + [(f"LOAD {p.name}", len(p.data)) for p in parts[:-1]]
-             + [(f"RUN {parts[-1].name}", len(parts[-1].data))])
+    music_chunks, music_steps = bank_chunks(music, "MUSIC", MUSIC_BANK)
+    sprite_chunks, sprite_steps = [], []
+    for f, (_, bank) in zip(sprites, sprite_names()):
+        chunks, steps = bank_chunks(f, f"SPRITE{bank}", bank)
+        sprite_chunks += chunks
+        sprite_steps += steps
+    steps = (music_steps + [(STEP_MUSIC, 0)] + sprite_steps
+             + [(step_command("RUN HFRAME"), len(hframe.data))]
+             + [(step_command(f"LOAD {p.name}"), len(p.data)) for p in parts[:-1]]
+             + [(step_command(f"RUN {parts[-1].name}"), len(parts[-1].data))])
     return make_adl(out_dirpath / filename,
                     [boot_file("*RUN LOADER"), title_loader(out_dirpath, h, steps), title_file(),
-                     hframe, music, *sprites, *parts],
+                     hframe, *music_chunks, *sprite_chunks, *parts],
                     title="PLAY AES", boot_option=BOOT_EXEC)
 
 
@@ -208,22 +214,51 @@ def title_file() -> DiscFile:
     return DiscFile("TITLE", mode1_bytes(render()), 0xFFFF3000, 0xFFFF3000)
 
 
-def title_loader(out_dirpath: Path, hframe: hostbuild.HostBinary, steps: list[tuple[str, int]]) -> DiscFile:
-    """LOADER (host/loader.asm), its table of steps appended: (a star command, the bytes it
-    loads). Before each command the bar is filled in proportion to the bytes the commands
-    before it load; before the last (which never returns: it starts the ARM), filled."""
+CHUNK_BUFFER = 0x0E00           # where the loader *LOADs a bank's chunks (host/loader.asm BUFFER)
+CHUNK_BYTES = 0x1D00            # a chunk's most: from BUFFER, short of the loader
+STEP_COMMAND, STEP_COPY, STEP_MUSIC = b"\x00", b"\x01", b"\x02"   # the loader's steps' kinds
+
+
+def step_command(command: str) -> bytes:
+    """A loader step: a star command (without its star)."""
+    return STEP_COMMAND + command.encode("ascii") + b"\r"
+
+
+def bank_chunks(f: DiscFile, stem: str, bank: int) -> tuple[list[DiscFile], list[tuple[bytes, int]]]:
+    """A sideways RAM bank's file (for &8000) as chunks of CHUNK_BYTES at most, each loaded to
+    CHUNK_BUFFER (the stem and its number: MUSIC0, MUSIC1), and the loader's steps: each chunk
+    *LOADed then copied into its place in the bank, a whole number of pages (*SRLOAD, a byte at
+    a time, is eight times slower)."""
+    assert len(f.data) <= 0x4000 and CHUNK_BYTES % 256 == 0
+    files, steps = [], []
+    for k, offset in enumerate(range(0, len(f.data), CHUNK_BYTES)):
+        data = f.data[offset:offset + CHUNK_BYTES]
+        name = f"{stem}{k}"
+        files.append(DiscFile(name, data, 0xFFFF0000 | CHUNK_BUFFER, 0xFFFF0000 | CHUNK_BUFFER))
+        steps += [(step_command(f"LOAD {name}"), len(data)),
+                  (STEP_COPY + bytes([bank, 0x80 + offset // 256, -(-len(data) // 256)]), 0)]
+    return files, steps
+
+
+def title_loader(out_dirpath: Path, hframe: hostbuild.HostBinary, steps: list[tuple[bytes, int]]) -> DiscFile:
+    """LOADER (host/loader.asm), its table of steps appended: (a step, the bytes it loads): a
+    star command (step_command), a chunk's copy into its bank (bank_chunks) or the music
+    started (STEP_MUSIC). Before each step the bar is filled in proportion to the bytes the
+    steps before it load; before the last (which never returns: it starts the ARM), filled."""
     from .title import BAR, BAR_FILL_BYTES, BAR_FILL_ROWS
     xb0, xb1 = BAR_FILL_BYTES
     assert xb1 == xb0 + 1                         # (loader.asm fills two bytes a row)
     y = BAR[3] - 2                                # the bottom row of the fill
     fill_start = 0x3000 + (y // 8) * 640 + xb0 * 8 + y % 8
     l = hostbuild.build(GAME_DIRPATH / "host" / "loader.asm", out_dirpath / "host", "loader.bin",
-                        defines={"FILL_START": fill_start, "HFRAME_END": hframe.symbols["bufs_end"]})
+                        defines={"FILL_START": fill_start, "HFRAME_END": hframe.symbols["bufs_end"],
+                                 "MUSIC_BANK": MUSIC_BANK, "BUFFER": CHUNK_BUFFER})
+    assert CHUNK_BUFFER + CHUNK_BYTES <= l.load_address & 0xFFFF     # (HFRAME, over it, loads after)
     total = sum(n for _, n in steps)
     table, done = bytearray(), 0
-    for k, (command, n) in enumerate(steps):
+    for k, (step, n) in enumerate(steps):
         rows = BAR_FILL_ROWS if k == len(steps) - 1 else round(BAR_FILL_ROWS * done / total)
-        table += bytes([rows]) + command.encode("ascii") + b"\r"
+        table += bytes([rows]) + step
         done += n
     table.append(0xFF)
     data = l.data + bytes(table)
@@ -252,8 +287,8 @@ def music_file(out_dirpath: Path) -> DiscFile:
     """MUSIC: the music bank (phgame.m5.bank): the Music 5000 player and the score's pieces,
     compiled from game/data/score (phgame.m5.score; the composer's labs/score, pinned): 0 the
     title, 1 flight's (none: score.silence), 2 the battle's; and the motherships' throb
-    (music_throb) and the carrier whine (music_whine). *SRLOADed first, into MUSIC_BANK;
-    HFRAME's install starts the title."""
+    (music_throb) and the carrier whine (music_whine). Loaded first, into MUSIC_BANK (in
+    chunks: bank_chunks), and the title started by the loader; HFRAME's install takes it over."""
     from .m5 import bank, music5000, score
     pieces = [score.silence(name) if name == "flight" else score.compile_piece(name) for name in MUSIC_PIECES]
     b = bank.build(out_dirpath, pieces, throb=music_throb(), whine=music_whine())

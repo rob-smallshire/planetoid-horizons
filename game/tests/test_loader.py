@@ -16,13 +16,26 @@ from phgame.title import BAR, BAR_FILL_BYTES, BAR_FILL_ROWS, mode1_bytes, render
 ADFS_DIRECTORY_ENTRIES = 47     # an old-map ADFS directory's room
 
 
+MUSIC_SOON = 3.0                # seconds from the title shown to the music's first tick
+
+
+def loader_symbols(dirpath):
+    """LOADER's labels (the build's defines don't move them)."""
+    from phgame import hostbuild
+    from phgame.hwdiscs import CHUNK_BUFFER, GAME_DIRPATH, MUSIC_BANK
+    return hostbuild.build(GAME_DIRPATH / "host" / "loader.asm", dirpath, "loader.bin",
+                           defines={"FILL_START": 0, "HFRAME_END": 0, "MUSIC_BANK": MUSIC_BANK,
+                                    "BUFFER": CHUNK_BUFFER}).symbols
+
+
 def catalogue(disc_filepath):
     with ADFS.from_file(str(disc_filepath), read_only=True) as adfs:
         return adfs.boot_option, {e.name: (e.stat(), e.read_bytes()) for e in adfs.root}
 
 
 def test_the_parts_tile_the_program(play_disc):
-    from phgame.hwdiscs import GAME_DIRPATH, PROGRAM_PARTS
+    from phgame.hwdiscs import (CHUNK_BUFFER, GAME_DIRPATH, MUSIC_BANK, PROGRAM_PARTS, music_file, sprite_files,
+                                sprite_names)
     from phgame.live import build_live
     from phgame.packing import packed_program
     disc_filepath = play_disc.filepath                  # (conftest: built once a session)
@@ -46,20 +59,48 @@ def test_the_parts_tile_the_program(play_disc):
     assert files[parts[-1]][0].exec_address == a.entry
     title, loader = files["TITLE"], files["LOADER"]
     assert title[1] == mode1_bytes(render()) and title[0].load_address == 0xFFFF3000
-    assert loader[0].load_address == loader[0].exec_address == 0xFFFF2D00
-    assert 0x2D00 + len(loader[1]) <= 0x3000
-    assert (files["HFRAME"][0].load_address & 0xFFFF) + len(files["HFRAME"][1]) + 2 <= 0x2D00  # (+ oldwrch)
+    assert loader[0].load_address == loader[0].exec_address == 0xFFFF2C00
+    assert 0x2C00 + len(loader[1]) <= 0x3000
+    assert (files["HFRAME"][0].load_address & 0xFFFF) + len(files["HFRAME"][1]) + 2 <= 0x2C00  # (+ oldwrch)
     table = loader[1][loader[1].index(b"LOAD TITLE FFFF3000\r") + 20:]   # (after the code)
-    rows, commands = [], []
+    rows, steps = [], []
     while table[0] != 0xFF:
-        end = table.index(b"\r", 1)                   # (the rows' byte may be 13 itself)
         rows.append(table[0])
-        commands.append(table[1:end].decode("ascii"))
-        table = table[end + 1:]
+        if table[1] == 0:                             # a command
+            end = table.index(b"\r", 2)
+            steps.append(table[2:end].decode("ascii"))
+            table = table[end + 1:]
+        elif table[1] == 1:                           # a copy: bank, page, pages
+            steps.append(tuple(table[2:5]))
+            table = table[5:]
+        else:
+            assert table[1] == 2                      # the music started
+            steps.append("music")
+            table = table[2:]
     assert table == b"\xff"
     assert rows[0] == 0 and rows == sorted(rows) and rows[-1] == BAR_FILL_ROWS > rows[-2]
-    assert commands == ["SRLOAD MUSIC 8000 6", "SRLOAD SPRITES 8000 4", "SRLOAD SPRITE5 8000 5", "RUN HFRAME",
-                        *(f"LOAD {n}" for n in parts[:-1]), f"RUN {parts[-1]}"]
+    # the banks in chunks, each *LOADed to the buffer and copied into its place: the music's
+    # first, then the title started, then the sprites'
+    banks, music_at = {}, steps.index("music")
+    for k, step in enumerate(steps[:steps.index("RUN HFRAME")]):
+        if step == "music":
+            continue
+        if isinstance(step, tuple):
+            bank, page, pages = step
+            name = steps[k - 1][len("LOAD "):]
+            st, data = files[name]
+            assert st.load_address == 0xFFFF0000 | CHUNK_BUFFER and -(-len(data) // 256) == pages
+            assert CHUNK_BUFFER + pages * 256 <= 0x2C00 and 0x80 <= page and page + pages <= 0xC0
+            assert (bank == MUSIC_BANK) == (k < music_at)
+            banks.setdefault(bank, bytearray()).extend(data)
+            assert len(banks[bank]) == (page - 0x80) * 256 + len(data)   # (in order, tiling it)
+        else:
+            assert step.startswith("LOAD ") and isinstance(steps[k + 1], tuple)
+    assert bytes(banks.pop(MUSIC_BANK)) == music_file(dirpath / "music-again").data
+    assert {b: bytes(d) for b, d in banks.items()} == {
+        bank: f.data for f, (_, bank) in zip(sprite_files(), sprite_names())}
+    assert not any(n.startswith("SRLOAD") for n in steps if isinstance(n, str))
+    assert steps[steps.index("RUN HFRAME"):] == ["RUN HFRAME", *(f"LOAD {n}" for n in parts[:-1]), f"RUN {parts[-1]}"]
 
 
 def bar_rows(screen: bytes) -> list[int]:
@@ -89,11 +130,10 @@ def test_the_title_while_the_game_loads(play_disc, capsys):
     to the keys screen."""
     from phgame import hostbuild
     from phgame.emu import Machine
-    from phgame.hwdiscs import GAME_DIRPATH
+    from phgame.hwdiscs import GAME_DIRPATH, sprite_files, sprite_names
     disc_filepath = play_disc.filepath                  # (conftest: built once a session)
     dirpath = disc_filepath.parent
-    l = hostbuild.build(GAME_DIRPATH / "host" / "loader.asm", dirpath / "l2", "loader.bin",
-                        defines={"FILL_START": 0, "HFRAME_END": 0})
+    l = loader_symbols(dirpath / "l2")
     h = hostbuild.build(GAME_DIRPATH / "host" / "hframe.asm", dirpath / "h2", "hframe.bin")
     want = outside_the_bar(mode1_bytes(render()))
     with Machine(disc_filepath) as m:
@@ -101,9 +141,9 @@ def test_the_title_while_the_game_loads(play_disc, capsys):
         m.boot()
         c0 = m.bbc.debugger.cycle_count
         m.shift_break()
-        m.bbc.debugger.run_to(l.symbols["v2"], timeout=600)          # the title loaded, not yet shown
+        m.bbc.debugger.run_to(l["v2"], timeout=600)          # the title loaded, not yet shown
         loading = list(m.bbc.video_ula.state.palette)
-        m.bbc.debugger.run_to(l.symbols["next"], timeout=600)        # and shown
+        m.bbc.debugger.run_to(l["next"], timeout=600)        # and shown
         t_title = (m.bbc.debugger.cycle_count - c0) / hz
         palette = list(m.bbc.video_ula.state.palette)
         m.bbc.debugger.ensure_running()
@@ -120,6 +160,8 @@ def test_the_title_while_the_game_loads(play_disc, capsys):
             assert (m.bbc.debugger.cycle_count - c0) / hz < 150
         t_mode7 = (m.bbc.debugger.cycle_count - c0) / hz
         assert m.host_peek(0x355, 1)[0] == 7                         # the session's keys screen
+        for f, (_, bank) in zip(sprite_files(), sprite_names()):      # the sprites in their banks
+            assert bytes(m.bbc.memory.region(f"bank_{bank}").peek[0x8000:0x8000 + len(f.data)]) == f.data, bank
         assert filled == BAR_FILL_ROWS                               # full while the ARM unpacked
         m.run_until(lambda: False, 0.2)                              # (SPACE seen up first)
         m.bbc.keyboard.key_down(" ")                                 # SPACE: the game
@@ -143,8 +185,9 @@ def test_the_title_while_the_game_loads(play_disc, capsys):
 @pytest.mark.emulator
 @pytest.mark.skipif(not os.environ.get("BEEBIUM_AES_SERVER"), reason="BEEBIUM_AES_SERVER not set")
 def test_the_title_music_while_the_game_loads(play_disc):
-    """The music bank *SRLOADed first, HFRAME's install starts the title piece on the Music 5000
-    (the preset fits one): while the ARM's program still loads (MODE 1, the bar not yet full),
+    """The music bank loaded first (in chunks), the loader starts the title piece on the Music
+    5000 (the preset fits one) within MUSIC_SOON seconds of the title shown, ticking it; HFRAME's
+    install takes it over: while the ARM's program still loads (MODE 1, the bar not yet full),
     the board sounds (its field of the audio stream, both sides), and the vsync event has ticked
     the player every vsync (none lost to the loads: 50 a second of emulated time)."""
     import struct
@@ -158,7 +201,14 @@ def test_the_title_music_while_the_game_loads(play_disc):
         hz = m.bbc.system.clock_speed_hz or 2_000_000
         m.boot()
         m.shift_break()
-        m.bbc.debugger.run_to(h.symbols["music_event"], timeout=600)      # the first tick
+        l = loader_symbols(dirpath / "l3")
+        m.bbc.debugger.run_to(l["next"], timeout=600)                     # the title shown
+        c_title = m.bbc.debugger.cycle_count
+        m.bbc.debugger.ensure_running()
+        m.bbc.debugger.run_to(l["tick"], timeout=600)                     # the loader's first tick
+        assert (m.bbc.debugger.cycle_count - c_title) / hz < MUSIC_SOON
+        m.bbc.debugger.ensure_running()
+        m.bbc.debugger.run_to(h.symbols["music_event"], timeout=600)      # HFRAME's
         c0, t0 = m.bbc.debugger.cycle_count, ticks()
         m.bbc.system.set_speed_multiplier(1.0)                           # (audio streams in real time)
         m.bbc.debugger.ensure_running()

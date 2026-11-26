@@ -4,7 +4,10 @@
 \
 \ music_install (from install, at HFRAME's *RUN): if the music bank is there (its mark), the
 \ board cleared, its waves written and the title (piece 0) started; the vsync event hooked and
-\ enabled. Without the bank (the discs with no music), nothing.
+\ enabled. On the play discs the loader started the title already (host/loader.asm), its own
+\ handler ticking it: the bank's host bytes (M5_HOST) say so and hold the vector that handler
+\ chained to, so the vsync event is taken over, the title playing on. Without the bank (the
+\ discs with no music), nothing.
 \
 \ music_event (EVNTV; the MOS calls it with interrupts off): at each vsync, the bank paged in
 \ (ROMSEL and its copy at &F4 saved), a tick, or a piece the game asked for (music_request)
@@ -30,18 +33,30 @@ M5_SILENCE = &8006
 M5_PLAY   = &8009
 M5_MARK   = &800C       \ its mark (phgame.m5.bank.MARK)
 M5_WHINE  = &8013       \ the whine's carrier, 3 bytes (phgame.m5.bank)
+M5_HOST   = &8016       \ playing (the loader started it), EVNTV as it was (host/loader.asm)
 M5_ZP     = &50         \ its zero page, 4 bytes (phgame.m5.bank.M5_ZP), borrowed
 MUSIC_STOP = &FE
 
 .music_install
         LDA EVNTV+1 : CMP #HI(music_event) : BNE mi1     \ already? (a second *RUN)
-        LDA EVNTV : CMP #LO(music_event) : BEQ mi4
+        LDA EVNTV : CMP #LO(music_event) : BNE mi1
+        RTS
 .mi1    LDA M_ROMSEL_COPY : PHA
         LDA #MUSIC_BANK : STA M_ROMSEL_COPY : STA M_ROMSEL
         LDX #3
 .mi2    LDA M5_MARK,X : CMP m5_mark,X : BNE mi3
         DEX : BPL mi2
-        LDA M_JIM_COPY : PHA
+        LDA M5_HOST : BEQ mi5                            \ already playing? (the loader's)
+        LDA M5_HOST + 1 : STA oldevnt                    \ the ticks taken over: its vector's
+        LDA M5_HOST + 2 : STA oldevnt + 1                \ chained to, the title playing on
+        LDA #1 : STA music_playing
+        PLA : STA M_ROMSEL_COPY : STA M_ROMSEL
+        SEI
+        LDA #LO(music_event) : STA EVNTV
+        LDA #HI(music_event) : STA EVNTV+1
+        CLI
+        RTS                                              \ (the vsync event on already)
+.mi5    LDA M_JIM_COPY : PHA
         JSR m5_zp_save
         LDX #0 : JSR M5_START                            \ the title
         JSR m5_zp_restore

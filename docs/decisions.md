@@ -2,6 +2,27 @@
 
 A log of decisions taken, newest first, with the evidence behind them.
 
+## 2026-11-26: the banks loaded in chunks, the title music from the loader
+
+* **The music came 35 s after the picture** (Beebium): `*SRLOAD` reads a byte at a time, about
+  1.1 KB/s (MUSIC 9.3 s, SPRITES 14.0 s, SPRITE5 11.2 s), against `*LOAD`'s 8 KB/s, and HFRAME,
+  which started the title, ran after all three. `*SRLOAD ... Q` would buffer in PAGE to HIMEM,
+  over the loader. None of it crosses the Tube: the banks load to the host's memory.
+* **Chunks:** each bank's file is cut into files of &1D00 bytes at most (MUSIC0-1, SPRITE40-2,
+  SPRITE50-1: phgame.hwdiscs.bank_chunks), each `*LOAD`ed to &0E00 (its load address) and
+  copied into its place by the loader, ROMSEL and its copy at &F4 set (a tick, paging the
+  music in, puts the bank back). The buffer is HFRAME's place, so all of it before `*RUN HFRAME`.
+* **The loader starts the title** as soon as the music bank is in (a step of its own: the
+  table's steps are now a star command, a copy, or the music), with a vsync handler of its own
+  ticking it as host/music.asm does. The bank's host bytes (&8016: 1, and EVNTV as it was) tell
+  HFRAME's music_install to take the event over without starting the title again.
+* **LOADER at &2C00** (906 bytes with its table; HFRAME ends at &2B98).
+* **Timings** (Beebium, from Shift-Break): the picture at 5.5 s, the music's first tick 7.2 s
+  (was about 40 s), HFRAME 13.0 s (was 40.0), the keys screen 46 s (was about 73).
+* **Tests:** the chunks tile each bank and are copied in order, the music's first, then the
+  music started, then the sprites'; no `*SRLOAD`; in Beebium the sprite banks hold the sprite
+  files, and the loader's first tick comes within 3 s of the picture.
+
 ## 2026-11-25: the title's byline, raiders and layout
 
 Above the title, "Smallshire’s" in yellow Lobster (SIL Open Font License; game/data/fonts),

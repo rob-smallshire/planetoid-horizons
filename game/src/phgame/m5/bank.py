@@ -14,6 +14,8 @@ RAM (host/music.asm) needs nothing else of it:
     &8010  m5_sting   X = a stinger's number: the music cut (CUT_TICKS: fading out, then it)
     &8013  m5_whine   3 bytes: the nearest carrier's closeness, height and side (host/music.asm
                       sets them before each tick), for the whine
+    &8016  m5_host    3 bytes: the loader's (host/loader.asm): 1 once it started the title, and
+                      EVNTV as it was, so HFRAME's music_install takes the ticks over
 
 A piece is parts (score.Compiled): an intro and a looped body, or one part; or sections, each
 played once and followed by another of them at random (never the same twice running). A part
@@ -42,6 +44,7 @@ M5_ZP = 0x50
 ENTRIES = {"m5_start": 0x8000, "m5_tick": 0x8003, "m5_silence": 0x8006, "m5_play": 0x8009,
            "m5_sting": 0x8010}
 WHINE_AT = 0x8013                   # the whine's carrier: closeness, height, side (the host's, each tick)
+HOST_AT = 0x8016                    # the loader's: playing, and EVNTV as it was (host/loader.asm, music.asm)
 MARK = "M5PH"                       # at &800C: the bank is the music's (host/music.asm)
 NEXT_END, NEXT_RANDOM, NEXT_RESUME = 0xFF, 0xFE, 0xFD     # a part's following one, but an index
 CUT_TICKS = 4                       # a stinger's cut: 3 ticks fading out, then it
@@ -242,6 +245,7 @@ def bank_source(parts: list[Part], first: list[int], resume: int, throb: Throb |
         f'    EQUS "{MARK}"                \\ the mark (&800C: host/music.asm checks it)',
         "    JMP m5_sting                \\ (&8010)",
         ".m5_whine EQUB 0, 0, 0          \\ (&8013) the whine's carrier: closeness, height, side",
+        ".m5_host EQUB 0, 0, 0           \\ (&8016) the loader's: playing, EVNTV as it was",
         ".m5_start                       \\ X = a piece: the board cleared, its waves, the piece",
         "    LDA #0 : STA m5_cut",
         "    LDA m5_first,X : TAX",
@@ -436,7 +440,7 @@ def build(out_dirpath: Path, pieces, stingers=(), resume: str | None = None,
     top_filepath = out_dirpath / "mbank.asm"
     top_filepath.write_text(bank_source(parts, first, resume_number, throb, whine))
     binary = hostbuild.build(top_filepath, out_dirpath, "MUSIC")
-    assert binary.symbols["bank_start"] == min(ENTRIES.values()) and binary.symbols["m5_whine"] == WHINE_AT
+    assert binary.symbols["bank_start"] == min(ENTRIES.values()) and binary.symbols["m5_whine"] == WHINE_AT and binary.symbols["m5_host"] == HOST_AT
     return binary
 
 

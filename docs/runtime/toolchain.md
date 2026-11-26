@@ -119,10 +119,12 @@ Gotek and pressing Shift-Break. The test suite boots each disc the same way
 in Beebium.
 
 The play discs load behind a title screen. `!BOOT` is `*RUN LOADER`
-(`host/loader.asm`, at &2D00; HFRAME at &1600): MODE 1 with every colour black, `*LOAD TITLE`
+(`host/loader.asm`, at &2C00; HFRAME at &1600): MODE 1 with every colour black, `*LOAD TITLE`
 (the picture, `phgame.title`, to &3000), the palette set, then its table of
-commands, each through OSCLI, filling the bar on the right before each in
-proportion to the bytes loaded: `*SRLOAD` the sprites, `*RUN HFRAME`,
+steps, filling the bar on the right before each in proportion to the bytes
+loaded: the music's bank and the sprites' in chunks (`*LOAD` each to &0E00,
+then copied into its bank: `*SRLOAD` is eight times slower), the title music
+started as soon as its bank is in, `*RUN HFRAME`,
 `*LOAD PLAY00` to `PLAY18` (the packed ARM program in parts, each to its
 own address in the ARM's memory), and, with the bar full, `*RUN PLAY19`,
 which starts the ARM. The picture stays while the ARM unpacks the program

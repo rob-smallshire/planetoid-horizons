@@ -145,6 +145,8 @@ its MIT notice and credited. In outline:
 - **The load:** the loader *SRLOADs MUSIC (bank 6) first, then the sprites (banks 4 and 5), so
   no tick ever pages a bank under an *SRLOAD; *RUN HFRAME then starts the title (if the bank's
   mark, "M5PH" at &800C, is there) and hooks the vsync event; the ARM's program loads under it.
+  (Since 2026-11-26 the banks load in chunks, and the loader itself starts the title as soon as
+  the music's bank is in, HFRAME taking the ticks over: see the "As built" entry below.)
   The tick misses no vsync through the load (50 a second of emulated time).
 - **Borrowed zero page:** the player's four bytes at &50 are saved and put back at the install
   and at every tick, as are ROMSEL (and &F4) and JIM's page (and &EE). Left changed, the Tube's
@@ -205,3 +207,9 @@ its MIT notice and credited. In outline:
   back to E minor; it loops to entry 2, so the 2-bar intro plays once. 2679 bytes encoded (697
   before). No new notation: the order's transposed combined entries (C,M2+2) transpose every
   pattern in the entry, the sketch's and the game's parsers giving the same notes.
+- **The title from the loader** (2026-11-26). *SRLOAD was the wait: about 1.1 KB/s, three banks
+  before HFRAME, so the title began some 35 s after the picture. The banks now come in chunks
+  (*LOAD to &0E00, copied in by the loader), the music's first; the loader then starts the title
+  (m5_start) and ticks it from a vsync handler of its own, and HFRAME's music_install, finding
+  the bank's host bytes set (&8016: playing, EVNTV as it was), takes the event over without a
+  restart. The first tick is now 1.7 s after the picture.
