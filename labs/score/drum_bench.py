@@ -13,6 +13,18 @@ Ways tried, beyond one channel with a pitch envelope:
 - the modulate bit (experimental; as Beebium models it, unverified on a
   real board): a noise channel switching the next channel between two
   settings at audio rate, sample by sample: a truer hiss.
+
+The board, as Beebium models it from the schematic (beebium-music-5000; not
+yet checked against a recording of a real board):
+- the retrigger: hold the frequency at &FFFFFF (the phase held; byte 127
+  played, so drum waves end in a silent byte); write the amplitude; write
+  the frequency LOW, then HIGH, then MIDDLE (any other order can leave the
+  phase near the top and lose the hit); more than a sample later, amplitude
+  0, latched at the end of the first full pass: a one-shot.
+- modulate (control bit 5) switches all of column r+1's register reads to
+  the alternate bank while r's wave sample is positive (or r wrapped), each
+  sample. Use modulators in columns 0-6 and 8-14 only: 7 and 15 pair
+  differently between emulators.
 """
 
 from __future__ import annotations
