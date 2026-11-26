@@ -57,7 +57,12 @@ Ages count ticks from the note's start: tick 0 is the note-on tick.
     1. with the frequency already at &FFFFFF (the phase held), write the
        amplitude;
     2. write the frequency's **low byte first** (bit 0 clear), then the
-       middle, then the high byte;
+       **high**, then the middle. With low and high in, the frequency is at
+       least &00FF00, so from the hold the next sample always wraps to the
+       wave's start with the hit's level latched. (Middle before high, a
+       sample falling between leaves the phase near the top, several samples
+       from wrapping: the amplitude 0 then latches first and the hit is lost,
+       every other hat in Beebium.)
     3. wait at least one sample (about 60 cycles), then write amplitude 0.
        Every wrap latches the pending amplitude: a 0 landing before the
        first wrap after the release would silence the hit.

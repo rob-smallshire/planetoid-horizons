@@ -17,8 +17,8 @@ amplitude steps a tick; vibrato) and, all optional:
   or below c4 plays it faster or slower), retriggered (the phase from 0, the
   amplitude latched at once) and its amplitude 0 just after, so the pass's
   end latches silence. On the board: with the frequency at &FFFFFF, write
-  the amplitude, then the frequency low byte first, then middle, high; then
-  amplitude 0. The wave's last byte must be silent (the hold plays it).
+  the amplitude, then the frequency low byte, then high, then middle; a
+  sample later, amplitude 0. The wave's last byte must be silent (the hold plays it).
 
 Everything is per 50 Hz tick, as the player runs; each tick's registers go
 to a model of the board (the log DAC, amplitude changes at a wave's wrap,
