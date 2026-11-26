@@ -188,7 +188,7 @@ def parse_voice_spec(term: str) -> VoiceSpec:
         elif option[0] in "+-" and option[1:].isdigit():
             spec.transpose = int(option)
         elif option[0] == "v":
-            spec.quieter_db = -float(option[1:])
+            spec.quieter_db = float(option[1:])        # v-10: 10 dB quieter
         elif option[0] == "k":
             spec.detune = int(option[1:])
         elif option[0] == "p":

@@ -50,15 +50,17 @@ Ages count ticks from the note's start: tick 0 is the note-on tick.
   - At note-on, play the wave at `2^((note - 60) / 12) / S` Hz, so one pass
     lasts S seconds at c4. The score plays these at c4.
   - Use the note's level: FULL less the note's quieter, less the conductor's.
-  - Then, in the same tick, write amplitude 0, so the pass's end latches
-    silence.
+  - Then, a sample or more later in the same tick, write amplitude 0, so
+    the pass's end latches silence.
   - The board's retrigger, which beebium-music-5000 checked against its model
     of the board traced from the schematic:
     1. with the frequency already at &FFFFFF (the phase held), write the
        amplitude;
     2. write the frequency's **low byte first** (bit 0 clear), then the
        middle, then the high byte;
-    3. write amplitude 0.
+    3. wait at least one sample (about 60 cycles), then write amplitude 0.
+       Every wrap latches the pending amplitude: a 0 landing before the
+       first wrap after the release would silence the hit.
 
     Writing the low byte last misfires about one hit in three. Between hits,
     leave the frequency at &FFFFFF. Byte 127 of every drum wave is silent,

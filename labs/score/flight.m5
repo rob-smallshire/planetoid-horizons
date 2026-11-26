@@ -16,7 +16,7 @@
 # Rendered through the extended voice: python3 labs/score/m5flight.py flight
 
 piece flight: tempo=132 steps=12 time=4/4 level=-2
-voices: kick(fixed) clap(fixed) hat(fixed) fx(fixed) bass tail=clap(+12 >1 @tail) pluck pluckE=pluck(>9 v-10 pR1) lead lead2=lead(k3 v-5 pR2) leadE=lead(>9 v-12 pL1) pad1 pad2 pad3 orch orch2=orch(-12 v-6)
+voices: kick(fixed) clap(fixed) hat(fixed) fx(fixed) bass tail=clap(+12 >1 @tail) pluck pluckE=pluck(>9 v0 pR1) lead lead2=lead(k3 v0 pR2) leadE=lead(>9 v0 pL1) pad1 pad2 pad3 orch orch2=orch(-12 v0)
 
 # The intro: Am, the bass alone, then the hats, the kick, the arpeggio.
 
