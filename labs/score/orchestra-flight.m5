@@ -1,0 +1,35 @@
+# The flight's orchestra: bank 7's own 14 waves and the instruments made
+# of them, written by fit.py from its fits (labs/out/score/sounds/*.json):
+# each sound fitted to the reference track's or a clean target's, its
+# waves pooled and clustered to the board's 14. Edit by hand after; read
+# by m5flight.py (the extended keys: waves, pitch, glide, pump).
+
+wave thump: bytes 80becdd5dce1e4e8ebeef0f2f3f4f6f7f8f9fafbfbfcfdfdfefefefffffffffffffffefefefdfdfcfcfbfafaf9f8f7f6f5f4f3f1f0efece9e7e4e1ddd7d2c8b980394852575d616467696c6f7071737475767778797a7a7b7c7c7d7d7e7e7e7f7f7f7f7f7f7f7e7e7e7d7d7c7b7b7a79787776747372706e6b6864615c554d3e
+wave hiss: bytes 7a70f3d579513775ed785bb251d6eefc6be2e86a7ffd6967f8d53ef17dea5f79e4fb72e069eeec71f4e4e7f452f0f779f65b3676e96af76ccf59dc7374efefd1fa72f674fddfdbfdf2f27c607a7372f6776922f6fdea72c7ea7ce660d7e5e5b9cc731b7735c3f15b7ebd72ee5c5ef95b63633579c8fad0eefcf5eef3f46f3463
+wave bass0: bytes 80e5f3f9fcfefffffffefefdfcfcfbfafaf9f9f9f8f8f7f7f7f6f6f5f5f4f4f4f3f3f2f2f2f1f1f0f0efeeeeedecebeaeae9e8e7e7e6e5e4e4e3e1e0ded9d3c5804553595e60616364646566676768696a6a6b6c6d6e6e6f7070717172727273737474747575767677777778787979797a7a7b7c7c7d7e7e7f7f7f7e7c797365
+wave bass1: bytes 80d1e0e7edf1f3f5f7f9fafbfcfdfefefffffffffffffffefefefdfdfcfcfbfbfafaf9f8f8f7f6f6f5f5f4f3f3f2f1f1f0efedeceae8e7e5e3e1dedad5d0c7b880384750555a5e61636567686a6c6d6f7071717273737475757676777878797a7a7b7b7c7c7d7d7e7e7e7f7f7f7f7f7f7f7e7e7d7c7b7a79777573716d676051
+wave bass2: bytes 80c3d2dbe1e5e9eceff1f3f4f5f6f8f9fafafbfcfdfdfefefefffffffffffffffffefefefdfdfcfcfbfafaf9f8f7f6f5f4f3f2f1f0eeebe9e6e4e1ddd7d2c8b980394852575d616466696b6e707172737475767778797a7a7b7c7c7d7d7e7e7e7f7f7f7f7f7f7f7f7e7e7e7d7d7c7b7a7a797876757473716f6c6965615b5243
+wave lead0: bytes 80f2fdfffcf8f8fafaf9f7f7f7f7f6f5f4f5f5f4f3f2f2f2f2f1f0f0f0f0eeedececebeae8e7e7e7e6e4e3e2e2e1e0dddcdcdad7d4d3d2d1cec8c4c3c1b9ab9500152b39414344484e51525354575a5c5c5d60616262636466676767686a6b6c6c6d6e7070707071727272727374757574757677777777797a7a78787c7f7d72
+wave lead1: bytes 80f2fdfffcf9f8fafaf9f7f7f7f7f6f5f5f5f5f4f3f2f2f2f2f1f0f0f0f0eeedececebeae8e7e7e7e6e4e3e2e2e1e0dddcdcdad7d5d3d2d1cec8c4c3c1b9ab9580152b39414344484e51525355575a5c5c5d60616262636466676767686a6b6c6c6d6e7070707071727272727374757575757677777777797a7a78797c7f7d72
+wave lead2: bytes 80f0fbfffefcfbfbfbfaf9f8f8f8f7f6f6f6f6f5f4f4f3f3f3f2f1f1f1f0f0eeeeedecebeae9e8e8e7e5e4e4e3e2e1dfdedddbd8d6d4d3d2cfcac6c4c1b9af9d801d2f394144464a4f52535456585b5d5e5f616263646465676868696a6b6c6d6e6e7070717171727373737474757676767677787878797a7b7b7b7c7e7f7b70
+wave orch0: bytes 80eaf7fefffbf4e7cc44545027d0e1e6e8e5dfd1b91016b2c9d5dbdededbd7d4d4d6d9dcdedcd8d2c7b9acb0bec9d2d5d6d4d0c4b5a2a3b7c8d3dbdfe0ded7c98049575e605f5b534837232235445054565552493e302c394752585c5e5c59565454575b5e5e5b554932969039515f6568666150a7d0d4c44c67747b7f7e776a
+wave pad0: bytes 80f2fdfffcf9f8fafaf9f8f7f8f8f7f6f5f6f6f5f4f4f4f4f3f3f2f2f2f1f1f0f0f0efeeedecececebe9e8e8e8e7e6e4e4e4e3e2e1e0e0dfdedbd8d8d9d8d4c8804854585958585b5e5f60606162636464646667686868696b6c6c6c6d6e6f707070717172727273737474747475767675767778787778797a7a78797c7f7d72
+wave pluck0: bytes 80effafffffdfdfcfcfbfaf9f9f9f8f8f7f7f7f6f5f5f4f4f4f3f2f2f2f1f0f0efefeeedebeaeae9e8e6e5e5e4e3e2e0dfdedcdad8d6d4d3d0ccc9c6c2bcb2a28022323c4246494c50535456585a5c5e5f6062636465656668696a6a6b6d6e6f6f7070717272727374747475757677777778787979797a7b7c7c7d7d7f7f7a6f
+wave pluck1: bytes 80d1e0e7edf1f3f6f8f9fbfcfdfdfefefffffffffffffefefdfdfcfcfbfafaf9f8f8f7f6f5f4f4f3f2f1f0f0eeedebeae8e6e5e3e2e0dedbd8d5d2cfc9c3baac802c3a43494f5255585b5e6062636566686a6b6d6e707071727374747576777878797a7a7b7c7c7d7d7e7e7f7f7f7f7f7f7e7e7d7d7c7b79787673716d676051
+wave pluck2: bytes 80ccdbe3e9eef1f3f5f6f8f9fafbfcfdfefefffffffffffffffefefefdfdfcfcfbfbfaf9f9f8f7f6f5f5f4f3f2f1f0efedeceae8e6e4e2e1dedad7d3cfc7bfb180313f474f53575a5e61626466686a6c6d6f7071727374757576777879797a7b7b7c7c7d7d7e7e7e7f7f7f7f7f7f7f7e7e7d7c7b7a7978767573716e69635b4c
+wave sine: bytes 80bac9d2d8dfe2e5e8ebedf0f1f2f4f5f6f7f8f9fafbfbfcfdfdfefefefffffffffffffffefefefdfdfcfbfbfaf9f8f7f6f5f4f2f1f0edebe8e5e2dfd8d2c9ba803a4952585f6265686b6d7071727475767778797a7b7b7c7d7d7e7e7e7f7f7f7f7f7f7f7e7e7e7d7d7c7b7b7a7978777675747271706d6b6865625f5852493a
+
+inst kick: wave=thump attack=128 decay=1 sustain=-34.2 release=2 pitch=259,134,155,117,49,0
+inst snare: wave=thump attack=128 decay=5 sustain=-48 release=9 pitch=49,59,103,25,0
+inst snoise: wave=hiss attack=128 decay=5 sustain=-48 release=5 pitch=112,-164,32,-63,175,-14,-119,74,-178,131,9,-94,158,-43,56,-142  # play at o4 g
+inst tom: wave=thump attack=128 decay=4 sustain=-48 release=3 pitch=87,52,1,73,0
+inst clap: wave=hiss attack=110 decay=6 sustain=-32.0 release=3 pitch=112,-164,32,-63,175,-14,-119,74,-178,131,9,-94,158,-43,56,-142  # play at o4 g
+inst hat: wave=hiss attack=128 decay=9 sustain=-46.7 release=13 pitch=56,-82,16,-32,88,-7,-60,37,-89,66,5,-47,79,-22,28,-71 pan=R2  # play at o4 f+ (hand: more jitter)
+inst ohat: wave=hiss attack=128 decay=12 sustain=-40 release=6 pitch=56,-82,16,-32,88,-7,-60,37,-89,66,5,-47,79,-22,28,-71 pan=R2  # play at o4 f+ (hand)
+inst crash: wave=hiss attack=128 decay=3 sustain=-48 release=3 pitch=112,-164,32,-63,175,-14,-119,74,-178,131,9,-94,158,-43,56,-142 pan=L2  # play at o4 f+ (hand: the fit buzzed)
+inst riser: wave=hiss attack=1 decay=0 sustain=0 release=16 pitch=0@0,768@180  # play at o2 c (hand: four octaves up over two bars, swelling)
+inst bass: wave=bass0 attack=128 decay=16 sustain=-3.4 release=12 waves=bass0:4,bass1:6,bass2
+inst pluck: wave=pluck0 attack=127 decay=8 sustain=-38.8 release=37 waves=pluck0:1,pluck1:3,pluck2 pan=L2
+inst lead: wave=lead0 attack=96 decay=10 sustain=-4.1 release=3 waves=lead0:4,lead1:8,lead2 vibrato=20 depth=7 glide=2 pan=L1 pump=12,9,6,3,0
+inst pad: wave=pad0 attack=27 decay=11 sustain=-0.0 release=3 waves=pad0:1,pad0:4,pluck0 pump=40,32,24,16,10,6,3,0
+inst orch: wave=orch0 attack=128 decay=2 sustain=-39.5 release=3 waves=orch0:2,orch0:2,bass0 pitch=42,21,0
