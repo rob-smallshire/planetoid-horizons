@@ -8,7 +8,8 @@
 #   C,M  Em C G D Em C D B: the chorus, the lead an octave up, stabs on a 3-3-2
 #   D    Am Am Em Em C C B B: a breakdown, soft arpeggio, bells
 #   E+2  D E C# C#: the build, rolls, the arpeggio rising
-#   then A,L, B and the chorus twice, all a tone up (F# minor), and
+#   then A,L, B and the chorus twice (the second with its own melody, M2),
+#   all a tone up (F# minor), and
 #   R    C C B B: back down to E minor, into A again
 #
 # Dynamics are in the voices (v), not the conductor, so they hold round the
@@ -72,6 +73,11 @@ pattern C:
 pattern M:
   lead: @lead pL1 v0 o5 q3 e2 g2 | g2. f+8 e8 | d2 <b4 >d4 | f+1 | g2 b2 | >c2. <b8 a8 | b2 a4 f+4 | f+2 d+2 |
 
+# The second chorus's melody: higher, busier, to the top of the piece.
+
+pattern M2:
+  lead: @lead pL1 v0 o5 q3 b4 a4 g4 b4 | >c2 e2 | d2. <b8 >d8 | d2 <a2 | b4 a4 g4 b4 | >e2. d8 c8 | d2 <a4 >d4 | <b1 |
+
 # The breakdown: the drums all but gone, the arpeggio soft, bells.
 
 pattern D:
@@ -114,5 +120,5 @@ pattern R:
   snare: @snare pC v0 o3 [r4 a4]4 | r1 r1 |
   noise: @noise pC v-3 o3 [r4 c4]4 | r1 r1 |
 
-order: I A A,L B C,M D E+2 A,L+2 B+2 C,M+2 C,M+2 R | loop 2
+order: I A A,L B C,M D E+2 A,L+2 B+2 C,M+2 C,M2+2 R | loop 2
 conductor: 1.1:-20 3.1:0
