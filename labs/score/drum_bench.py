@@ -44,7 +44,9 @@ def sampled_kick() -> bytes:
         t = x * 0.28
         ph = 52 * t + 238 * 0.019 * (1 - math.exp(-t / 0.019))
         return math.sin(2 * math.pi * ph) * math.exp(-t / 0.12)
-    return wave_of_function(f)
+    wave = bytearray(wave_of_function(f))
+    wave[127] = 0x80        # silent: the board holds byte 127 while the phase is set
+    return bytes(wave)
 
 
 WAVES = {
