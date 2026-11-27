@@ -33,6 +33,7 @@
         .equ    CTX_LPTR, 188
         .equ    CTX_HORIZON, 256
         .equ    CTX_OWNER, 896
+        .equ    CTX_FAR, 2632           @ (motherships.s's: the planetoid gone, how far is drawn)
         .equ    MAX_LINES, 1024
         .equ    FRAME_LINES, 254        @ the frame's lines (live.s sends at most these)
         .equ    NPALETTE, 4             @ the palette's lines (game_ref.palette)
@@ -64,7 +65,7 @@
         .equ    DV_AGE, 168
 
         .text
-        .global space_render, beam_lines, debris_lines, wreck_lines
+        .global space_render, beam_lines, debris_lines, wreck_lines, sweep_lines
 
         .macro  qmul rd, ra, rb, t1, t2
         add     \t1, \ra, \rb
@@ -156,6 +157,34 @@ d_line:
 @ R0 -> a world point -> CTX_A (R1 = 0) or CTX_B (R1 = 12): in camera space
 @ (humans_ref.to_camera; no far cull: the beams are while the planetoid is
 @ there). Corrupts R0-R9.
+@ As d_cam, but with the planetoid gone (CTX_FAR) a point farther than that from
+@ the eye (a coordinate) is (0, 0, 0), behind the near plane (humans_ref.
+@ to_camera's far: and the products kept in 16 bits). Corrupts R0-R9.
+d_cam_far:
+        ldr     r2, [r10, #CTX_FAR]
+        cmp     r2, #0
+        beq     d_cam
+        mov     r9, #0
+1:      ldr     r3, [r0, r9]
+        add     r4, r10, #CTX_EYE
+        ldr     r4, [r4, r9]
+        sub     r3, r3, r4
+        cmp     r3, r2
+        bgt     2f
+        cmn     r3, r2
+        blt     2f
+        add     r9, r9, #4
+        cmp     r9, #12
+        blo     1b
+        b       d_cam
+2:      add     r9, r10, #CTX_A
+        add     r9, r9, r1
+        mov     r3, #0
+        str     r3, [r9]
+        str     r3, [r9, #4]
+        str     r3, [r9, #8]
+        mov     pc, r14
+
 d_cam:
         add     r9, r10, #CTX_A
         add     r9, r9, r1
@@ -307,6 +336,139 @@ bl_done:
         streq   r0, [r10, #CTX_LPTR]
         bl      d_count
         ldmfd   r13!, {pc}
+
+@ sweep_lines: R8 -> the game's block, R10 = the context, R11 = the squares:
+@ the motherships' sweeping beams while each turns (debris_ref.sweep_lines,
+@ issue #5), in the great beams' colour after its marker (taken back if no
+@ line), each from its apex SWEEP_LEN along it. Corrupts R0-R9, R12.
+sweep_lines:
+        stmfd   r13!, {r14}
+        ldr     r0, [r8, #G_PHASE]      @ in space
+        cmp     r0, #SPACE
+        ldmnefd r13!, {pc}
+        ldr     r9, =dv
+        str     r8, [r9, #DV_GAME]
+        ldr     r0, [r8, #G_LEVEL]      @ the colour: the land's complement
+        sub     r0, r0, #1
+        mov     r0, r0, asr #2
+        ldr     r1, [r8, #G_SHIFT]
+        add     r0, r0, r1
+1:      subs    r0, r0, #7
+        bge     1b
+        add     r0, r0, #7
+        ldr     r1, =d_complements
+        ldrb    r0, [r1, r0]
+        bl      d_marker
+        ldr     r0, [r10, #CTX_LPTR]
+        ldr     r9, =dv
+        str     r0, [r9, #DV_MARK]
+        mov     r0, #0
+        str     r0, [r9, #DV_M]
+sl_ship:
+        ldr     r9, =dv
+        ldr     r8, [r9, #DV_GAME]
+        ldr     r0, [r9, #DV_M]
+        cmp     r0, #NSHIPS
+        bhs     bl_done                 @ (as beam_lines': the marker taken back if none)
+        add     r1, r8, #G_PRESENT
+        ldr     r1, [r1, r0, lsl #2]
+        cmp     r1, #0
+        beq     sl_next
+        add     r1, r8, #G_SWEEP        @ turning: 1 to SWEEP_TURN frames left
+        add     r1, r1, r0, lsl #5
+        sub     r1, r1, r0, lsl #2
+        ldr     r2, [r1]
+        cmp     r2, #1
+        blt     sl_next
+        cmp     r2, #SWEEP_TURN
+        bgt     sl_next
+        rsb     r2, r2, #SWEEP_TURN + 1 @ its turn so far
+        ldr     r3, =g_sweep_ang
+        ldr     r2, [r3, r2, lsl #2]
+        str     r2, [r9, #DV_K]
+        mov     r1, #0
+        str     r1, [r9, #DV_C]         @ (its beam)
+sl_line:
+        ldr     r9, =dv
+        ldr     r8, [r9, #DV_GAME]
+        ldr     r0, [r9, #DV_C]
+        cmp     r0, #4
+        bhs     sl_next
+        add     r1, r0, #1
+        str     r1, [r9, #DV_C]
+        tst     r0, #1                  @ the rise: down for k even, up for odd
+        ldreq   r1, =-SWEEP_U
+        ldrne   r1, =SWEEP_U
+        str     r1, [r9, #DV_E]
+        ldr     r1, [r9, #DV_K]         @ its angle: the turn + k quarter turns
+        add     r0, r1, r0, lsl #14
+        mov     r0, r0, lsl #16
+        mov     r0, r0, lsr #16
+        stmfd   r13!, {r0}
+        bl      d_cos
+        mov     r6, r0
+        ldmfd   r13!, {r0}
+        bl      d_sin
+        mov     r7, r0
+        ldr     r9, =dv
+        ldr     r0, [r9, #DV_M]
+        add     r4, r8, #G_SWEEP        @ its sweep (the kept offsets)
+        add     r4, r4, r0, lsl #5
+        sub     r4, r4, r0, lsl #2
+        ldr     r1, =GEOM_WORDS * 4     @ its octahedron (its centre)
+        qmul    r1, r1, r0, r2, r3
+        add     r12, r8, r1
+        add     r12, r12, #G_MSGEOM
+        mov     r1, #SHIP_BYTES         @ its station (its direction)
+        qmul    r1, r1, r0, r2, r3
+        add     r5, r8, r1
+        add     r5, r5, #G_SHIPS
+        ldr     r8, [r9, #DV_E]
+        mov     r3, #0
+2:      add     r0, r4, #4              @ a = (A1 cos + A2 sin) >> 14
+        ldr     r0, [r0, r3]
+        qmul    r0, r0, r6, r1, r2
+        add     r1, r4, #16
+        ldr     r1, [r1, r3]
+        qmul    r1, r1, r7, r2, r14
+        add     r0, r0, r1
+        mov     r0, r0, asr #14
+        add     r1, r12, #200           @ the apex: the centre + a
+        ldr     r1, [r1, r3]
+        add     r1, r1, r0
+        add     r2, r9, #DV_P
+        str     r1, [r2, r3]
+        ldr     r2, =SWEEP_A10          @ its way: a A10 >> 10 + u rise >> 14
+        qmul    r0, r0, r2, r1, r14
+        mov     r0, r0, asr #10
+        ldr     r1, [r5, r3]
+        qmul    r1, r1, r8, r2, r14
+        add     r0, r0, r1, asr #14
+        ldr     r2, =SWEEP_LEN          @ its end: the apex + way SWEEP_LEN >> 14
+        qmul    r0, r0, r2, r1, r14
+        add     r2, r9, #DV_P
+        ldr     r1, [r2, r3]
+        add     r1, r1, r0, asr #14
+        add     r2, r9, #DV_P + 12
+        str     r1, [r2, r3]
+        add     r3, r3, #4
+        cmp     r3, #12
+        blo     2b
+        ldr     r0, =dv + DV_P
+        mov     r1, #0
+        bl      d_cam_far
+        ldr     r0, =dv + DV_P + 12
+        mov     r1, #12
+        bl      d_cam_far
+        bl      d_line
+        b       sl_line
+sl_next:
+        ldr     r9, =dv
+        ldr     r0, [r9, #DV_M]
+        add     r0, r0, #1
+        str     r0, [r9, #DV_M]
+        b       sl_ship
+        .ltorg
 
 @ R1 R2 = a vector's x y (R3 its z, kept) -> R1 R2 turned by -phi about z
 @ (the ring's frame: DV_C, DV_S its cos and sin). Corrupts R0, R4-R7.

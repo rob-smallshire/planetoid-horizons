@@ -309,6 +309,24 @@ def beam_lines(g, pose: dict, game) -> tuple[int, list]:
     return GR.COMPLEMENT[land], lines
 
 
+def sweep_lines(g, pose: dict, game) -> tuple[int, list]:
+    """The motherships' sweeping beams (issue #5), while each turns (its sweep's last SWEEP_TURN
+    frames): (the great beams' colour, the land's complement; their lines), each from its apex
+    SWEEP_LEN along it (game_ref.sweep_beams, turned as far as its octahedron)."""
+    from .objects_ref import world_line
+    land = GR.land_colour(game.level, game.shift)
+    lines = []
+    if game.phase == GR.SPACE:
+        for m in range(len(game.present)):
+            t = game.sweep[m][0]
+            if not game.present[m] or not 1 <= t <= GR.SWEEP_TURN:
+                continue
+            ang = GR.QUARTER * (GR.SWEEP_TURN - t + 1) // GR.SWEEP_TURN
+            for a, b in GR.sweep_beams(game, m, ang):
+                lines += world_line(g, pose, a, [ac + (m16(bc, GR.SWEEP_LEN) >> 14) for ac, bc in zip(a, b)])
+    return GR.COMPLEMENT[land], lines
+
+
 def write_asm_tables(dirpath, segs: list[Segment]) -> None:
     """debris-tables.s for arm/debris.s: the constants and the table."""
     from pathlib import Path

@@ -2,6 +2,23 @@
 
 A log of decisions taken, newest first, with the evidence behind them.
 
+## 2026-11-27: the motherships fight back with sweeping beams
+
+* **Issue #5, the user's design** (game_ref.sweeps_frame, game.s; lines debris_ref.sweep_lines,
+  debris.s): in space each present mothership sweeps 8 s into the battle (then 3 s apart by
+  turn), and again every 8-10 s: a warning (SWEEP_WARN, about 1 s: white on odd frames, the
+  planet's destruction's mutant sound every 0.64 s), then a menacing quarter turn of its
+  octahedron about its axis over SWEEP_TURN frames (about 1 s; twist_geom: its middle's
+  vertices turned, its faces' planes from them), its four beams lit from its equatorial apexes,
+  0.6 R long, one opposite pair tilted 6 degrees below its middle and the other 6 above, in the
+  great beams' colour. The ship within 0.03 R of one, tested at four steps along each frame's
+  part of the turn (a beam's tip moves 0.09 R a frame), is destroyed (a normal death). So the
+  ship is safe beside a mothership at its height only beyond about 0.41 R, and anywhere about
+  0.06 R above or below it; ignoring the motherships while clearing the escorts is no longer
+  safe.
+* The beams' far ends are culled beyond the far reach in space as the other lines are
+  (debris.s d_cam_far), keeping the camera's products in 16 bits.
+
 ## 2026-11-27: the motherships drift; the escorts catchable; swarmers spray away
 
 * **Drifting motherships** (issue #11; game_ref.drift, game.s ms_drift): attacking, each

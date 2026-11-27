@@ -85,7 +85,7 @@
         .equ    ONE, 1 << 27
 
         .text
-        .global game_frame, g_ships, g_bob, g_sines, start_level
+        .global game_frame, g_ships, g_bob, g_sines, start_level, g_sweep_ang
 
 @ The frame's sound n (game_ref.SND_*): its bit set in G_SOUNDS. R12 -> the game's block;
 @ no register or flag changed.
@@ -340,6 +340,16 @@ wf_next:
         add     r1, r12, #G_HP
         ldr     r0, [r1, r3, lsl #2]
         cmp     r0, #FRANTIC
+        movle   r0, r2
+        ble     5f
+        add     r1, r12, #G_SWEEP       @ or warning of its sweep (issue #5)
+        add     r1, r1, r3, lsl #5
+        sub     r1, r1, r3, lsl #2
+        ldr     r0, [r1]
+        cmp     r0, #SWEEP_TURN
+        movle   r0, #0
+        ble     5f
+        cmp     r0, #SWEEP_SPAN
         movle   r0, r2
         movgt   r0, #0
 5:      add     r1, r12, #G_WHITE
@@ -4609,6 +4619,303 @@ plm_next:
         str     r0, [r1, #PL_M]
         b       plm_loop
 
+@ The motherships' sweeps (game_ref.sweeps_frame, issue #5): each present
+@ one's frames left counted down (at 0, the next in SWEEP_EVERY); at SWEEP_SPAN
+@ its middle's offsets kept; from there the mutant sound every MUTANT_EVERY;
+@ turning, the ship (flying, vulnerable) destroyed if within SWEEP_HIT of a
+@ beam at any of SWEEP_SUB steps along the frame's turn; its octahedron turned
+@ to the frame's end (twist_geom). Corrupts R0-R10.
+        .equ    SV_M, 0                 @ sv: the next mothership; the frame's turn
+        .equ    SV_A0, 4                @ from, to; the step; the beam;
+        .equ    SV_A1, 8
+        .equ    SV_J, 12
+        .equ    SV_K, 16
+        .equ    SV_S, 20                @ the ship's point (3 words);
+        .equ    SV_P, 32                @ a beam's apex, its direction (3 words each)
+        .equ    SV_B, 44
+        .equ    SV_Q, 56                @ (swept: the offset, the miss)
+sweeps_frame:
+        stmfd   r13!, {r14}
+        ldr     r1, =sv
+        mov     r0, #0
+        str     r0, [r1, #SV_M]
+sw_m:   ldr     r1, =sv
+        ldr     r0, [r1, #SV_M]
+        cmp     r0, #NSHIPS
+        ldmhsfd r13!, {pc}
+        add     r2, r0, #1
+        str     r2, [r1, #SV_M]
+        add     r1, r12, #G_PRESENT
+        ldr     r1, [r1, r0, lsl #2]
+        cmp     r1, #0
+        beq     sw_m
+        bl      sweep_rec               @ R10 -> its sweep, R9 -> its octahedron
+        ldr     r1, [r10]
+        subs    r1, r1, #1
+        str     r1, [r10]
+        bgt     1f
+        ldr     r0, =SWEEP_EVERY_LO     @ the next
+        ldr     r1, =SWEEP_EVERY_HI - SWEEP_EVERY_LO
+        bl      rand_range
+        str     r0, [r10]
+        b       sw_m
+1:      cmp     r1, #SWEEP_SPAN         @ its middle's offsets kept
+        bne     2f
+        .irp    c, 0, 4, 8
+        ldr     r2, [r9, #24 + \c]
+        ldr     r3, [r9, #200 + \c]
+        sub     r2, r2, r3
+        str     r2, [r10, #4 + \c]
+        ldr     r2, [r9, #36 + \c]
+        sub     r2, r2, r3
+        str     r2, [r10, #16 + \c]
+        .endr
+2:      cmp     r1, #SWEEP_SPAN
+        bgt     sw_m
+        tst     r1, #MUTANT_EVERY - 1
+        bne     3f
+        sound   SND_MUTANT
+3:      cmp     r1, #SWEEP_TURN
+        bgt     sw_m
+        rsb     r1, r1, #SWEEP_TURN     @ k: the frame's turn, from a0 to a1
+        ldr     r2, =g_sweep_ang
+        ldr     r3, [r2, r1, lsl #2]
+        add     r1, r1, #1
+        ldr     r4, [r2, r1, lsl #2]
+        ldr     r1, =sv
+        str     r3, [r1, #SV_A0]
+        str     r4, [r1, #SV_A1]
+        ldr     r9, =gv                 @ the ship flying and vulnerable?
+        ldr     r9, [r9, #GV_FLIGHT]
+        cmp     r9, #0
+        beq     sw_twist
+        bl      flying
+        bne     sw_twist
+        ldr     r0, [r12, #G_INVULN]
+        cmp     r0, #0
+        bne     sw_twist
+        bl      ship_point
+        ldr     r1, =sv
+        add     r0, r1, #SV_S
+        stmia   r0, {r4, r5, r6}
+        mov     r0, #1
+        str     r0, [r1, #SV_J]
+sw_j:   ldr     r1, =sv                 @ each step: a0 + (a1 - a0) j / SWEEP_SUB
+        ldr     r0, [r1, #SV_J]
+        cmp     r0, #SWEEP_SUB
+        bhi     sw_twist
+        mov     r2, #0
+        str     r2, [r1, #SV_K]
+sw_k:   ldr     r1, =sv                 @ each beam
+        ldr     r2, [r1, #SV_K]
+        cmp     r2, #4
+        bhs     sw_jn
+        add     r3, r2, #1
+        str     r3, [r1, #SV_K]
+        ldr     r0, [r1, #SV_A1]
+        ldr     r3, [r1, #SV_A0]
+        sub     r0, r0, r3
+        ldr     r4, [r1, #SV_J]
+        qmul    r0, r0, r4, r5, r6
+        add     r0, r3, r0, asr #2
+        ldr     r1, [r1, #SV_M]
+        sub     r1, r1, #1
+        bl      sweep_beam
+        bl      swept
+        bne     sw_k
+        ldr     r9, =gv                 @ hit: destroyed
+        ldr     r9, [r9, #GV_FLIGHT]
+        bl      kill_ship
+        b       sw_twist
+sw_jn:  ldr     r1, =sv
+        ldr     r0, [r1, #SV_J]
+        add     r0, r0, #1
+        str     r0, [r1, #SV_J]
+        b       sw_j
+sw_twist:
+        ldr     r1, =sv
+        ldr     r0, [r1, #SV_A1]
+        ldr     r1, [r1, #SV_M]
+        sub     r1, r1, #1
+        bl      twist_geom
+        b       sw_m
+        .ltorg
+
+@ R0 = a mothership -> R10 -> its sweep (G_SWEEP), R9 -> its octahedron
+@ (G_MSGEOM). Corrupts R2-R4.
+sweep_rec:
+        add     r10, r12, #G_SWEEP
+        add     r10, r10, r0, lsl #5
+        sub     r10, r10, r0, lsl #2
+        ldr     r2, =GEOM_WORDS * 4
+        qmul    r9, r0, r2, r3, r4
+        add     r9, r9, r12
+        add     r9, r9, #G_MSGEOM
+        mov     pc, r14
+
+@ R0 = an angle (16-bit turns), R1 = a mothership, sv + SV_K - 1 = k: beam k
+@ turned that far (game_ref.sweep_beams): its apex into sv + SV_P, its
+@ direction into sv + SV_B. Corrupts R0-R10.
+sweep_beam:
+        stmfd   r13!, {r14}
+        mov     r8, r1
+        ldr     r7, =sv
+        ldr     r2, [r7, #SV_K]
+        sub     r2, r2, #1
+        add     r0, r0, r2, lsl #14     @ + k quarter turns
+        mov     r0, r0, lsl #16
+        mov     r0, r0, lsr #16
+        mov     r6, r0
+        bl      cos16
+        mov     r5, r0
+        mov     r0, r6
+        bl      sin16
+        mov     r6, r0
+        mov     r0, r8
+        bl      sweep_rec
+        ldr     r0, [r7, #SV_K]         @ the rise: down for k even, up for odd
+        tst     r0, #1                  @ (SV_K is k + 1)
+        ldrne   r4, =-SWEEP_U
+        ldreq   r4, =SWEEP_U
+        mov     r0, #SHIP_BYTES         @ its direction (u): its station's first
+        qmul    r8, r8, r0, r1, r2
+        add     r8, r8, r12
+        add     r8, r8, #G_SHIPS
+        .irp    c, 0, 4, 8
+        ldr     r0, [r10, #4 + \c]      @ a = (A1 cos + A2 sin) >> 14
+        qmul    r0, r0, r5, r1, r2
+        ldr     r1, [r10, #16 + \c]
+        qmul    r1, r1, r6, r2, r3
+        add     r0, r0, r1
+        mov     r0, r0, asr #14
+        ldr     r1, [r9, #200 + \c]     @ the apex: its centre + a
+        add     r1, r1, r0
+        str     r1, [r7, #SV_P + \c]
+        ldr     r1, =SWEEP_A10          @ the way: a SWEEP_A10 >> 10 + u rise >> 14
+        qmul    r0, r0, r1, r2, r3
+        mov     r0, r0, asr #10
+        ldr     r1, [r8, #\c]
+        qmul    r1, r1, r4, r2, r3
+        add     r0, r0, r1, asr #14
+        str     r0, [r7, #SV_B + \c]
+        .endr
+        ldmfd   r13!, {pc}
+        .ltorg
+
+@ -> EQ if the ship's point (sv + SV_S) is within SWEEP_HIT of the beam at sv +
+@ SV_P along sv + SV_B, SWEEP_LEN long (game_ref.swept), else NE. Corrupts
+@ R0-R8.
+swept:
+        ldr     r8, =sv
+        ldr     r7, =SWEEP_NEAR
+        .irp    c, 0, 4, 8              @ q = s - p, each coordinate within SWEEP_NEAR
+        ldr     r0, [r8, #SV_S + \c]
+        ldr     r1, [r8, #SV_P + \c]
+        sub     r0, r0, r1
+        cmp     r0, r7
+        bgt     9f
+        cmn     r0, r7
+        blt     9f
+        str     r0, [r8, #SV_Q + \c]
+        .endr
+        add     r5, r8, #SV_Q           @ t = q . b >> 14, within 0 to SWEEP_LEN
+        add     r6, r8, #SV_B
+        dot28   r7, r5, r6, r0, r1, r2, r3
+        movs    r7, r7, asr #14
+        bmi     9f
+        ldr     r0, =SWEEP_LEN
+        cmp     r7, r0
+        bgt     9f
+        .irp    c, 0, 4, 8              @ the miss: q - b t >> 14
+        ldr     r0, [r8, #SV_B + \c]
+        qmul    r0, r0, r7, r1, r2
+        ldr     r1, [r8, #SV_Q + \c]
+        sub     r1, r1, r0, asr #14
+        str     r1, [r8, #SV_Q + \c]
+        .endr
+        dot28   r0, r5, r5, r1, r2, r3, r4
+        ldr     r1, =SWEEP_HIT2
+        cmp     r0, r1
+        bge     9f
+        cmp     r0, r0                  @ EQ
+        mov     pc, r14
+9:      cmp     r8, #0                  @ NE
+        mov     pc, r14
+        .ltorg
+
+@ R0 = an angle (16-bit turns), R1 = a mothership: its octahedron turned that
+@ far from where its sweep began (game_ref.twist_geom): its middle's vertices
+@ its centre plus the kept offsets turned, each face's normal its vertices'
+@ offsets summed times FACE_W >> 11, its offset the normal's value at its
+@ first vertex. Corrupts R0-R10.
+twist_geom:
+        stmfd   r13!, {r14}
+        mov     r8, r0
+        mov     r0, r1
+        bl      sweep_rec
+        mov     r7, #0                  @ each vertex k + 2
+1:      add     r0, r8, r7, lsl #14
+        mov     r0, r0, lsl #16
+        mov     r0, r0, lsr #16
+        mov     r6, r0
+        bl      cos16
+        mov     r5, r0
+        mov     r0, r6
+        bl      sin16
+        mov     r6, r0
+        add     r4, r7, #2              @ (its words: 12 (k + 2))
+        add     r4, r4, r4, lsl #1
+        add     r4, r9, r4, lsl #2
+        .irp    c, 0, 4, 8
+        ldr     r0, [r10, #4 + \c]
+        qmul    r0, r0, r5, r1, r2
+        ldr     r1, [r10, #16 + \c]
+        qmul    r1, r1, r6, r2, r3
+        add     r0, r0, r1
+        ldr     r1, [r9, #200 + \c]
+        add     r0, r1, r0, asr #14
+        str     r0, [r4, #\c]
+        .endr
+        add     r7, r7, #1
+        cmp     r7, #4
+        blo     1b
+        ldr     r8, =g_faces            @ each face
+        mov     r7, #0
+2:      ldrb    r0, [r8], #1            @ its vertices' words
+        add     r0, r0, r0, lsl #1
+        add     r4, r9, r0, lsl #2
+        ldrb    r0, [r8], #1
+        add     r0, r0, r0, lsl #1
+        add     r5, r9, r0, lsl #2
+        ldrb    r0, [r8], #1
+        add     r0, r0, r0, lsl #1
+        add     r6, r9, r0, lsl #2
+        add     r10, r9, #72            @ its normal and offset: words 18 + 4 f
+        add     r10, r10, r7, lsl #4
+        stmfd   r13!, {r7, r8}
+        .irp    c, 0, 4, 8
+        ldr     r0, [r4, #\c]
+        ldr     r1, [r5, #\c]
+        add     r0, r0, r1
+        ldr     r1, [r6, #\c]
+        add     r0, r0, r1
+        ldr     r1, [r9, #200 + \c]
+        sub     r0, r0, r1
+        sub     r0, r0, r1, lsl #1
+        ldr     r1, =FACE_W
+        qmul    r0, r0, r1, r2, r3
+        mov     r0, r0, asr #11
+        str     r0, [r10, #\c]
+        .endr
+        dot28   r0, r10, r4, r1, r2, r3, r7
+        str     r0, [r10, #12]
+        ldmfd   r13!, {r7, r8}
+        add     r7, r7, #1
+        cmp     r7, #8
+        blo     2b
+        ldmfd   r13!, {pc}
+        .ltorg
+
 @ The mothership G_FRAME3 (if there is one, and present) a drift's step along
 @ its great circle (g_drift; as a foe, along_foe), rebuilt there (ms_build):
 @ game_ref.drift (issue #11). Corrupts R0-R10.
@@ -5053,6 +5360,7 @@ plf_shatter:
         add     r0, r0, r0, lsl #1
         ldr     r4, =g_esc_first
         add     r4, r4, r0, lsl #2
+        mov     r5, #SWEEP_FIRST
         mov     r2, #0
 1:      add     r1, r12, #G_PRESENT
         ldr     r0, [r1, r2, lsl #2]
@@ -5064,6 +5372,11 @@ plf_shatter:
         ldr     r0, [r4], #4
         add     r1, r12, #G_SPAWN
         str     r0, [r1, r2, lsl #2]
+        add     r1, r12, #G_SWEEP       @ its first sweep (SWEEP_FIRST, then by turn)
+        add     r1, r1, r2, lsl #5
+        sub     r1, r1, r2, lsl #2
+        str     r5, [r1]
+        add     r5, r5, #SWEEP_STAGGER
 2:      add     r2, r2, #1
         cmp     r2, #NSHIPS
         blo     1b
@@ -5087,6 +5400,7 @@ plf_space:
         add     r1, r1, #4
         subs    r2, r2, #1
         bne     0b
+        bl      sweeps_frame            @ their sweeps (issue #5)
         mov     r9, #0                  @ each present with raiders left: an escort due?
 1:      add     r1, r12, #G_PRESENT
         ldr     r0, [r1, r9, lsl #2]
@@ -5684,6 +5998,7 @@ lw:     .space  12
 rv:     .space  24                      @ respawn_reset's: the ship's u, then nothing (0, 0, 0)
 cv:     .space  28                      @ spray_axes': away, side (1.14), valid (1) or not
 dv:     .space  28                      @ ms_drift's: a mothership as a foe (d at F_D, h at F_H)
+sv:     .space  68                      @ sweeps_frame's (SV_*)
 tv:     .space  48                      @ the ship's frame: h, side, u, its point
 tw:     .space  12
 g_lsamp:                                @ the laser's samples along it, 0.12

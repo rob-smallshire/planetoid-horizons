@@ -1106,6 +1106,42 @@ def scenario_ram(rad, w):
 scenario_ram.frames = 90
 
 
+def sweep_setup(w, up: float = 0.0):
+    """battle_setup with only mothership 0 present, its sweep 40 frames off, and the ship hovering
+    0.3 R beside its centre, ``up`` R above its height, vulnerable."""
+    import math
+    g, s = battle_setup(w, left=(0, 0, 0))
+    g.present, g.invuln = [1, 0, 0], 0
+    g.sweep[0][0] = 40
+    c = [x / GR.S for x in g.ms_centre[0]]
+    n = math.sqrt(sum(x * x for x in c))
+    u = [x / n for x in c]
+    side = [u[1], -u[0], 0.0]
+    m = math.sqrt(sum(x * x for x in side))
+    side = [x / m for x in side]
+    p = [a + 0.3 * b + up * d for a, b, d in zip(c, side, u)]
+    n = math.sqrt(sum(x * x for x in p))
+    h = [u[1] * side[2] - u[2] * side[1], u[2] * side[0] - u[0] * side[2], u[0] * side[1] - u[1] * side[0]]
+    k = sum(a * b / n for a, b in zip(h, p))
+    h = [a - k * b / n for a, b in zip(h, p)]
+    m = math.sqrt(sum(x * x for x in h))
+    s.u = tuple(round(x / n * (1 << 28)) for x in p)
+    s.h = tuple(round(x / m * (1 << 28)) for x in h)
+    s.alt = s.cam_alt = round(n * GR.A16)
+    s.cam_clear = s.alt - GR.A16
+    return g, s
+
+
+def scenario_sweep(rad, w):
+    """The battle in space, the ship hovering beside a mothership at its height as it sweeps
+    (issue #5): the warning, the turn, the ship caught by a beam; the next sweep 8-10 s on."""
+    g, s = sweep_setup(w)
+    return g, s, lambda f: 0
+
+
+scenario_sweep.frames = 200
+
+
 def scenario_battle(rad, w):
     """The battle in space: the ship hovering, the laser held, two motherships' apexes on its
     beam: hit after hit (each a burst), the nearer destroyed (2000), then the farther; their
@@ -1249,6 +1285,52 @@ def test_motherships_drift():
         assert g.ms_geom[m] == MS.geom_words(ms) and g.ms_dock[m] == tuple(ms.verts[1])
     GR.start_level(g, w, 6)
     assert g.ms_d == [tuple(d) for d in w.ms_dirs] and g.ms_h == [tuple(h) for h in w.ms_heads]
+
+
+def test_the_motherships_sweep():
+    """In space each mothership sweeps its beams (issue #5): 8 s into the battle, then every 8-10
+    s; a warning (white on odd frames, the mutant sound), then a quarter turn of its octahedron
+    over SWEEP_TURN frames (its edges' lengths kept), its four beams drawn while it turns; the
+    ship beside it at its height destroyed; 0.08 R above, not."""
+    import math
+    from phgame import debris_ref as DR
+    from phgame import flight_ref as F
+    from phgame import motherships_ref as MS
+    from phgame.render_ref import Geometry
+    rad, w = world()
+    geom = Geometry.load(GAME_DIRPATH / "data" / "planetoid-1.geometry.json")
+    for up, dies in ((0.0, True), (0.08, False)):
+        g, s = sweep_setup(w, up)
+        start = list(g.ms_geom[0])
+        whites, sounds, drawn, dead = [], 0, [], None
+        for f in range(60):
+            GR.game_frame(g, w, s, GR.GONE_GROUND, 0)
+            whites.append(g.white[0])
+            sounds += bool(g.sounds & 1 << GR.SND_MUTANT)
+            drawn.append(len(DR.sweep_lines(geom, F.camera_pose(s), g)[1]))
+            if g.dead and dead is None:
+                dead = f
+        span = 39 - GR.SWEEP_SPAN                            # (frame f leaves 39 - f: the warning's first)
+        turn = span + GR.SWEEP_WARN
+        assert sum(whites[span:turn]) == GR.SWEEP_WARN // 2 and sounds >= 3
+        assert not any(drawn[:turn]) and all(drawn[turn:39]) and not any(drawn[39:])
+        assert g.sweep[0][0] >= GR.SWEEP_EVERY[0] - 20
+        assert (dead is not None) == dies, (up, dead)
+        if dies:
+            assert turn <= dead < 39
+        verts = [g.ms_geom[0][3 * v:3 * v + 3] for v in range(6)]
+        c = g.ms_geom[0][50:53]
+        assert all(abs(math.dist(v, c) - MS.MS_HALF) < 3 for v in verts[2:])   # (turned, not stretched)
+        assert verts[:2] == [start[0:3], start[3:6]]                         # (its apexes kept)
+    # the battle's start: the first sweeps 8 s in, 3 s apart
+    rad, w, g, s = __import__("test_planet_lost").lost_at_attack(level=5)
+    for i in range(GR.NHUMANS):
+        g.humans[i] = GR.LOST
+    for _ in range(1 + GR.BEAM_FRAMES + GR.SHATTER_FRAMES + 1):
+        GR.game_frame(g, w, s, GR.GONE_GROUND, 0)
+    ships = GR.present_ships(g)
+    assert g.phase == GR.SPACE and len(ships) >= 2
+    assert [g.sweep[m][0] for m in ships] == [GR.SWEEP_FIRST + i * GR.SWEEP_STAGGER - 1 for i in range(len(ships))]
 
 
 def test_escorts_are_catchable_and_erratic():
@@ -1404,7 +1486,7 @@ def shot_events(g: GR.Game, w, before: list, score: int, dead: int) -> set:
                                       scenario_levels, scenario_restore, scenario_fire, scenario_flak,
                                       scenario_bombers, scenario_pods, scenario_baiters, scenario_planet_lost,
                                       scenario_battle, scenario_wrecks, scenario_clean, scenario_hull,
-                                      scenario_smart, scenario_crash, scenario_one_left, scenario_skip_level, scenario_ram, scenario_respawn])
+                                      scenario_smart, scenario_crash, scenario_one_left, scenario_skip_level, scenario_ram, scenario_respawn, scenario_sweep])
 def test_scenarios(scenario):
     """The scenarios do what they are for, in the reference."""
     from phgame import flight_ref as F
@@ -1490,6 +1572,8 @@ def test_scenarios(scenario):
         assert {("level", 2, GR.WON), ("level", 2, GR.TALLY), ("level", 3, GR.ATTACK), ("wrecks", 3),
                 ("cleared",)} <= seen, seen
         assert g.shift == 1 and not g.gone
+    elif scenario is scenario_sweep:
+        assert ("dead", True) in seen and ("white", True) in seen and g.lives == GR.LIVES - 1, seen
     elif scenario is scenario_respawn:
         assert ("dead", False) in seen and ("human", GR.MOVED) in seen
     elif scenario is scenario_ram:
@@ -1521,7 +1605,7 @@ def test_scenarios(scenario):
                                       scenario_levels, scenario_restore, scenario_fire, scenario_flak,
                                       scenario_bombers, scenario_pods, scenario_baiters, scenario_planet_lost,
                                       scenario_battle, scenario_wrecks, scenario_clean, scenario_hull,
-                                      scenario_smart, scenario_crash, scenario_one_left, scenario_skip_level, scenario_ram, scenario_respawn])
+                                      scenario_smart, scenario_crash, scenario_one_left, scenario_skip_level, scenario_ram, scenario_respawn, scenario_sweep])
 def test_arm_matches_the_reference(tmp_path, capsys, scenario):
     """The ARM's game frame and the reference's, frame by frame: their blocks, and the ship's
     fields a return sets. (No scenario: the game without a ship.)"""

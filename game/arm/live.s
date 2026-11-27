@@ -259,6 +259,8 @@ rendered:
         bl      wreck_lines
         ldr     r8, =game_block
         bl      beam_lines
+        ldr     r8, =game_block         @ and their sweeping beams (issue #5)
+        bl      sweep_lines
         ldr     r9, =sprites            @ the sprites: the humans in sight, far to near,
         mov     r0, #0                  @ then the ship
         str     r0, [r9]

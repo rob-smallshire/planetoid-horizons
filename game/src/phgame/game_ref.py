@@ -312,6 +312,27 @@ SHOT_FAR_SPACE = 4 * S - 1                   # in space a bullet is gone this fa
 SPACE_HP = 12                                # hits a mothership takes, at its lower apex,
 APEX_HIT2 = round(0.05 * S) ** 2             # within 0.05 R of the beam
 SCORE_MOTHERSHIP = 2000
+# The motherships fight back (issue #5): in space, every 8-10 s each present one sweeps its four
+# equatorial apexes' beams round, a menacing quarter turn about its axis: a warning (SWEEP_WARN:
+# white on odd frames, the beams' mutant sound), then the turn (SWEEP_TURN frames), its beams lit,
+# one opposite pair tilted SWEEP_TILT below its middle and the other above, SWEEP_LEN long; the
+# ship within SWEEP_HIT of one (tested SWEEP_SUB times a frame along the turn) destroyed
+SWEEP_FIRST, SWEEP_STAGGER = round(8 / FRAME_DT), round(3 / FRAME_DT)   # the first 8 s into the battle, by turn
+SWEEP_EVERY = (round(8 / FRAME_DT), round(10 / FRAME_DT))               # then every 8-10 s
+SWEEP_WARN, SWEEP_TURN = 12, 13                                          # about 1 s each
+SWEEP_SPAN = SWEEP_WARN + SWEEP_TURN
+SWEEP_SUB = 4                                                            # (a power of 2: the ARM shifts)
+assert MUTANT_EVERY == 8 and SWEEP_SUB == 4                              # (the ARM's tst and asr)
+QUARTER = 16384                                                          # a quarter turn, 16-bit turns
+SWEEP_LEN = round(0.6 * S)
+SWEEP_TILT = math.radians(6)
+SWEEP_A10 = round(math.cos(SWEEP_TILT) * (1 << 24) / round(0.12 * S))  # an apex's offset (MS_HALF long) -> 1.14,
+SWEEP_U = round(math.sin(SWEEP_TILT) * (1 << 14))                       # >> 10, cos tilt; and its axis's part
+SWEEP_HIT2 = round(0.03 * S) ** 2
+SWEEP_NEAR = 2 * SWEEP_LEN                                               # (each coordinate within this first)
+SWEEP_WORDS = 7                                                          # frames left, the apexes' offsets (2 x 3)
+FACE_W = round(round((1 << 14) / math.sqrt(3)) * (1 << 11) / round(0.12 * S))   # offsets summed -> a face's
+                                                                         # normal (1.14), >> 11 (FACE_K's, unit axes)
 MS_DRIFT = (round(math.cos(0.015 * FRAME_DT * GROUND_EVERY) * (1 << 14)),   # (cos, sin 1.14): a drift's step,
             round(math.sin(0.015 * FRAME_DT * GROUND_EVERY) * (1 << 14)))   # GROUND_EVERY frames at 0.015 rad/s
 ESC_CALM = round(12 / FRAME_DT)              # 150 frames of calm before the first escort,
@@ -449,6 +470,7 @@ class Game:
     flash: list = field(default_factory=list)       # frames it stays white, hit (counting down in space),
     white: list = field(default_factory=list)       # drawn white this frame (1) or not (0)
     wreck: list = field(default_factory=list)       # its wreck's age + 1 (0: none), destroyed,
+    sweep: list = field(default_factory=list)       # its sweep (SWEEP_WORDS: frames left, the apexes' offsets),
     wsegs: list = field(default_factory=list)       # and the wreck's segments (WRECK_EDGES each, in
                                                     # turn: WRECK_WORDS each)
 
@@ -630,6 +652,7 @@ def new_game(world: World, seed: int = 0x2545F491) -> Game:
              foes=[[0] * FOE_WORDS for _ in range(MAX_FOES)], mines=[[0] * MINE_WORDS for _ in range(MAX_MINES)],
              hp=[0] * len(world.ms_dirs), foot=[0] * len(world.ms_dirs), flash=[0] * len(world.ms_dirs),
              white=[0] * len(world.ms_dirs), wreck=[0] * len(world.ms_dirs),
+             sweep=[[0] * SWEEP_WORDS for _ in world.ms_dirs],
              wsegs=[[0] * WRECK_WORDS for _ in range(WRECK_EDGES * len(world.ms_dirs))])
     start_level(g, world, 1)
     return g
@@ -938,6 +961,7 @@ def planet_lost_frame(g: Game, world: World, ship) -> None:
             for i, m in enumerate(ships):
                 g.hp[m] = SPACE_HP
                 g.spawn[m] = ESC_FIRST[len(ships)][i]
+                g.sweep[m][0] = SWEEP_FIRST + i * SWEEP_STAGGER
             for r in g.raiders:
                 if r.state != FREE:
                     become_escort(g, r)
@@ -948,6 +972,7 @@ def planet_lost_frame(g: Game, world: World, ship) -> None:
         for m in range(len(g.present)):
             if g.flash[m] > 0:
                 g.flash[m] -= 1
+        sweeps_frame(g, ship)
         for m in range(len(g.present)):
             if not g.present[m] or g.left[m] <= 0:
                 continue
@@ -958,6 +983,86 @@ def planet_lost_frame(g: Game, world: World, ship) -> None:
                 g.spawn[m] = ESC_EVERY
         if not any(g.present):                      # (hit_mothership's last: won already)
             won(g)
+
+
+def sweeps_frame(g: Game, ship) -> None:
+    """The motherships' sweeps (issue #5), each present one's: its frames left counted down (at 0,
+    the next in SWEEP_EVERY, at random); at SWEEP_SPAN its middle's offsets kept (from its
+    octahedron: vertices 2 and 3 less its centre); from there the beams' mutant sound every
+    MUTANT_EVERY frames; turning (the last SWEEP_TURN), the ship (flying, vulnerable) destroyed if
+    within SWEEP_HIT of a beam at any of SWEEP_SUB steps along the frame's part of the turn, and the
+    octahedron turned (twist_geom) to the frame's end."""
+    for m in range(len(g.present)):
+        if not g.present[m]:
+            continue
+        sw = g.sweep[m]
+        sw[0] -= 1
+        t = sw[0]
+        if t <= 0:
+            sw[0] = rand_range(g, *SWEEP_EVERY)
+            continue
+        if t == SWEEP_SPAN:
+            w, c = g.ms_geom[m], g.ms_geom[m][50:53]
+            sw[1:4] = [w[6 + k] - c[k] for k in range(3)]
+            sw[4:7] = [w[9 + k] - c[k] for k in range(3)]
+        if t <= SWEEP_SPAN and t % MUTANT_EVERY == 0:
+            g.sounds |= 1 << SND_MUTANT
+        if t > SWEEP_TURN:
+            continue
+        k = SWEEP_TURN - t
+        a0, a1 = QUARTER * k // SWEEP_TURN, QUARTER * (k + 1) // SWEEP_TURN
+        if ship is not None and flying(g) and g.invuln == 0:
+            s = ship_point(ship)
+            if any(swept(s, p, b) for j in range(1, SWEEP_SUB + 1)
+                   for p, b in sweep_beams(g, m, a0 + (a1 - a0) * j // SWEEP_SUB)):
+                kill_ship(g, ship)
+        twist_geom(g, m, a1)
+
+
+def sweep_beams(g: Game, m: int, ang: int) -> list:
+    """Mothership m's four beams turned ang (16-bit turns) from where its sweep began: each (its
+    apex, world units: the centre plus the kept offsets turned ang + k quarter turns; its
+    direction, 1.14: the offset's way out, cos SWEEP_TILT, and its axis's sin SWEEP_TILT, down for
+    k even, up for k odd)."""
+    sw, c, u = g.sweep[m], g.ms_geom[m][50:53], g.ms_d[m]
+    out = []
+    for k in range(4):
+        cs, sn = cos16((ang + k * QUARTER) & 0xFFFF), sin16((ang + k * QUARTER) & 0xFFFF)
+        a = [(m16(x, cs) + m16(y, sn)) >> 14 for x, y in zip(sw[1:4], sw[4:7])]
+        rise = SWEEP_U if k & 1 else -SWEEP_U
+        out.append(([ci + ai for ci, ai in zip(c, a)],
+                    [(m16(ai, SWEEP_A10) >> 10) + (m16(ui, rise) >> 14) for ai, ui in zip(a, u)]))
+    return out
+
+
+def swept(s, p, b) -> bool:
+    """Is the point s within SWEEP_HIT of the beam from p along b (1.14), SWEEP_LEN long? (Each
+    coordinate of s - p within SWEEP_NEAR first.)"""
+    q = [a - c for a, c in zip(s, p)]
+    if any(abs(x) > SWEEP_NEAR for x in q):
+        return False
+    t = dot28(q, b) >> 14
+    if t < 0 or t > SWEEP_LEN:
+        return False
+    miss = [x - (m16(c, t) >> 14) for x, c in zip(q, b)]
+    return dot28(miss, miss) < SWEEP_HIT2
+
+
+def twist_geom(g: Game, m: int, ang: int) -> None:
+    """Mothership m's octahedron turned ang from where its sweep began: its middle's four vertices
+    the centre plus the kept offsets turned ang + k quarter turns; each face's normal its vertices'
+    offsets summed, times FACE_W >> 11 (1.14), its offset the normal's value at its first vertex."""
+    from . import motherships_ref as MS
+    w, sw = g.ms_geom[m], g.sweep[m]
+    c = w[50:53]
+    for k in range(4):
+        cs, sn = cos16((ang + k * QUARTER) & 0xFFFF), sin16((ang + k * QUARTER) & 0xFFFF)
+        for i in range(3):
+            w[3 * (2 + k) + i] = c[i] + ((m16(sw[1 + i], cs) + m16(sw[4 + i], sn)) >> 14)
+    verts = [w[3 * v:3 * v + 3] for v in range(6)]
+    for f, (a, b, cc) in enumerate(MS.FACES):
+        n = [m16(verts[a][i] + verts[b][i] + verts[cc][i] - 3 * c[i], FACE_W) >> 11 for i in range(3)]
+        w[18 + 4 * f:18 + 4 * f + 4] = [*n, MS.plane_value(n, verts[a])]
 
 
 def won(g: Game) -> None:
@@ -1226,8 +1331,8 @@ def game_frame(g: Game, world: World, ship=None, ground: int = 0, keys: int = 0)
             p[6] -= 1
     wreck_frame(g)
     g.shown = int(flying(g) and (g.invuln == 0 or g.frame & 2 == 0) or g.dead > SHRAP_START)
-    g.white = [int(g.flash[m] > 0 or g.phase == SPACE and g.hp[m] <= FRANTIC and g.frame & 1 == 1)
-               for m in range(len(g.white))]
+    g.white = [int(g.flash[m] > 0 or g.phase == SPACE and g.frame & 1 == 1 and (
+        g.hp[m] <= FRANTIC or SWEEP_TURN < g.sweep[m][0] <= SWEEP_SPAN)) for m in range(len(g.white))]
     extra_lives(g)
     music_frame(g, ship)
 
@@ -2312,7 +2417,8 @@ BLOCK["WHITE"] = section(BLOCK["FLASH"] + 4 * NSHIPS)
 BLOCK["WRECK"] = section(BLOCK["WHITE"] + 4 * NSHIPS)
 BLOCK["WSEGS"] = section(BLOCK["WRECK"] + 4 * NSHIPS)
 BLOCK["MSH"] = section(BLOCK["WSEGS"] + 4 * WRECK_WORDS * WRECK_EDGES * NSHIPS)
-BLOCK_BYTES = BLOCK["MSH"] + 12 * NSHIPS
+BLOCK["SWEEP"] = section(BLOCK["MSH"] + 12 * NSHIPS)
+BLOCK_BYTES = BLOCK["SWEEP"] + 4 * SWEEP_WORDS * NSHIPS
 # (the level's scalars are only loaded and stored, at offsets: the rest are added too)
 _SCALARS = _LEVEL_WORDS
 assert all(arm_immediate(v) for k, v in BLOCK.items() if k not in _SCALARS)
@@ -2385,6 +2491,9 @@ def block_words(g: Game) -> list[int]:
     out += [0] * (BLOCK["MSH"] // 4 - len(out))
     for h in g.ms_h:
         out += h
+    out += [0] * (BLOCK["SWEEP"] // 4 - len(out))
+    for sw in g.sweep:
+        out += sw
     return out
 
 
@@ -2446,6 +2555,8 @@ def game_from_words(words: list[int]) -> Game:
     g.wsegs = [list(words[k + WRECK_WORDS * j:k + WRECK_WORDS * (j + 1)]) for j in range(WRECK_EDGES * NSHIPS)]
     k = at("MSH")
     g.ms_h = [tuple(words[k + 3 * m:k + 3 * m + 3]) for m in range(NSHIPS)]
+    k = at("SWEEP")
+    g.sweep = [list(words[k + SWEEP_WORDS * m:k + SWEEP_WORDS * (m + 1)]) for m in range(NSHIPS)]
     return g
 
 
@@ -2514,7 +2625,7 @@ def write_asm_tables(dirpath, world: World) -> None:
                   SND_MUTANT=SND_MUTANT, GONE_GROUND=GONE_GROUND, SHOT_FAR_SPACE=SHOT_FAR_SPACE, SPACE_HP=SPACE_HP,
                   APEX_HIT2=APEX_HIT2, SCORE_MOTHERSHIP=SCORE_MOTHERSHIP, ESC_EVERY=ESC_EVERY,
                   MAX_ESCORTS=MAX_ESCORTS, ESC_OMEGA_LO=ESC_OMEGA[0], ESC_OMEGA_HI=ESC_OMEGA[1],
-                  ESC_RANGE_LO=ESC_RANGE[0], ESC_RANGE_HI=ESC_RANGE[1], ESC_DZ=ESC_DZ, ESC_CATCH=ESC_CATCH, ESC_TOP=ESC_TOP, ESC_TURN_ODDS=ESC_TURN_ODDS,
+                  ESC_RANGE_LO=ESC_RANGE[0], ESC_RANGE_HI=ESC_RANGE[1], ESC_DZ=ESC_DZ, ESC_CATCH=ESC_CATCH, SWEEP_FIRST=SWEEP_FIRST, SWEEP_STAGGER=SWEEP_STAGGER, SWEEP_EVERY_LO=SWEEP_EVERY[0], SWEEP_EVERY_HI=SWEEP_EVERY[1], SWEEP_WARN=SWEEP_WARN, SWEEP_TURN=SWEEP_TURN, SWEEP_SPAN=SWEEP_SPAN, SWEEP_SUB=SWEEP_SUB, QUARTER=QUARTER, SWEEP_LEN=SWEEP_LEN, SWEEP_A10=SWEEP_A10, SWEEP_U=SWEEP_U, SWEEP_HIT2=SWEEP_HIT2, SWEEP_NEAR=SWEEP_NEAR, SWEEP_BYTES=4 * SWEEP_WORDS, FACE_W=FACE_W, ESC_TOP=ESC_TOP, ESC_TURN_ODDS=ESC_TURN_ODDS,
                   ESC_SETTLE=ESC_SETTLE, ESC_KEEP28=ESC_KEEP28, ESC_KEEP_C=ESC_KEEP[0], ESC_KEEP_S=ESC_KEEP[1],
                   ESC_CLIMB=ESC_CLIMB, ESC_ODDS=ESC_ODDS, DEBRIS_WHITE=DEBRIS_WHITE, QUICK=int(world.quick),
                   KEY_BOTH=KEY_BOTH, KEY_REVERSE=KEY_REVERSE, SHIP_WORDS=SHIP_WORDS, GEOM_WORDS=GEOM_WORDS,
@@ -2540,6 +2651,8 @@ def write_asm_tables(dirpath, world: World) -> None:
     lines += [f"        .word   {q(h)}" for h in world.ms_heads]
     lines.append("g_drift:                                @ MS_DRIFT: a drift's step (cos, sin 1.14)")
     lines.append(f"        .word   {MS_DRIFT[0]}, {MS_DRIFT[1]}")
+    lines.append("g_sweep_ang:                            @ a sweep's turn after k frames: QUARTER k // SWEEP_TURN")
+    lines.append("        .word   " + q([QUARTER * k // SWEEP_TURN for k in range(SWEEP_TURN + 1)]))
     lines.append("g_faces:                                @ each face's vertices (motherships_ref.FACES)")
     lines.append("        .byte   " + q([v for f in _MS().FACES for v in f]))
     lines.append("        .align  2")

@@ -21,8 +21,10 @@ ms_entry:
         bl      mothership_lines
         ldmia   r13, {r8}
         bl      wreck_lines
-        ldmfd   r13!, {r8}
+        ldmia   r13, {r8}
         bl      beam_lines
+        ldmfd   r13!, {r8}
+        bl      sweep_lines
 ms_done:
         mov     r0, r0
 humans_entry:
