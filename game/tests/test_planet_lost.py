@@ -19,6 +19,7 @@ from phgame import game_ref as GR
 from phgame import hud_ref as HUD
 from phgame import motherships_ref as MS
 from phgame import objects_ref as OR
+from phgame import sprites as SP
 from phgame.radial_ref import Radial, radius
 from phgame.render_ref import Geometry
 from phgame.sprites import TEXT_FIRST as T
@@ -225,7 +226,7 @@ def test_the_shell_and_the_altimeter_in_space():
     assert [n for _, _, n in texts] == ([T, T + 1, T + 2] if g.frame & 4 else [T, T + 1])
     run(rad, w, g, s, 400, keys=lambda f: F.KEY_UP)
     assert s.alt == F.SPACE_TOP and abs(s.cam_clear - (s.cam_alt - GR.A16)) < GR.A16 // 50
-    assert OR.text_sprites(g, s, 0) == ([(54, 150, T + 2)] if g.frame & 4 else [])
+    assert OR.text_sprites(g, s, 0) == ([(*SP.TEXT_AT[2], T + 2)] if g.frame & 4 else [])
     items = HUD.hud_items(g, s, GR.GONE_GROUND)
     blue = [l for c, l in items if c == HUD.BLUE]
     assert blue == HUD.static_lines(True)
@@ -239,7 +240,7 @@ def test_the_shell_and_the_altimeter_in_space():
     assert not any(c == HUD.RED for c, _ in items)
     run(rad, w, g, s, 300, keys=lambda f: F.KEY_DOWN)
     assert s.alt == F.SPACE_FLOOR
-    assert OR.text_sprites(g, s, 0) == ([(54, 150, T + 2)] if g.frame & 4 else [])
+    assert OR.text_sprites(g, s, 0) == ([(*SP.TEXT_AT[2], T + 2)] if g.frame & 4 else [])
     run(rad, w, g, s, 20, keys=lambda f: F.KEY_UP if f < 3 else 0)
     assert F.SPACE_FLOOR + GR.TRACTOR_EDGE < s.alt < F.SPACE_TOP - GR.TRACTOR_EDGE
     assert OR.text_sprites(g, s, 0) == []

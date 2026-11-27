@@ -135,8 +135,9 @@ TEXT_FONT = {
     'S': '111100111001111', 'T': '111010010010010', 'Y': '101101010010010', ' ': '000000000000000',
 }
 TEXTS = (("DESTROY THE", 12), ("MOTHERSHIPS", 12), ("TRACTOR FIELD", 5))   # the flashing colour; magenta
-TEXT_AT = ((34, 140), (82, 140), (54, 150))     # their top left (the prototype's: DESTROY THE MOTHERSHIPS
-                                                # in two, the host's sprites being 62 pixels wide at most)
+TEXT_AT = ((34, 36), (82, 36), (54, 44))       # their top left, just below the HUD (issue #12: not over
+                                                # the ship; DESTROY THE MOTHERSHIPS in two, the host's
+                                                # sprites being 62 pixels wide at most)
 
 
 def text_sprites() -> list[Sprite]:
