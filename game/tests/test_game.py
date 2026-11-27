@@ -1203,6 +1203,33 @@ def scenario_respawn(rad, w):
 scenario_respawn.frames = 100
 
 
+def test_escorts_are_catchable_and_erratic():
+    """In space the escorts (issue #4) step at most ESC_TOP a frame (0.25 rad/s: the ship, flat
+    out at 0.35, gains on them; but a ship too near pushes one off to ESC_KEEP), and now and then
+    take a new rate, either way, and range."""
+    from phgame import flight_ref as F
+    from phgame.radial_ref import radius
+    rad, w = world()
+    g, s = battle_setup(w, left=(4, 4, 0))
+    g.invuln = 100000
+    steps, omegas = [], {}
+    for f in range(900):
+        if GR.ship_flies(g):
+            for _ in range(2):
+                F.tick(s, F.KEY_THRUST | (F.KEY_LEFT if f % 200 < 40 else 0), lambda d: radius(rad, d))
+        before = [(r.state, r.d) for r in g.raiders]
+        GR.game_frame(g, w, s, GR.GONE_GROUND, F.KEY_THRUST)
+        for k, (r, (st, d)) in enumerate(zip(g.raiders, before)):
+            if st == GR.ESCORT and r.state == GR.ESCORT:
+                if angle(r.d, F.hi(s.u)) > 0.11:         # (not pushed off by the ship: ESC_KEEP)
+                    steps.append(angle(d, r.d))
+                omegas.setdefault(k, set()).add(r.wander[1])
+    top = GR.ESC_TOP / (1 << 14)
+    assert steps and max(steps) < top * 1.05 + 0.002, (max(steps), top)
+    assert s.speed == F.MAX_SPEED and top < F.MAX_SPEED / 65536 * GR.FRAME_DT
+    assert any(len(o) >= 3 and min(o) < 0 < max(o) for o in omegas.values()), omegas
+
+
 def test_a_death_resets():
     """The ship's return after a death (Planetoid's cont_level, issue #1): it is stopped (its
     speed, bank and climb); the bullets, mines and baiters are gone; each raider's captive is set

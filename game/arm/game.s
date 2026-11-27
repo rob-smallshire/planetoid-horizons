@@ -5143,6 +5143,25 @@ vantage_frame:
 @ Corrupts R0-R10.
 escort_moves:
         stmfd   r13!, {r14}
+        bl      rand                    @ now and then (ESC_TURN_ODDS) a new rate, either
+        ldr     r1, =ESC_TURN_ODDS      @ way, and range (issue #4)
+        cmp     r0, r1
+        bhs     em_kept
+        bl      rand
+        mov     r0, r0, lsr #31
+        str     r0, [r13, #-4]!
+        ldr     r0, =ESC_OMEGA_LO
+        ldr     r1, =ESC_OMEGA_HI - ESC_OMEGA_LO
+        bl      rand_range
+        ldr     r1, [r13], #4
+        cmp     r1, #0
+        rsbne   r0, r0, #0
+        str     r0, [r9, #R_WANDER + 4]
+        ldr     r0, =ESC_RANGE_LO
+        ldr     r1, =ESC_RANGE_HI - ESC_RANGE_LO
+        bl      rand_range
+        str     r0, [r9, #R_WANDER + 8]
+em_kept:
         ldr     r0, [r9, #R_WANDER]     @ its bearing on: phi + omega
         ldr     r1, [r9, #R_WANDER + 4]
         add     r0, r0, r1
@@ -5221,6 +5240,9 @@ escort_moves:
         add     r0, r6, r0, asr #15
         cmp     r0, r5
         movgt   r0, r5
+        ldr     r1, =ESC_TOP            @ (never above ESC_TOP: the ship catches it)
+        cmp     r0, r1
+        movgt   r0, r1
         qmul    r1, r0, r0, r2, r3      @ (step_of: cos 1 - s^2 / 2, sin s)
         ldr     r4, =fv + FV_STEP
         mov     r2, #1 << 14

@@ -314,7 +314,11 @@ MAX_ESCORTS = 4                              # at most four about
 ESC_OMEGA = (round(0.3 * FRAME_DT * 65536 / (2 * math.pi)), round(0.6 * FRAME_DT * 65536 / (2 * math.pi)))
 ESC_RANGE = (round(0.15 * 65536 / (2 * math.pi)), round(0.25 * 65536 / (2 * math.pi)))   # circling the ship
 ESC_DZ = round(0.02 * A16)                   # at the height of its beam there, give or take this
-ESC_CATCH = round(0.25 * FRAME_DT * (1 << 14))              # its most a frame: the ship's speed + 0.25 rad/s
+ESC_CATCH = round(0.25 * FRAME_DT * (1 << 14))              # its most a frame: the ship's speed + 0.25 rad/s,
+ESC_TOP = round(0.25 * FRAME_DT * (1 << 14))                # but never above 0.25 rad/s: the ship (0.35) catches
+                                                            # it (issue #4)
+ESC_TURN_ODDS = round(1 / 40 * (1 << 32))                   # a new rate (either way) and range, a frame's odds
+                                                            # (about every 3 s: erratic, issue #4)
 ESC_SETTLE = round((1 - math.exp(-FRAME_DT / 0.8)) * 32768)  # settling, time constant 0.8 s
 ESC_KEEP28 = round(math.cos(0.1) * (1 << 28))               # never nearer than 0.1 rad
 ESC_KEEP = (round(math.cos(0.1) * (1 << 14)), round(math.sin(0.1) * (1 << 14)))
@@ -1773,12 +1777,18 @@ def baiter_moves(g: Game, world: World, j: int, f, ship) -> None:
 
 def escort_moves(g: Game, r: Raider, ship) -> None:
     """An escort swarming (the prototype's, in space: not ramming): circling the ship, its bearing
-    phi turning omega a frame, range away; kept pace with however fast the ship flies (at most its
-    speed and ESC_CATCH a frame), settling towards its place (the gap's ESC_SETTLE a frame, plus the
+    phi turning omega a frame, range away (a new omega, either way, and range now and then:
+    ESC_TURN_ODDS a frame, issue #4); kept pace with the ship (at most its speed and ESC_CATCH a
+    frame, and never above ESC_TOP, so the ship flying flat out catches it), settling towards its place (the gap's ESC_SETTLE a frame, plus the
     ship's speed: the gap the chord, as a baiter's); never nearer than ESC_KEEP; at the height of
     the ship's beam at its distance (at most BAIT_REACH), give or take its dz, climbing at most
     ESC_CLIMB, within the shell (flight_ref.SPACE_FLOOR-SPACE_TOP)."""
     phi, omega, rng = r.wander
+    if rand(g) < ESC_TURN_ODDS:                     # now and then a new rate, either way, and range
+        sign = rand(g) >> 31
+        omega = rand_range(g, *ESC_OMEGA)
+        omega = -omega if sign else omega
+        rng = rand_range(g, *ESC_RANGE)
     phi = (phi + omega) & 0xFFFF
     r.wander = (phi, omega, rng)
     h, side, u = ship_axes(ship)
@@ -1788,7 +1798,7 @@ def escort_moves(g: Game, r: Raider, ship) -> None:
     target = renormalise([(m16(a, cr) + m16(b, sr)) >> 14 for a, b in zip(u, dirn)])
     gap = min(isqrt((1 << 29) - 2 * dot28(r.d, target)), 32767)
     spd = m16(abs(ship.speed), SPEED_K14) >> 14
-    step = min(spd + ESC_CATCH, (m16(gap, ESC_SETTLE) >> 15) + spd)
+    step = min(spd + ESC_CATCH, (m16(gap, ESC_SETTLE) >> 15) + spd, ESC_TOP)
     d = list(towards(r.d, target, step_of(step)))
     c28 = dot28(d, u)
     if c28 > ESC_KEEP28:                            # too near: backed off to ESC_KEEP
@@ -2441,7 +2451,7 @@ def write_asm_tables(dirpath, world: World) -> None:
                   SND_MUTANT=SND_MUTANT, GONE_GROUND=GONE_GROUND, SHOT_FAR_SPACE=SHOT_FAR_SPACE, SPACE_HP=SPACE_HP,
                   APEX_HIT2=APEX_HIT2, SCORE_MOTHERSHIP=SCORE_MOTHERSHIP, ESC_EVERY=ESC_EVERY,
                   MAX_ESCORTS=MAX_ESCORTS, ESC_OMEGA_LO=ESC_OMEGA[0], ESC_OMEGA_HI=ESC_OMEGA[1],
-                  ESC_RANGE_LO=ESC_RANGE[0], ESC_RANGE_HI=ESC_RANGE[1], ESC_DZ=ESC_DZ, ESC_CATCH=ESC_CATCH,
+                  ESC_RANGE_LO=ESC_RANGE[0], ESC_RANGE_HI=ESC_RANGE[1], ESC_DZ=ESC_DZ, ESC_CATCH=ESC_CATCH, ESC_TOP=ESC_TOP, ESC_TURN_ODDS=ESC_TURN_ODDS,
                   ESC_SETTLE=ESC_SETTLE, ESC_KEEP28=ESC_KEEP28, ESC_KEEP_C=ESC_KEEP[0], ESC_KEEP_S=ESC_KEEP[1],
                   ESC_CLIMB=ESC_CLIMB, ESC_ODDS=ESC_ODDS, DEBRIS_WHITE=DEBRIS_WHITE, QUICK=int(world.quick),
                   KEY_BOTH=KEY_BOTH, KEY_REVERSE=KEY_REVERSE, SHIP_WORDS=SHIP_WORDS, GEOM_WORDS=GEOM_WORDS,
