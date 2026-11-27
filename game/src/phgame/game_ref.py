@@ -233,6 +233,8 @@ SWARM_CLIMB = round(0.15 * FRAME_DT * A16)   # climbing at most 0.15 R/s
 SWARM_NEAR28 = round(math.cos(0.03) * (1 << 28))   # rushing until 0.03 rad from the ship,
 SWARM_TURN28 = round(math.cos(0.25) * (1 << 28))   # then on to 0.25 rad before turning back
 POD_SWARM_MIN, POD_SWARM_MASK = 5, 7               # a pod's swarmers: 5 + 0-7 (Planetoid's)
+SWARM_CONE = round(math.radians(40) / (2 * math.pi) * 65536)   # sprayed away from the ship, within 40 degrees
+                                                   # either way of straight away (issue #6)
 MAX_MINES = 3
 MINE_WORDS = 4                   # x, y, z (world units), frames left
 MINE_LIFE = round(8 / FRAME_DT)  # 100 frames
@@ -1943,8 +1945,9 @@ def music_byte(g: Game) -> int:
 def kill_foe(g: Game, j: int) -> None:
     """Foe j destroyed (the prototype's killFoe): the raiders' sounds, its burst (a pod's red,
     magenta and white), Planetoid's score; a pod, however it dies, releases 5-12 swarmers where
-    it was, each heading a random way, rushing once 0.25 rad from the ship (into free slots: the
-    rest are lost)."""
+    it was, sprayed out in a cone away from the ship (spray_axes, within SWARM_CONE of straight
+    away, issue #6; a random way if the ship is straight above), rushing once 0.25 rad from the
+    ship (into free slots: the rest are lost)."""
     f = g.foes[j]
     kind = f[0]
     g.sounds |= 1 << SND_HIT | 1 << SND_EXPLODE
@@ -1954,12 +1957,33 @@ def kill_foe(g: Game, j: int) -> None:
     d, alt, ground = tuple(f[1:4]), f[7], f[11]
     f[:] = [0] * FOE_WORDS
     if kind == POD:
+        axes = spray_axes(g, d)
         n = POD_SWARM_MIN + (rand(g) >> 29 & POD_SWARM_MASK)
         for _ in range(n):
             k = launch_foe(g, SWARMER, d, alt)
             if k < 0:
                 break
             g.foes[k][11] = ground
+            if axes is not None:                    # sprayed out in a cone away from the ship
+                a = rand_range(g, -SWARM_CONE, SWARM_CONE)
+                cs, sn = cos16(a), sin16(a)
+                g.foes[k][4:7] = [(m16(x, cs) + m16(y, sn)) >> 14 for x, y in zip(*axes)]
+
+
+def spray_axes(g: Game, d):
+    """A pod's swarmers' cone (issue #6), the pod at d (1.14): (away, side), the way straight away
+    from the ship (where it was last frame, ship_at) across d, and across both (d x away), 1.14;
+    None if the ship is straight above it (or nowhere yet)."""
+    p = g.ship_at
+    c = dot28(p, d) >> 14
+    w = [(m16(c, b) >> 14) - a for a, b in zip(p, d)]
+    n = isqrt(dot28(w, w))
+    if n == 0:
+        return None
+    a = [idiv(x << 14, n, 15) for x in w]
+    side = [(m16(d[1], a[2]) - m16(d[2], a[1])) >> 14, (m16(d[2], a[0]) - m16(d[0], a[2])) >> 14,
+            (m16(d[0], a[1]) - m16(d[1], a[0])) >> 14]
+    return a, side
 
 
 def kill_ship(g: Game, ship) -> None:
@@ -2434,7 +2458,7 @@ def write_asm_tables(dirpath, world: World) -> None:
                   BOMBER=BOMBER, POD=POD, SWARMER=SWARMER, BAITER=BAITER, FOE_CLEAR=FOE_CLEAR,
                   FOE_LOW=FOE_LOW, FOE_SPAN=FOE_SPAN, POD_LOW=POD_LOW, POD_SPAN=POD_SPAN, BOMB_AMP=BOMB_AMP,
                   BOMB_PH=BOMB_PH, SWARM_AMP=SWARM_AMP, SWARM_PH=SWARM_PH, SWARM_CLIMB=SWARM_CLIMB,
-                  SWARM_NEAR28=SWARM_NEAR28, SWARM_TURN28=SWARM_TURN28, POD_SWARM_MIN=POD_SWARM_MIN,
+                  SWARM_NEAR28=SWARM_NEAR28, SWARM_TURN28=SWARM_TURN28, POD_SWARM_MIN=POD_SWARM_MIN, SWARM_CONE=SWARM_CONE,
                   POD_SWARM_MASK=POD_SWARM_MASK, MAX_MINES=MAX_MINES, MINE_BYTES=4 * MINE_WORDS,
                   MINE_LIFE=MINE_LIFE, MINE_ODDS=MINE_ODDS, SWARM_ODDS=SWARM_ODDS, BAIT_ODDS=BAIT_ODDS,
                   SWEEP_ODDS=SWEEP_ODDS, SWARM_SND_ODDS=SWARM_SND_ODDS, MAX_BAITERS=MAX_BAITERS,

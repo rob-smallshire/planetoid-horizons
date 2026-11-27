@@ -433,6 +433,33 @@ def test_pods_burst_into_swarmers():
     assert sum(f[0] == GR.SWARMER for f in g.foes) >= 5
 
 
+def test_swarmers_spray_away():
+    """A pod destroyed near the ship (issue #6): its swarmers sprayed out in a cone, each heading
+    within 40 degrees of straight away from the ship (where it was last frame), not all one way;
+    then they fly out (farther from the ship) before turning back to rush it."""
+    from phgame import flight_ref as F
+    rad, w, g, s = foe_setup(4)
+    g.ship_at = GR.ship_point(s)
+    d = ahead_dir(s, 0.12, 0.05)
+    j = GR.launch_foe(g, GR.POD, d, s.alt)
+    GR.kill_foe(g, j)
+    swarm = [f for f in g.foes if f[0] == GR.SWARMER]
+    assert len(swarm) >= GR.POD_SWARM_MIN
+    u = [c / (1 << 14) for c in F.hi(s.u)]
+    dd = [c / (1 << 14) for c in d]
+    k = sum(a * b for a, b in zip(u, dd))
+    away = [k * b - a for a, b in zip(u, dd)]
+    n = math.sqrt(sum(c * c for c in away))
+    away = [c / n for c in away]
+    cones = [sum(a * b / (1 << 14) for a, b in zip(away, f[4:7])) for f in swarm]
+    assert min(cones) > math.cos(math.radians(40)) - 0.01 and max(cones) - min(cones) > 0.03, cones
+    before = [angle(f[1:4], F.hi(s.u)) for f in swarm]
+    for _ in range(3):
+        GR.game_frame(g, w, s, w.radius(F.hi(s.u)), 0)
+    after = [angle(f[1:4], F.hi(s.u)) for f in g.foes if f[0] == GR.SWARMER]
+    assert all(a > b for a, b in zip(after, before)), (before, after)
+
+
 def test_swarmers_swing_through_and_shoot():
     """Swarmers rush the ship (0.22 rad/s scaled), past it, on to 0.25 rad and back, about its
     height; shooting as they come (Planetoid's 30/256 a tick), if seen; Planetoid's swarmer

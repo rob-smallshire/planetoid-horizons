@@ -4198,7 +4198,8 @@ kill_foe:
         bl      zero
         cmp     r7, #POD
         ldmnefd r13!, {r9, pc}
-        bl      rand                    @ a pod: its swarmers
+        bl      spray_axes              @ a pod: its swarmers, sprayed in a cone away from
+        bl      rand                    @ the ship (issue #6)
         mov     r0, r0, lsr #29
         and     r0, r0, #POD_SWARM_MASK
         add     r0, r0, #POD_SWARM_MIN
@@ -4222,7 +4223,90 @@ kill_foe:
         ldr     r2, =fv + FV_KD + 16
         ldr     r2, [r2]
         str     r2, [r1, #F_GROUND]
+        ldr     r8, =cv                 @ its heading: away cos a + side sin a, a within
+        ldr     r0, [r8, #24]           @ SWARM_CONE either way (none: as launched)
+        cmp     r0, #0
+        beq     1b
+        mov     r9, r1
+        ldr     r0, =-SWARM_CONE
+        ldr     r1, =2 * SWARM_CONE
+        bl      rand_range
+        mov     r6, r0
+        bl      cos16
+        mov     r7, r0
+        mov     r0, r6
+        bl      sin16
+        mov     r6, r0
+        .irp    c, 0, 4, 8
+        ldr     r0, [r8, #\c]
+        qmul    r0, r0, r7, r1, r2
+        ldr     r1, [r8, #12 + \c]
+        qmul    r1, r1, r6, r2, r3
+        add     r0, r0, r1
+        mov     r0, r0, asr #14
+        str     r0, [r9, #F_H + \c]
+        .endr
         b       1b
+
+@ fv + FV_KD -> a pod's direction (1.14): into cv, its swarmers' cone
+@ (game_ref.spray_axes): away from the ship (ship_at) across it, and across
+@ both (d x away), 1.14, and 1; or 0 at cv + 24 if the ship is straight above
+@ it. Corrupts R0-R8.
+spray_axes:
+        stmfd   r13!, {r9, r10, r14}
+        ldr     r9, =fv + FV_KD
+        add     r10, r12, #G_SHIP_AT
+        dot28   r0, r10, r9, r1, r2, r3, r4
+        mov     r7, r0, asr #14         @ c: the ship's part along d
+        ldr     r8, =cv
+        .irp    c, 0, 4, 8              @ w = c d - p
+        ldr     r0, [r9, #\c]
+        qmul    r0, r7, r0, r1, r2
+        mov     r0, r0, asr #14
+        ldr     r1, [r10, #\c]
+        sub     r0, r0, r1
+        str     r0, [r8, #\c]
+        .endr
+        dot28   r0, r8, r8, r1, r2, r3, r4
+        bl      isqrt
+        movs    r5, r0
+        str     r5, [r8, #24]           @ (0: none)
+        ldmeqfd r13!, {r9, r10, pc}
+        mov     r6, #0                  @ away: w / |w|
+1:      ldr     r0, [r8, r6]
+        mov     r1, r5
+        bl      sdiv15
+        str     r0, [r8, r6]
+        add     r6, r6, #4
+        cmp     r6, #12
+        blo     1b
+        .irp    k, 0, 1, 2              @ side = d x away
+        .if     \k == 0
+        ldr     r0, [r9, #4]
+        ldr     r1, [r8, #8]
+        ldr     r2, [r9, #8]
+        ldr     r3, [r8, #4]
+        .elseif \k == 1
+        ldr     r0, [r9, #8]
+        ldr     r1, [r8, #0]
+        ldr     r2, [r9, #0]
+        ldr     r3, [r8, #8]
+        .else
+        ldr     r0, [r9, #0]
+        ldr     r1, [r8, #4]
+        ldr     r2, [r9, #4]
+        ldr     r3, [r8, #0]
+        .endif
+        qmul    r0, r0, r1, r4, r5
+        qmul    r2, r2, r3, r4, r5
+        sub     r0, r0, r2
+        mov     r0, r0, asr #14
+        str     r0, [r8, #12 + 4 * \k]
+        .endr
+        mov     r0, #1
+        str     r0, [r8, #24]
+        ldmfd   r13!, {r9, r10, pc}
+        .ltorg
 
 @ A baiter (game_ref.launch_baiter): from the nearest mothership present,
 @ BAIT_ALT high (none: 0.8 rad behind the ship, at its height); its station on
@@ -5552,6 +5636,7 @@ whv:    .space  20                      @ the whine's nearest carrier: d, it, it
 lv:     .space  72                      @ the laser: u, h, start, d, end, unit
 lw:     .space  12
 rv:     .space  24                      @ respawn_reset's: the ship's u, then nothing (0, 0, 0)
+cv:     .space  28                      @ spray_axes': away, side (1.14), valid (1) or not
 tv:     .space  48                      @ the ship's frame: h, side, u, its point
 tw:     .space  12
 g_lsamp:                                @ the laser's samples along it, 0.12
