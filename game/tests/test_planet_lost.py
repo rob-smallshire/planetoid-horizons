@@ -513,6 +513,7 @@ def test_the_wreck_and_won():
     # won: the escorts blown up (green among the particles), no score for them, no bullets
     assert all(r.state == GR.FREE for r in g.raiders) and not any(b[6] for b in g.shots)
     pose = F.camera_pose(s)
+    OR.set_top(geometry(), g, pose)                             # (the HUD's clip, as frame_lines sets it)
     yellow, green = DR.wreck_lines(geometry(), pose, g)
     assert yellow and green
     lines = OR.frame_lines(geometry(), rad, pose, [MS.from_geom(x) for x in g.ms_geom], g, s, GR.GONE_GROUND,

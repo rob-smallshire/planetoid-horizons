@@ -433,7 +433,11 @@ def laser_lines(g, pose: dict, game) -> tuple[int, list]:
     return FLASH, lines
 
 
-BRACKET_X = (53, 106)           # the middle third: raiders whose sprites centre here are bracketed
+BRACKET_X = (53, 106)           # a 3 x 3 division of the screen's middle cell, raised to the aim: raiders
+BRACKET_Y = (51, 136)           # whose sprites centre here are bracketed (issue #7). The middle third
+                                # across; a third of the height (85 rows) about the reticle's row flying
+                                # level (93), which runs from 62 (climbing) to 124 (diving): the screen's
+                                # own middle third (85-170) would miss what the beam reaches climbing
 BRACKET_RED, BRACKET_GREEN, BRACKET_YELLOW = GR.RED, GR.GREEN_C, GR.YELLOW
 
 
@@ -449,10 +453,11 @@ def visible_raiders(g, rad, pose: dict, game, sprites, zs: int, boxes) -> list:
 
 def bracket_lines(g, rad, pose: dict, game, ship, sprites, boxes) -> list:
     """The range brackets (a trial; the user): about each raider drawn whose sprite centres in
-    the middle third, four L-shaped corners just outside its sprite (so they grow as it
-    nears): red beyond the beam's reach (its distance along the beam from the ship), green
-    within it, yellow and dotted behind the ship; three (colour, lines) groups."""
-    groups = {BRACKET_RED: [], BRACKET_GREEN: [], BRACKET_YELLOW: []}
+    the middle of a 3 x 3 division of the screen, raised to the aim (BRACKET_Y; issue #7), four L-shaped corners just outside
+    its sprite (so they grow as it nears): green within the beam's reach (its distance along the
+    beam from the ship), yellow and dotted behind the ship; none beyond it (issue #9: the red
+    ones dropped); two (colour, lines) groups."""
+    groups = {BRACKET_GREEN: [], BRACKET_YELLOW: []}
     if GR.flying(game):
         from . import flight_ref as F
         u, h = F.hi(ship.u), F.hi(ship.h)
@@ -461,10 +466,13 @@ def bracket_lines(g, rad, pose: dict, game, ship, sprites, boxes) -> list:
         s = GR.ship_point(ship)
         for left, top, n, p in visible_raiders(g, rad, pose, game, sprites, ship_depth(pose, ship), boxes):
             sp = sprites[n]
-            if not BRACKET_X[0] <= left + (sp.w >> 1) <= BRACKET_X[1]:
+            if not (BRACKET_X[0] <= left + (sp.w >> 1) <= BRACKET_X[1]
+                    and BRACKET_Y[0] <= top + (sp.h >> 1) <= BRACKET_Y[1]):
                 continue
             t = GR.dot28([a - b for a, b in zip(p, s)], d) >> 14
-            colour = BRACKET_YELLOW if t < 0 else BRACKET_GREEN if t <= GR.LASER_LEN else BRACKET_RED
+            if t > GR.LASER_LEN:
+                continue
+            colour = BRACKET_YELLOW if t < 0 else BRACKET_GREEN
             x0, x1, y0, y1 = left - 2, left + sp.w + 1, top - 3, top + sp.h + 2
             if x0 < 0 or x1 > 159 or y0 < HR.SP.PLAYFIELD_TOP or y1 > 255:
                 continue

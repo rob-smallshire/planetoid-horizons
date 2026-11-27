@@ -72,6 +72,59 @@ def test_raiders_are_drawn():
     assert raiders > 5
 
 
+def staged_brackets(frames: list, n: int = 6) -> list:
+    """n frames (of played's, the ship flying) each with raider 0 on the beam (0.1-0.45 R along
+    it, in reach), raider 1 just behind the ship and raider 2 0.3 R ahead and 0.09 R up (in reach, high
+    on the screen, out of the brackets' band), the others gone: the range brackets, for sure."""
+    import math
+    out = []
+    for pose, s, ground, game in [fr for fr in frames if GR.flying(fr[3])][:n]:
+        gm = GR.game_from_words(GR.block_words(game))
+        for r in gm.raiders[3:]:
+            r.state = GR.FREE
+        u, h = F.hi(s.u), F.hi(s.h)
+        cos14, sin14 = GR.beam_tilt(s)
+        beam = [(hc * cos14 + uc * sin14) / (1 << 28) for uc, hc in zip(u, h)]
+        at = [c / GR.S for c in GR.ship_point(s)]
+        for k, (t, way) in enumerate(((0.1 + 0.07 * len(out), beam), (-0.04, [c / (1 << 14) for c in h]),
+                                      (0.3, [(hc + 0.3 * uc) / (1 << 14) for hc, uc in zip(h, u)]))):
+            p = [a + t * b for a, b in zip(at, way)]
+            m = math.sqrt(sum(c * c for c in p))
+            r = gm.raiders[k]
+            r.state, r.d, r.alt = GR.PATROL, tuple(round(c / m * (1 << 14)) for c in p), round(m * GR.A16)
+            r.ground = 0
+        out.append((pose, s, ground, gm))
+    return out
+
+
+def test_the_range_brackets():
+    """Brackets (issues #7, #9) only about raiders centred in the middle third across and in a third
+    of the height about the aim (objects_ref.BRACKET_X, BRACKET_Y): green within the beam's reach,
+    yellow (dotted, 12 lines) behind the ship; beyond its reach, none (no red); none high on the
+    screen."""
+    import math
+    g, rad, w, frames = played(400, 40)
+    sprites = game_sprites()
+    staged = staged_brackets(frames[2:], 4)
+    assert len(staged) == 4
+    for pose, s, ground, game in staged:
+        OR.set_top(g, game)
+        boxes = OR.Boxes(g, pose)
+        shown = OR.visible_raiders(g, rad, pose, game, sprites, OR.ship_depth(pose, s), boxes)
+        assert len(shown) == 3 and min(top for _, top, _, _ in shown) < OR.BRACKET_Y[0] - 8, shown
+        groups = dict(OR.bracket_lines(g, rad, pose, game, s, sprites, boxes))
+        assert set(groups) == {OR.BRACKET_GREEN, OR.BRACKET_YELLOW}
+        assert len(groups[OR.BRACKET_GREEN]) == 8 and len(groups[OR.BRACKET_YELLOW]) == 12, groups
+        far = GR.game_from_words(GR.block_words(game))       # raider 0 beyond reach: none
+        u, h = F.hi(s.u), F.hi(s.h)
+        cos14, sin14 = GR.beam_tilt(s)
+        p = [a / GR.S + 0.7 * (hc * cos14 + uc * sin14) / (1 << 28) for a, uc, hc in zip(GR.ship_point(s), u, h)]
+        m = math.sqrt(sum(c * c for c in p))
+        far.raiders[0].d, far.raiders[0].alt = tuple(round(c / m * (1 << 14)) for c in p), round(m * GR.A16)
+        groups = dict(OR.bracket_lines(g, rad, pose, far, s, sprites, boxes))
+        assert groups[OR.BRACKET_GREEN] == [] and len(groups[OR.BRACKET_YELLOW]) == 12
+
+
 def far_side(pose: dict, s, ahead: float = 0.0) -> tuple:
     """The point 1.1 R from the centre where the line of sight to the planetoid's 1 R sphere
     beneath the ship (or ``ahead`` rad ahead of it) comes out of the far side."""
@@ -94,6 +147,7 @@ def test_arm_matches_the_reference(tmp_path, capsys):
     from phgame.armtime import ArmBench
     from phgame.emu import Machine
     g, rad, w, frames = played(1000, 2, dive_every=700, rescue_at=100, fire=True)
+    frames += staged_brackets(frames)
     sprites = game_sprites()
     hz = HR.horizon(rad, w.humans)
     from phgame import motherships_ref as MS

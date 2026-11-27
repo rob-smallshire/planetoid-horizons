@@ -1822,7 +1822,7 @@ u_next: add     r12, r12, #POPUP_BYTES
 
 @ bracket_lines: R10 = the context, R11 = the squares, R8 -> the game's block,
 @ R7 -> the flight block, after object_sprites (brk: the raiders it drew): the
-@ range brackets (a trial), red, then green, then yellow, each group after its
+@ range brackets (a trial), green, then yellow, each group after its
 @ colour marker, onto the frame's lines; then their count (objects_ref.
 @ bracket_lines). Corrupts R0-R9, R12.
         .equ    FL_H, 12
@@ -1866,8 +1866,8 @@ bracket_lines:
         mov     r0, r0, asr #14
         str     r0, [r9, #BV_D + \c]
         .endr
-        mov     r0, #1                  @ red, then green, then yellow
-kb_pass:
+        mov     r0, #2                  @ green, then yellow (beyond reach: none, red's
+kb_pass:                                @ dropped)
         ldr     r9, =bv
         str     r0, [r9, #BV_COLOUR]
         mov     r0, #0
@@ -1886,10 +1886,15 @@ kb_loop:
         add     r12, r12, r0, lsl #5
         sub     r12, r12, r0, lsl #2
         ldmia   r12, {r4, r5, r6, r7}
-        add     r0, r4, r6, lsr #1      @ centred in the middle third?
+        add     r0, r4, r6, lsr #1      @ centred in the middle of a 3 x 3 division?
         cmp     r0, #53
         blt     kb_loop
         cmp     r0, #106
+        bgt     kb_loop
+        add     r0, r5, r7, lsr #1      @ (objects_ref.BRACKET_Y: raised to the aim)
+        cmp     r0, #51
+        blt     kb_loop
+        cmp     r0, #136
         bgt     kb_loop
         add     r0, r12, #16            @ t: (it - the ship) . the beam's direction >> 14
         ldmia   r0, {r1, r2, r3}
