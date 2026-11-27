@@ -52,6 +52,8 @@ assert (BAR[0] + 2) % 4 == 0 and (BAR[2] - 1) % 4 == 0
 BAR_FILL_ROWS = BAR[3] - BAR[1] - 3           # the fill's rows, up from y1 - 2 to y0 + 2
 assert BAR_FILL_ROWS < 255                    # (a byte in the loader's table; &FF ends it)
 SCENE = (0, 84, 300, 255)                     # the picture's box: x0, y0, x1, y1
+ROOM_X = (BAR[0] - 2) / 2                     # the middle of the room the bar leaves (x 0-299): the title,
+                                              # the byline and the planetoid's disc centred on it (issue #14)
 
 # The game's 3 x 5 glyphs (the prototype's FONT), and a Z for HORIZONS
 FONT = {
@@ -145,13 +147,15 @@ def planetoid_scene() -> tuple[Scene, Camera]:
     eye = view * 6.0
     up = np.array([0.0, 0.0, 1.0])
     cam = Camera(eye, [0, 0, 0], up, f_px=0, centre=(0, 0))
-    # frame: the planetoid's disc about 116 rows high, centred across the picture's box, and
+    # frame: the planetoid's disc about 116 rows high, centred across the room the bar leaves, and
     # down midway between the title's foot and the screen's
     x0, y0, x1, y1 = SCENE
     r_rows = 64
     cam.fy = r_rows * math.sqrt(36 - 1.05 ** 2) / 1.05
     cam.fx = cam.fy / PIXEL_ASPECT
-    cam.cx, cam.cy = (x0 + x1) / 2, (TITLE_BOX[3] + 1 + H) / 2
+    cam.cx, cam.cy = ROOM_X, (TITLE_BOX[3] + 1 + H) / 2
+    px, _, _ = cam.project(verts)                # (its drawn disc, not its centre, on the room's middle)
+    cam.cx += ROOM_X - (px.min() + px.max()) / 2
 
     # motherships: at their height, about the planetoid, some before it, one behind its limb
     r, u, f = cam.r, cam.u, -cam.f              # f: towards the eye
@@ -381,7 +385,7 @@ TITLE_GLYPHS = {
 # height above it and its distance from the plane, in strokes); each letter extruded
 # perpendicular to the plane, back (depth), so its underside shows below it, red; a black rule
 # (rule pixels; 0: none) about each letter and between its face and side; fitted to TITLE_BOX.
-TITLE_BOX = (8, 25, 312, 84)                    # x0, y0, x1, y1: the title fitted within
+TITLE_BOX = (4, 25, 295, 84)                    # x0, y0, x1, y1: the title fitted within (centred on ROOM_X)
 TITLE_STYLE = dict(lines=("PLANETOID", "HORIZONS"), lead=5.6, tilt=35.0, eye=(1.0, 12.0), depth=2.4, rule=1)
 
 
@@ -475,7 +479,7 @@ def draw_text(img, text: str, top: int, scale: tuple[int, int], col: int, shadow
 
 
 def draw_byline(img) -> None:
-    """The byline, yellow Lobster, centred over the title, BYLINE_ROWS from its ascenders to its
+    """The byline, yellow Lobster, centred over the title (on ROOM_X), BYLINE_ROWS from its ascenders to its
     descenders; drawn SS times finer and resolved to whole pixels (BYLINE_COVER covered)."""
     from PIL import Image, ImageDraw, ImageFont
     font = ImageFont.truetype(str(BYLINE_FONT_FILEPATH), 100 * SS)
@@ -486,7 +490,7 @@ def draw_byline(img) -> None:
     m = Image.new("L", (W * SS, H * SS), 0)
     dr = ImageDraw.Draw(m)
     x0, _, x1, _ = dr.textbbox((0, 0), BYLINE, font=font)
-    left = (W * SS - (x1 - x0)) / 2 - x0
+    left = ROOM_X * SS - (x1 - x0) / 2 - x0
     dr.text((left, BYLINE_TOP * SS + (BYLINE_ROWS * SS - asc - desc) / 2), BYLINE, font=font, fill=255)
     a = np.asarray(m, float) / 255
     img[a.reshape(H, SS, W, SS).mean(axis=(1, 3)) >= BYLINE_COVER] = YELLOW
