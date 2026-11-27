@@ -266,6 +266,10 @@ def test_arm_matches_the_reference(tmp_path, capsys):
             g.top = 0
             # the lines after the terrain's (the terrain's own are test_arm_render's; on a few
             # poses the ARM's terrain differs: see docs/runtime/toolchain.md)
+            # (cut to the frame's cap as the ARM cuts its own, from its own terrain: fit)
+            tail = OR.tail_lines(game)
+            whole = got_lines[:n_terrain] + want_lines[len(terrain):]
+            want_lines = terrain + OR.fit(whole[:len(whole) - len(tail)], tail, 254)[n_terrain:]
             assert got_lines[n_terrain:] == want_lines[len(terrain):], (stamp, [(i, a, b) for i, (a, b) in enumerate(zip(got_lines[n_terrain:], want_lines[len(terrain):])) if a != b][:6], len(got_lines) - n_terrain, len(want_lines) - len(terrain))
             terrain_differs += got_lines[:n_terrain] != terrain
             drawn += sum(1 for x in got if OR.RAIDER_FIRST <= x[2] < SP.POPUP_FIRST)
@@ -282,3 +286,29 @@ def test_arm_matches_the_reference(tmp_path, capsys):
     assert popups > 0 and shrapnel > 0 and reticles > 0 and brackets > 0 and bullets > 0 and hidden_bullets > 0
     assert seen > 0 and foes_seen > 0 and mines > 0 and leaning > 0
     assert {s for _, s in steps} == {0, 1, 2} and {k for k, _ in steps} == {1, 2, 3, 4}
+
+
+def test_the_level_shown():
+    """The level (issue #10): ATTACK WAVE and its number just below the HUD for a level's first
+    4 s (the tally's sprites), if the list has room for them all; and L with two digits in the
+    HUD, cyan, beside the humans left."""
+    from phgame import hud_ref as HUD
+    from phgame import sprites as SP
+    doc = json.loads(GEOMETRY_FILEPATH.read_text())
+    rad = Radial.from_geometry(doc)
+    w = GR.world_from(doc, Geometry.load(GEOMETRY_FILEPATH), rad)
+    game = GR.new_game(w)
+    GR.start_level(game, w, 12)
+    s = F.Ship.start()
+    shown = []
+    for f in range(60):
+        GR.game_frame(game, w, s, radius(rad, F.hi(s.u)), 0)
+        shown.append(OR.text_sprites(game, s, 0))
+    want = [(OR.BANNER_X, OR.BANNER_ROW, SP.TALLY_FIRST), (OR.BANNER_NUM_X, OR.BANNER_ROW, SP.TALLY_DIGITS + 1),
+            (OR.BANNER_NUM_X + 4, OR.BANNER_ROW, SP.TALLY_DIGITS + 2)]
+    assert shown[:OR.BANNER_FRAMES - 1] == [want] * (OR.BANNER_FRAMES - 1) and shown[OR.BANNER_FRAMES:] == [[]] * 10
+    assert OR.text_sprites(game, s, SP.MAX_SPRITES - 2) == [] or game.level_t >= OR.BANNER_FRAMES
+    game.level_t = 0
+    assert OR.text_sprites(game, s, SP.MAX_SPRITES - 2) == [] and OR.text_sprites(game, s, SP.MAX_SPRITES - 3) == want
+    cyan = [l for c, l in HUD.hud_items(game, s, radius(rad, F.hi(s.u))) if c == HUD.CYAN and l[1] >= 20]
+    assert cyan[:len(HUD.text("L12", 20, 20))] == HUD.text("L12", 20, 20)

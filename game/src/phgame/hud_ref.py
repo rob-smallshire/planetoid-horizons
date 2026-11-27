@@ -18,7 +18,7 @@ list (the host draws them with the terrain's, colour by colour after markers):
   tick every 0.1 R, the shell's floor and top long, the motherships' height magenta:
   space_row), and no terrain or warning;
 * at the left, the game's state: the score (six yellow digits), lives (white marks), humans
-  left (H and two digits, green); at the right, the ship's: the altimeter, the speed bar (cyan;
+  left (H and two digits, green), the level (L and two digits, cyan: issue #10); at the right, the ship's: the altimeter, the speed bar (cyan;
   magenta in reverse; row 28 from SHIP_X) and the smart bombs (magenta marks, rows 21-23); GAME OVER, PLANET LOST (but in the battle in
   space, whose words are sprites: objects_ref.text_sprites).
 
@@ -213,6 +213,7 @@ def hud_items(game, ship, ground: int, ms_centres: list | None = None) -> list:
         items += [(WHITE, (x, 13, x, 13)), (WHITE, (x - 1, 14, x + 1, 14))]
     left = sum(1 for st in game.humans if st != GR.LOST)
     items += [(GREEN, l) for l in text('H' + digits(left, 2), 4, 20)]
+    items += [(CYAN, l) for l in text('L' + digits(game.level, 2), 20, 20)]     # the level (issue #10)
     for i in range(min(game.bombs, SMART_SHOWN)):  # the smart bombs: a magenta mark each, right
         x = SHIP_X + 3 * i
         items.append((MAGENTA, (x, 21, x, 23)))
@@ -292,6 +293,7 @@ def write_asm_tables(dirpath, ms_centres: list) -> None:
              f"        .equ    STICK, {STICK}",
              f"        .equ    TOP_Y16, {TOP_Y16}",
              f"        .equ    GLYPH_H, {CHARS.index('H')}",
+             f"        .equ    GLYPH_L, {CHARS.index('L')}",
              "h_static:"]
     lines += [f"        .word   {pack(l)}" for l in static_lines()]
     lines.append("h_static_space:")
@@ -316,7 +318,9 @@ def write_asm_tables(dirpath, ms_centres: list) -> None:
         SMART_SHOWN=SMART_SHOWN, TALLY_MAN=SP.TALLY_MAN, TEXT_FIRST=SP.TEXT_FIRST, TEXT0_X=SP.TEXT_AT[0][0], TEXT0_Y=SP.TEXT_AT[0][1],
         TEXT1_X=SP.TEXT_AT[1][0], TEXT1_Y=SP.TEXT_AT[1][1], TEXT2_X=SP.TEXT_AT[2][0], TEXT2_Y=SP.TEXT_AT[2][1],
         DESTROY_FRAMES=GR.DESTROY_FRAMES, TRACTOR_HI=_flight().SPACE_TOP - GR.TRACTOR_EDGE,
-        TRACTOR_LO=_flight().SPACE_FLOOR + GR.TRACTOR_EDGE, MAX_SPRITES=SP.MAX_SPRITES).items()]
+        TRACTOR_LO=_flight().SPACE_FLOOR + GR.TRACTOR_EDGE, MAX_SPRITES=SP.MAX_SPRITES,
+        BANNER_FRAMES=OR.BANNER_FRAMES, BANNER_X=OR.BANNER_X, BANNER_NUM_X=OR.BANNER_NUM_X,
+        BANNER_ROW=OR.BANNER_ROW, TALLY_FIRST=SP.TALLY_FIRST).items()]
     lines.append("t_words:                                @ the tally's words: sprite, x, y (objects_ref.tally_sprites)")
     lines += [f"        .word   {SP.TALLY_FIRST + k}, {x}, {y}"
               for k, (x, y) in enumerate(zip(OR.TALLY_X, (OR.TALLY_ROW, OR.TALLY_ROW, OR.BONUS_ROW)))]

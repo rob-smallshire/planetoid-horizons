@@ -546,12 +546,22 @@ def fit(out: list, tail: list, cap: int | None) -> list:
     return out[:max(0, cap - len(tail))] + tail
 
 
+BANNER_FRAMES = round(4 / GR.FRAME_DT)  # a level's first 4 s: ATTACK WAVE and its number (issue #10),
+BANNER_X, BANNER_NUM_X, BANNER_ROW = 58, 106, 36   # just below the HUD (the tally's sprites)
+
+
 def text_sprites(game, ship, drawn: int) -> list:
-    """The battle in space's words, (left, top, n): DESTROY THE MOTHERSHIPS for its first
+    """The words, (left, top, n): on the planetoid, for a level's first BANNER_FRAMES (arriving
+    or attacking), ATTACK WAVE and the level's number (issue #10), if the list (MAX_SPRITES) has
+    room for them all. The battle in space's: DESTROY THE MOTHERSHIPS for its first
     DESTROY_FRAMES; TRACTOR FIELD, blinking (frame bit 2), while the ship is at the shell's edges
     (within TRACTOR_EDGE); if the list (MAX_SPRITES) has room."""
     from . import flight_ref as F
     out = []
+    if not game.gone and game.phase in (GR.ARRIVE, GR.ATTACK) and game.level_t < BANNER_FRAMES:
+        out = [(BANNER_X, BANNER_ROW, HR.SP.TALLY_FIRST)] + [
+            (BANNER_NUM_X + 4 * k, BANNER_ROW, HR.SP.TALLY_DIGITS + int(c)) for k, c in enumerate(str(game.level))]
+        return out if drawn + len(out) <= HR.SP.MAX_SPRITES else []
     if game.phase != GR.SPACE:
         return out
     if game.phase_t < GR.DESTROY_FRAMES:

@@ -245,6 +245,29 @@ hud_lines:
         mov     r2, #20
         mov     r3, #GREEN
         bl      text
+        ldr     r0, =hu                 @ the level: L and two digits (issue #10)
+        ldr     r8, [r0, #HU_GAME]
+        ldr     r0, [r8, #G_LEVEL]
+11:     cmp     r0, #100
+        subhs   r0, r0, #100
+        bhs     11b
+        mov     r2, #0
+12:     cmp     r0, #10
+        subhs   r0, r0, #10
+        addhs   r2, r2, #1
+        bhs     12b
+        ldr     r4, =hstr
+        mov     r1, #GLYPH_L
+        strb    r1, [r4]
+        strb    r2, [r4, #1]
+        strb    r0, [r4, #2]
+        mov     r1, #255
+        strb    r1, [r4, #3]
+        ldr     r0, =hstr
+        mov     r1, #20                 @ at (20, 20)
+        mov     r2, #20
+        mov     r3, #CYAN
+        bl      text
         ldr     r0, =hu                 @ the smart bombs: a magenta mark each,
         ldr     r8, [r0, #HU_GAME]      @ (x, 21, x, 23), x from SHIP_X by 3
         ldr     r9, [r8, #G_BOMBS]
@@ -740,12 +763,43 @@ tally_sprites:
         b       1b
 
 @ space_text_sprites: R9 -> the sprite list, R8 -> the game's block, R7 -> the
-@ flight block: the battle in space's words, as objects_ref.text_sprites:
+@ flight block: the words, as objects_ref.text_sprites: a level's ATTACK WAVE
+@ and its number for its first BANNER_FRAMES (issue #10); the battle in space's:
 @ DESTROY THE MOTHERSHIPS for its first DESTROY_FRAMES, TRACTOR FIELD blinking
 @ at the shell's edges; while the list has room. Corrupts R0-R3, R12.
 space_text_sprites:
         stmfd   r13!, {r14}
+        ldr     r0, [r8, #G_GONE]       @ a level's first BANNER_FRAMES on the planetoid,
+        cmp     r0, #0                  @ arriving or attacking: ATTACK WAVE and its number
+        bne     3f                      @ (issue #10), if the list has room for them all
         ldr     r0, [r8, #G_PHASE]
+        cmp     r0, #ATTACK
+        bhi     3f
+        ldr     r0, [r8, #G_LEVEL_T]
+        cmp     r0, #BANNER_FRAMES
+        bge     3f
+        ldr     r0, [r8, #G_LEVEL]      @ its digits: 1, 2, 3 or 4
+        mov     r1, #2
+        cmp     r0, #10
+        addhs   r1, r1, #1
+        cmp     r0, #100
+        addhs   r1, r1, #1
+        cmp     r0, #1000
+        addhs   r1, r1, #1
+        ldr     r2, [r9]
+        add     r2, r2, r1
+        cmp     r2, #MAX_SPRITES
+        ldmhifd r13!, {pc}
+        mov     r0, #TALLY_FIRST
+        mov     r1, #BANNER_X
+        mov     r2, #BANNER_ROW
+        bl      t_put
+        ldr     r0, [r8, #G_LEVEL]
+        mov     r1, #BANNER_NUM_X
+        mov     r2, #BANNER_ROW
+        bl      t_number
+        ldmfd   r13!, {pc}
+3:      ldr     r0, [r8, #G_PHASE]
         cmp     r0, #SPACE
         ldmnefd r13!, {pc}
         ldr     r0, [r8, #G_PHASE_T]

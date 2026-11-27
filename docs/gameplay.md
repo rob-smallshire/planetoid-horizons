@@ -386,6 +386,8 @@ debris_ref):
   bombers magenta, pods and swarmers red, baiters green, humans yellow; the ship a white stick of its own altitude. Coverage does
   not depend on altitude.
 * The HUD's left is the game's state, its right the ship's.
+* **Level** (the game, issue #10): ATTACK WAVE and its number just below the HUD for a
+  level's first 4 s (the tally's words), and L with two digits (cyan) beside the humans left.
 * **Score** (left): six yellow digits, top left. Below: lives (white marks), humans
   remaining (H and two digits, green), and ASSIST when the assist is on.
 * **Altimeter** (right): a vertical blue scale at column 152, rows 4–28 (the prototype 4–57), covering
