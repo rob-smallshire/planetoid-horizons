@@ -1050,6 +1050,34 @@ def scenario_hull(rad, w):
 scenario_hull.frames = 80
 
 
+def scenario_ram(rad, w):
+    """The battle in space, the ship 0.12 rad short of a mothership's centre, at its height, heading
+    for it at full thrust: flown into its hull, it crashes (issue #3)."""
+    import math
+    from phgame import flight_ref as F
+    g, s = battle_setup(w, left=(0, 0, 0))
+    g.present = [1, 0, 0]
+    d = [c / (1 << 14) for c in g.ms_d[0]]
+    n = math.sqrt(sum(c * c for c in d))
+    d = [c / n for c in d]
+    x = [1.0, 0.0, 0.0] if abs(d[0]) < 0.9 else [0.0, 1.0, 0.0]
+    k = sum(a * b for a, b in zip(x, d))
+    h = [a - k * b for a, b in zip(x, d)]
+    m = math.sqrt(sum(c * c for c in h))
+    h = [c / m for c in h]
+    a = 0.12
+    u = [math.cos(a) * dc - math.sin(a) * hc for dc, hc in zip(d, h)]
+    hd = [math.sin(a) * dc + math.cos(a) * hc for dc, hc in zip(d, h)]
+    s.u = tuple(round(c * (1 << 28)) for c in u)
+    s.h = tuple(round(c * (1 << 28)) for c in hd)
+    s.alt = s.cam_alt = math.isqrt(sum(c * c for c in g.ms_centre[0])) * 16
+    g.invuln = 0
+    return g, s, lambda f: F.KEY_THRUST if f < 60 else 0
+
+
+scenario_ram.frames = 90
+
+
 def scenario_battle(rad, w):
     """The battle in space: the ship hovering, the laser held, two motherships' apexes on its
     beam: hit after hit (each a burst), the nearer destroyed (2000), then the farther; their
@@ -1234,7 +1262,7 @@ def shot_events(g: GR.Game, w, before: list, score: int, dead: int) -> set:
                                       scenario_levels, scenario_restore, scenario_fire, scenario_flak,
                                       scenario_bombers, scenario_pods, scenario_baiters, scenario_planet_lost,
                                       scenario_battle, scenario_wrecks, scenario_clean, scenario_hull,
-                                      scenario_smart, scenario_crash, scenario_one_left, scenario_skip_level])
+                                      scenario_smart, scenario_crash, scenario_one_left, scenario_skip_level, scenario_ram])
 def test_scenarios(scenario):
     """The scenarios do what they are for, in the reference."""
     from phgame import flight_ref as F
@@ -1320,6 +1348,8 @@ def test_scenarios(scenario):
         assert {("level", 2, GR.WON), ("level", 2, GR.TALLY), ("level", 3, GR.ATTACK), ("wrecks", 3),
                 ("cleared",)} <= seen, seen
         assert g.shift == 1 and not g.gone
+    elif scenario is scenario_ram:
+        assert ("dead", True) in seen and g.lives == GR.LIVES - 1 and g.hp[0] == GR.SPACE_HP, seen
     elif scenario is scenario_hull:
         assert ("clunk", True) in seen and g.hp[:2] == [GR.SPACE_HP] * 2 and g.present[:2] == [1, 1], seen
     elif scenario is scenario_clean:
@@ -1347,7 +1377,7 @@ def test_scenarios(scenario):
                                       scenario_levels, scenario_restore, scenario_fire, scenario_flak,
                                       scenario_bombers, scenario_pods, scenario_baiters, scenario_planet_lost,
                                       scenario_battle, scenario_wrecks, scenario_clean, scenario_hull,
-                                      scenario_smart, scenario_crash, scenario_one_left, scenario_skip_level])
+                                      scenario_smart, scenario_crash, scenario_one_left, scenario_skip_level, scenario_ram])
 def test_arm_matches_the_reference(tmp_path, capsys, scenario):
     """The ARM's game frame and the reference's, frame by frame: their blocks, and the ship's
     fields a return sets. (No scenario: the game without a ship.)"""

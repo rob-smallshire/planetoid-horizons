@@ -87,7 +87,8 @@ circles. There are no global directions.
   ship is set down on it (and shown level) rather than destroyed, at any rate
   of descent; K lifts off.
 * **Collision**: below the terrain at u (the exact radial height), faster,
-  the ship is destroyed, unless invulnerable.
+  the ship is destroyed, unless invulnerable. (The game: flown into a mothership's hull too,
+  within about 0.03 R of its octahedron, it bursts as it does in the terrain: issue #3.)
 * **Death**: an explosion; 2 s later the ship reappears at
   max(1.25, terrain + 0.1) R, stopped, invulnerable for 2 s (it blinks).
   Three lives. (The game has Planetoid's death instead, with the world

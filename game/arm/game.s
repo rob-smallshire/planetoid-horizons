@@ -553,7 +553,7 @@ flying:
         cmp     r1, #0
         mov     pc, r14
 
-@ R0 -> the flight block: the ship's frame, as game_ref.ship_frame. Corrupts R0-R9.
+@ R0 -> the flight block: the ship's frame, as game_ref.ship_frame. Corrupts R0-R10.
 ship_frame:
         stmfd   r13!, {r14}
         mov     r9, r0
@@ -619,10 +619,15 @@ sf_nofire:
 3:      ldr     r0, [r12, #G_INVULN]
         cmp     r0, #0
         ldmnefd r13!, {pc}
-        ldr     r0, [r9, #FL_GROUND]    @ below the ground: destroyed
+        ldr     r0, [r9, #FL_GROUND]    @ below the ground, or in a mothership: destroyed
         ldr     r1, [r9, #FL_ALT]
         cmp     r1, r0, lsl #4
-        bge     4f
+        blt     sf_crash
+        bl      in_mothership
+        ldr     r0, [r9, #FL_GROUND]
+        ldr     r1, [r9, #FL_ALT]
+        bne     4f
+sf_crash:
         bl      kill_ship               @ (flown in: it bursts at once, game_ref.crash_ship)
         mov     r0, #SHRAP_START
         str     r0, [r12, #G_DEAD]
@@ -1208,6 +1213,73 @@ ship_point:
         .endif
         .endr
         mov     pc, r14
+
+@ R9 -> the flight block -> EQ if the ship is inside a present mothership's
+@ octahedron, or within about 0.03 R of it (game_ref.in_mothership), else NE.
+@ Corrupts R0-R8, R10.
+in_mothership:
+        stmfd   r13!, {r14}
+        bl      ship_point              @ R4 R5 R6
+        mov     r8, #0
+im_m:   add     r0, r12, #G_PRESENT
+        ldr     r0, [r0, r8, lsl #2]
+        cmp     r0, #0
+        beq     im_next
+        ldr     r0, =GEOM_WORDS * 4
+        qmul    r10, r8, r0, r1, r2
+        add     r10, r10, r12
+        add     r10, r10, #G_MSGEOM
+        ldr     r0, [r10, #200]         @ q: the offset from its centre
+        sub     r4, r4, r0
+        ldr     r0, [r10, #204]
+        sub     r5, r5, r0
+        ldr     r0, [r10, #208]
+        sub     r6, r6, r0
+        ldr     r0, =HULL_NEAR          @ (each coordinate within HULL_NEAR)
+        .irp    rc, r4, r5, r6
+        cmp     \rc, r0
+        bge     im_out
+        cmn     \rc, r0
+        ble     im_out
+        .endr
+        mov     r7, #0
+        .irp    v, 0, 24, 36            @ |q . a| over its axes (vertices 0, 2, 3)
+        mov     r14, #0
+        .irp    c, 0, 4, 8
+        ldr     r0, [r10, #\v + \c]
+        ldr     r1, [r10, #200 + \c]
+        sub     r0, r0, r1
+        .if     \c == 0
+        qmul    r0, r0, r4, r2, r3
+        .elseif \c == 4
+        qmul    r0, r0, r5, r2, r3
+        .else
+        qmul    r0, r0, r6, r2, r3
+        .endif
+        add     r14, r14, r0
+        .endr
+        cmp     r14, #0
+        rsblt   r14, r14, #0
+        add     r7, r7, r14
+        .endr
+        ldr     r0, =SHIP_HULL
+        cmp     r7, r0
+        bgt     im_out
+        cmp     r0, r0                  @ inside: EQ
+        ldmfd   r13!, {pc}
+im_out: ldr     r0, [r10, #200]         @ (the ship's point back)
+        add     r4, r4, r0
+        ldr     r0, [r10, #204]
+        add     r5, r5, r0
+        ldr     r0, [r10, #208]
+        add     r6, r6, r0
+im_next:
+        add     r8, r8, #1
+        cmp     r8, #NSHIPS
+        blo     im_m
+        cmp     r8, #0                  @ none: NE
+        ldmfd   r13!, {pc}
+        .ltorg
 
 @ R9 -> the flight block: the ship destroyed: its death begins, its shrapnel's
 @ velocities made (game_ref.kill_ship). Corrupts R0-R8.

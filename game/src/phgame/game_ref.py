@@ -286,6 +286,8 @@ MS_DEATH_BURST = ((MAGENTA, CYAN, WHITE, YELLOW), MAX_PARTICLES, round(0.3 * FRA
 # four here, and the frame MAX_PARTICLES)
 HULL_BURST = ((BLUE, WHITE), 4, round(0.03 * FRAME_DT * A16))      # its hull hit elsewhere: a spark
 HULL2 = round(0.12 * S) ** 2     # inside the octahedron: |q . a| summed over its axes (MS_HALF long) <= this
+SHIP_HULL = round(0.12 * S) * round(0.15 * S)   # the ship flown into one: within 0.03 R of its hull (issue #3)
+HULL_NEAR = round(0.2 * S)       # (each coordinate of the ship's offset from its centre within this first)
 
 # The planet lost (docs/progression.md, the prototype's SPACE, planetLost, updatePlanetLost, drawBeams,
 # hitMothership, ESCORT): the beams (BEAM_FRAMES: the motherships warped to stations ahead of the ship,
@@ -1212,7 +1214,7 @@ def ship_frame(g: Game, world: "World", ship, ground: int, keys: int) -> None:
         if keys & KEY_FIRE and g.cool == 0 and fire_laser(g, world, ship):
             g.cool = LASER_COOL
             g.sounds |= 1 << SND_LASER
-        if g.invuln == 0 and ship.alt < ground * 16:
+        if g.invuln == 0 and (ship.alt < ground * 16 or in_mothership(g, ship_point(ship))):
             crash_ship(g, ship)
         elif g.cargo >= 0 and ship.alt - ground * 16 < DELIVER:
             i, g.cargo = g.cargo, -1
@@ -1224,6 +1226,23 @@ def ship_frame(g: Game, world: "World", ship, ground: int, keys: int) -> None:
             explode(g, [m16(c, ground) >> 14 << 4 for c in g.hd[i]], *DELIVERY_BURST)
             popup(g, i, P500)
             g.sounds |= 1 << SND_LANDED
+
+
+def in_mothership(g: Game, p) -> bool:
+    """Is the point p (world units: the ship's) inside a present mothership's octahedron, or within
+    about 0.03 R of it (|q . a| over its three axes a, MS_HALF long, at most SHIP_HULL; q its offset
+    from the centre, each coordinate within HULL_NEAR)? Flown into one, the ship crashes (issue #3)."""
+    for m in range(len(g.present)):
+        if not g.present[m]:
+            continue
+        w = g.ms_geom[m]
+        c = w[50:53]
+        q = [a - b for a, b in zip(p, c)]
+        if any(abs(x) >= HULL_NEAR for x in q):
+            continue
+        if sum(abs(dot28(q, [w[3 * v + k] - c[k] for k in range(3)])) for v in (0, 2, 3)) <= SHIP_HULL:
+            return True
+    return False
 
 
 def inside_terrain(world: "World", x) -> bool:
@@ -1907,7 +1926,7 @@ def kill_ship(g: Game, ship) -> None:
 
 
 def crash_ship(g: Game, ship) -> None:
-    """The ship flown into the terrain: destroyed (kill_ship), but bursting at once, its
+    """The ship flown into the terrain (or a mothership): destroyed (kill_ship), but bursting at once, its
     shrapnel flying this frame, the burst's sound with it: no white frame, no flashing."""
     kill_ship(g, ship)
     g.dead = SHRAP_START
@@ -2352,7 +2371,7 @@ def write_asm_tables(dirpath, world: World) -> None:
                   SHOT_ODDS=SHOT_ODDS, MISS_MIN=MISS_MIN, MISS_SPAN=MISS_SPAN,
                   SHOT_RANGE=SHOT_RANGE, SHOT_RANGE2=SHOT_RANGE2, SHOT_HIT2=SHOT_HIT2,
                   SHOT_NEAR=SHOT_NEAR, SHOT_FAR=SHOT_FAR, SCORE_SHOT=SCORE_SHOT, SHIP_V_K=SHIP_V_K,
-                  SND_FIRE=SND_FIRE, SND_SWARMER=SND_SWARMER, SND_CLUNK=SND_CLUNK, HULL2=HULL2, NSEEN=NSEEN, MAX_FOES=MAX_FOES,
+                  SND_FIRE=SND_FIRE, SND_SWARMER=SND_SWARMER, SND_CLUNK=SND_CLUNK, HULL2=HULL2, SHIP_HULL=SHIP_HULL, HULL_NEAR=HULL_NEAR, NSEEN=NSEEN, MAX_FOES=MAX_FOES,
                   FOE_BYTES=4 * FOE_WORDS, **{f"F_{k}": 4 * v for k, v in FOE_AT.items()},
                   BOMBER=BOMBER, POD=POD, SWARMER=SWARMER, BAITER=BAITER, FOE_CLEAR=FOE_CLEAR,
                   FOE_LOW=FOE_LOW, FOE_SPAN=FOE_SPAN, POD_LOW=POD_LOW, POD_SPAN=POD_SPAN, BOMB_AMP=BOMB_AMP,
