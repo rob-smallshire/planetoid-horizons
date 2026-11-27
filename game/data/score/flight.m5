@@ -4,14 +4,22 @@
 # supersaw lead (three channels: itself, a detuned double, a dotted-eighth
 # echo), a pumping pad, orchestra hits, builds of snare and noise.
 #
-#   I     the bass alone, the hats, the kick, a riser (once only)
-#   V,A   Am Am F F C C G G: the groove and the arpeggio
-#   V,A,P the same, the pads in
-#   B     Dm Dm F F Am Am E E: the build, a snare roll, a riser
-#   C,L   F G Am Am F G C E: the chorus, twice, the lead over it
-#   X     the breakdown: no drums, the arpeggio, pads, a second melody
-#   B+2   the build a tone up, into
-#   C,L+2 the chorus in B minor, twice; then home to A minor, the verse
+#   I        the bass alone, the hats, the kick, a riser (once only)
+#   V,A      Am Am F F C C G G: the groove and the arpeggio
+#   V,A,P    the same, the pads in
+#   B        Dm Dm F F Am Am E E: the build, a snare roll, a riser
+#   C,L      F G Am Am F G C E: the chorus, twice, the lead over it, a tom fill
+#   X        the breakdown: no drums, the arpeggio, pads, a second melody
+#   B        the build again, into
+#   D,M      F G Em Am F G C G: the second chorus, twice, higher, stabs in threes
+#   V2,A2,P  the second verse: octave bass, skipping clap, 3+3+2 arpeggio
+#   B+2      the build in B minor, into
+#   C,L+2    the chorus in B minor, twice
+#   Y+2      the second breakdown and build in one: the second chorus's tune soft, rising
+#   D,M+2    the second chorus in B minor, twice
+#   C,E+2    the peak: the lead in running sixteenths; then home to A minor, the verse
+#
+# Size: 2,615 bytes encoded; the loop is 136 bars, about four minutes.
 #
 # Rendered through the extended voice: python3 labs/score/m5flight.py flight
 
@@ -60,7 +68,6 @@ pattern B:
 # The chorus: F G Am Am F G C E, everything in, orchestra hits on the downbeats.
 
 pattern C:
-  kick: @kick v0 o1 [a4]32 |
   clap: @claphit v0 o4 [r4 c4]16 |
   hat: [@hathit v0 o4 c16 v-10 c16 v-1 c16 v-10 c16]32 |
   fx: @crash v0 o4 f+1 | r1 r1 r1 r1 r1 r1 r1 |
@@ -74,6 +81,14 @@ pattern C:
 pattern L:
   lead: @lead v0 o5 r8 c8 c8 d8 e4 d8 c8 | d4. e8 d8 c8 <b8 g8 | >c2 <a8 b8 >c8 e8 | e2. d8 c8 | r8 c8 c8 d8 e4 f8 g8 | g4. a8 g8 f8 e8 d8 | e2 g4 >c4 | <b2 g+4 b4 |
 
+# The kick under a chorus, plain (K) or with a tom fill into the next (KF).
+
+pattern K:
+  kick: @kick v0 o1 [a4]32 |
+
+pattern KF:
+  kick: @kick v0 o1 [a4]28 | a4 a4 @tom o3 d16 d16 c16 c16 <a16 a16 f16 f16 |
+
 # The breakdown: the arpeggio and the pads (A, P), a second melody, soft hats.
 
 pattern X:
@@ -81,4 +96,53 @@ pattern X:
   bass: @bass v-6 o1 a1 a1 | f1 f1 | o2 c1 c1 | o1 g1 g1 |
   lead: @lead v0 o5 e2. d8 c8 | <a1 | >c2. d8 e8 | f2 e2 | g2. f8 e8 | e1 | d2. c8 <b8 | >d1 |
 
-order: I V,A V,A,P B C,L C,L X,A,P B+2 C,L+2 C,L+2 | loop 2
+# The second verse (V2, A2): the bass jumping octaves, a skipping clap, the
+# hats driving the offbeat, the arpeggio in threes (3+3+2 sixteenths).
+
+pattern V2:
+  kick: @kick v0 o1 [a4]32 |
+  clap: @claphit v0 o4 [r4 c4 r4 c4 | r4 c4 r4 c8 c8]4 |
+  hat: [@hathit v-10 o4 c16 v-16 c16 v0 c16 v-16 c16]32 |
+  bass: @bass o1 l16 [r a >a< a]8 | [r f >f< f]8 | o2 [r c >c< c]8 | o1 [r g >g< g]8 |
+
+pattern A2:
+  pluck: @pluck v0 o4 [a8. >e8. a8 <a8. >e8. >c8<<]2 | [f8. >c8. f8 <f8. >c8. a8<]2 | [e8. g8. >c8 <e8. g8. >e8<]2 | [d8. g8. b8 d8. g8. >d8<]2 |
+
+# The second chorus (D, M): F G Em Am F G C G, rising by steps, the orchestra
+# in threes, the lead higher, to D6.
+
+pattern D:
+  clap: @claphit v0 o4 [r4 c4]16 |
+  hat: [@hathit v0 o4 c16 v-10 c16 v-1 c16 v-10 c16]32 |
+  fx: @crash v0 o4 f+1 | r1 r1 r1 r1 r1 r1 r1 |
+  bass: @bass o1 l16 [r f f f]4 | [r g g g]4 | [r e e e]4 | [r a a a]4 | [r f f f]4 | [r g g g]4 | o2 [r c c c]4 | o1 [r g g >g<]4 |
+  pluck: @pluck v-3 o4 f8. >c8. f8 <f8. >c8. a8< | g8. >d8. g8 <g8. >d8. b8< | e8. b8. >e8 <e8. b8. >g8< | a8. >e8. a8 <a8. >e8. >c8<< | f8. >c8. f8 <f8. >c8. a8< | g8. >d8. g8 <g8. >d8. b8< | e8. g8. >c8 <e8. g8. >e8< | d8. g8. b8 d8. g8. >d8< |
+  pad1: @pad v0 o5 c1 | d1 | e1 | e1 | c1 | d1 | e1 | d1 |
+  pad2: @pad v0 o4 a1 | b1 | b1 | >c1 | <a1 | b1 | >c1 | <b1 |
+  pad3: @pad v0 o4 f1 | g1 | g1 | a1 | f1 | g1 | g1 | g1 |
+  orch: @orch v0 o4 f8. f8. f8 r2 | g8. g8. g8 r2 | e8. e8. e8 r2 | a8. a8. a8 r4 a8 a8 | f8. f8. f8 r2 | g8. g8. g8 r2 | >c8. c8. c8 r2 | <g8. g8. g8 r8 g8 g8 g8 |
+
+pattern M:
+  lead: @lead v0 o5 a4. g8 a8 >c4 <a8 | b4. a8 b8 >d4 <b8 | >e4. d8 <b8 g4 b8 | a2 >c4 <b4 | a4. g8 a8 >c4 d8< | >e4. d8 c8 <b4 g8 | >c2. <b8 >c8 | d1< |
+
+# The second breakdown and build in one (Y): the second chorus's chords, no
+# drums; its tune soft, then rising with the riser and a snare roll.
+
+pattern Y:
+  hat: r1 r1 r1 r1 | [@hathit v-12 o4 c16 v-20 c16 v-12 c16 v-20 c16]16 |
+  clap: r1 r1 r1 r1 | @snarehit v-8 o4 [c8]8 | v-5 [c8]8 | v-2 [c16]16 | v0 [c16]8 [c24]12 |
+  bass: @bass v-6 o1 f1 | g1 | e1 | a1 | f1 | g1 | o2 c1 | o1 g1 |
+  pluck: @pluck v-6 o4 f8. >c8. f8 <f8. >c8. a8< | g8. >d8. g8 <g8. >d8. b8< | e8. b8. >e8 <e8. b8. >g8< | a8. >e8. a8 <a8. >e8. >c8<< | f8. >c8. f8 <f8. >c8. a8< | g8. >d8. g8 <g8. >d8. b8< | e8. g8. >c8 <e8. g8. >e8< | d8. g8. b8 d8. g8. >d8< |
+  pad1: @pad v-3 o5 c1 | d1 | e1 | e1 | c1 | d1 | e1 | d1 |
+  pad2: @pad v-3 o4 a1 | b1 | b1 | >c1 | <a1 | b1 | >c1 | <b1 |
+  pad3: @pad v-3 o4 f1 | g1 | g1 | a1 | f1 | g1 | g1 | g1 |
+  lead: @lead v-6 o5 a4. g8 a8 >c4 <a8 | b4. a8 b8 >d4 <b8 | >e4. d8 <b8 g4 b8 | a2 >c4 <b4 | v-3 a1 | b1 | v0 >c1 | d1< |
+  fx: r1 r1 r1 r1 r1 r1 | @riser v0 o2 c1&c1 |
+  orch: r1 r1 r1 r1 r1 r1 r1 | @orch v0 o4 r2 [g8]4 |
+
+# The peak (E, over C): the lead in running sixteenths, up and down the chords.
+
+pattern E:
+  lead: @lead v-2 l16 [o4 f a o5 c f a f c o4 a]2 | [o4 g b o5 d g b g d o4 b]2 | [o4 a o5 c e a o6 c o5 a e c]4 | [o4 f a o5 c f a f c o4 a]2 | [o4 g b o5 d g b g d o4 b]2 | [o5 c e g o6 c e c o5 g e]2 | [o4 e g+ b o5 e g+ e o4 b g+]2 |
+
+order: I V,A V,A,P B C,L,K C,L,KF X,A,P B D,M,K D,M,KF V2,A2,P B+2 C,L,K+2 C,L,KF+2 Y+2 D,M,K+2 D,M,KF+2 C,E,KF+2 | loop 2

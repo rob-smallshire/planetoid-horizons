@@ -218,3 +218,5 @@ its MIT notice and credited. In outline:
   pitch envelopes, glide, a beat-synced pump, one-shot drums: game/data/score/flight-player.md).
   The throb and the whine are retired. The retrigger writes the frequency low, high, then
   middle: the spec's low, middle, high lost alternate hits.
+- **Flight twice as long** (the score at 445695e, flight.m5 only): 144 bars, the body 136 (about
+  four minutes), 2,615 bytes encoded; its first tom. Bank 7 9.8 KB, 6.6 KB free.
