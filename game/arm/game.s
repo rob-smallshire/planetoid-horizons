@@ -2508,6 +2508,10 @@ start_level:
         add     r2, r12, #G_MSGEOM
         ldr     r3, =NSHIPS * GEOM_WORDS * 4
         bl      copy_words
+        ldr     r1, =g_heads            @ and their drifts' headings
+        add     r2, r12, #G_MSH
+        mov     r3, #NSHIPS * 12
+        bl      copy_words
         ldr     r0, [r12, #G_LEVEL]
         ldr     r1, [r12, #G_NEW_PLANET] @ a new planetoid: its humans
         cmp     r1, #0
@@ -2661,6 +2665,7 @@ lf_one:
         bl      launch_foe
         ldmfd   r13!, {r7, r8, r9, pc}
 lf_attack:
+        bl      ms_drift                @ one a frame, drifting (issue #11)
         mov     r9, #0                  @ each mothership with raiders left: one due?
 2:      add     r1, r12, #G_LEFT
         ldr     r0, [r1, r9, lsl #2]
@@ -4604,6 +4609,47 @@ plm_next:
         str     r0, [r1, #PL_M]
         b       plm_loop
 
+@ The mothership G_FRAME3 (if there is one, and present) a drift's step along
+@ its great circle (g_drift; as a foe, along_foe), rebuilt there (ms_build):
+@ game_ref.drift (issue #11). Corrupts R0-R10.
+ms_drift:
+        stmfd   r13!, {r14}
+        ldr     r0, [r12, #G_FRAME3]
+        cmp     r0, #NSHIPS
+        ldmhsfd r13!, {pc}
+        add     r1, r12, #G_PRESENT
+        ldr     r1, [r1, r0, lsl #2]
+        cmp     r1, #0
+        ldmeqfd r13!, {pc}
+        ldr     r9, =dv                 @ as a foe: its direction, then its heading
+        mov     r1, #SHIP_BYTES
+        qmul    r1, r1, r0, r2, r3
+        add     r1, r1, r12
+        add     r1, r1, #G_SHIPS
+        ldmia   r1, {r2, r3, r4}
+        add     r5, r9, #F_D
+        stmia   r5, {r2, r3, r4}
+        add     r1, r12, #G_MSH
+        add     r1, r1, r0, lsl #3
+        add     r1, r1, r0, lsl #2
+        ldmia   r1, {r2, r3, r4}
+        add     r5, r9, #F_H
+        stmia   r5, {r2, r3, r4}
+        ldr     r0, =g_drift
+        bl      along_foe
+        ldr     r0, [r12, #G_FRAME3]    @ its heading kept
+        add     r1, r12, #G_MSH
+        add     r1, r1, r0, lsl #3
+        add     r1, r1, r0, lsl #2
+        add     r5, r9, #F_H
+        ldmia   r5, {r2, r3, r4}
+        stmia   r1, {r2, r3, r4}
+        ldr     r0, [r12, #G_FRAME3]    @ rebuilt there
+        add     r1, r9, #F_D
+        bl      ms_build
+        ldmfd   r13!, {pc}
+        .ltorg
+
 @ R0 = a mothership, R1 -> a direction (1.14, unit): its station there and
 @ its octahedron built, as motherships_ref.build_int and game_ref.place_ship
 @ (G_SHIPS, G_MSGEOM). Corrupts R0-R10.
@@ -5637,6 +5683,7 @@ lv:     .space  72                      @ the laser: u, h, start, d, end, unit
 lw:     .space  12
 rv:     .space  24                      @ respawn_reset's: the ship's u, then nothing (0, 0, 0)
 cv:     .space  28                      @ spray_axes': away, side (1.14), valid (1) or not
+dv:     .space  28                      @ ms_drift's: a mothership as a foe (d at F_D, h at F_H)
 tv:     .space  48                      @ the ship's frame: h, side, u, its point
 tw:     .space  12
 g_lsamp:                                @ the laser's samples along it, 0.12

@@ -61,9 +61,11 @@ rates doubled a step), with these differences:
   (one_left_now), Z X C skips the level (skip_level_now).
 * Raiders spawn from a mothership's lowest point (its green apex, motherships_ref), not
   jittered about its centre; and dock at the nearest present one.
-* The motherships stay at their stations (docs/decisions.md; the prototype's drift slowly)
-  and cannot be destroyed before the planet is lost (no bombs yet), so a carrier always has one
-  to make for.
+* The motherships drift slowly over the planetoid while attacking (issue #11; the prototype's
+  0.015 rad/s), each northwards along a great circle from its station (World.ms_heads), its
+  octahedron rebuilt every GROUND_EVERY frames (one a frame: drift); back at their stations each
+  level. They cannot be destroyed before the planet is lost (no bombs yet), so a carrier always
+  has one to make for.
 * Randomness is a xorshift generator (no multiply on the ARM).
 * A raider's ground is looked up every third frame (the terrain radius is 0.4 ms on the ARM).
 * At most MAX_PARTICLES explosion particles at once.
@@ -310,6 +312,8 @@ SHOT_FAR_SPACE = 4 * S - 1                   # in space a bullet is gone this fa
 SPACE_HP = 12                                # hits a mothership takes, at its lower apex,
 APEX_HIT2 = round(0.05 * S) ** 2             # within 0.05 R of the beam
 SCORE_MOTHERSHIP = 2000
+MS_DRIFT = (round(math.cos(0.015 * FRAME_DT * GROUND_EVERY) * (1 << 14)),   # (cos, sin 1.14): a drift's step,
+            round(math.sin(0.015 * FRAME_DT * GROUND_EVERY) * (1 << 14)))   # GROUND_EVERY frames at 0.015 rad/s
 ESC_CALM = round(12 / FRAME_DT)              # 150 frames of calm before the first escort,
 ESC_EVERY = 88                               # one every 7 s (87.5 frames),
 MAX_ESCORTS = 4                              # at most four about
@@ -439,6 +443,7 @@ class Game:
     ms_dockh: list = field(default_factory=list)    # the dock's height (A16),
     ms_centre: list = field(default_factory=list)   # its centre (world units),
     ms_geom: list = field(default_factory=list)     # its octahedron (motherships_ref.geom_words),
+    ms_h: list = field(default_factory=list)        # its drift's heading (1.14, across ms_d),
     hp: list = field(default_factory=list)          # its hits left (in space),
     foot: list = field(default_factory=list)        # the terrain's radius beneath it (its beam's foot),
     flash: list = field(default_factory=list)       # frames it stays white, hit (counting down in space),
@@ -584,6 +589,7 @@ class World:
     plans: list = None          # level_plans
     ms_geom: list = None        # each mothership's octahedron (motherships_ref.geom_words)
     quick: bool = False         # the quick levels (play-quick-aes.adl): and the planet-lost key
+    ms_heads: list = None       # each mothership's drift's first heading (1.14): north across its direction
 
     def __post_init__(self):
         if self.ms_centres is None:
@@ -594,6 +600,21 @@ class World:
         if self.ms_geom is None:
             from . import motherships_ref as MS
             self.ms_geom = [MS.geom_words(MS.build_int(d)) for d in self.ms_dirs]
+        if self.ms_heads is None:
+            self.ms_heads = [drift_head(d) for d in self.ms_dirs]
+
+
+def drift_head(d) -> tuple:
+    """A mothership's drift's first heading at d (1.14): north (z) across d, unit, 1.14 (the
+    prototype's: about d x z); x across d at a pole."""
+    v = [c / (1 << 14) for c in d]
+    n = math.sqrt(sum(c * c for c in v))
+    v = [c / n for c in v]
+    up = [0.0, 0.0, 1.0] if abs(v[2]) < 0.99 else [1.0, 0.0, 0.0]
+    k = sum(a * b for a, b in zip(up, v))
+    h = [a - k * b for a, b in zip(up, v)]
+    m = math.sqrt(sum(c * c for c in h))
+    return tuple(round(c / m * (1 << 14)) for c in h)
 
 
 def new_game(world: World, seed: int = 0x2545F491) -> Game:
@@ -621,6 +642,7 @@ def stations_home(g: Game, world: World) -> None:
     g.ms_dockh = [isqrt(dot28(k, k)) * 16 for k in world.ms_docks]
     g.ms_centre = [tuple(c) for c in world.ms_centres]
     g.ms_geom = [list(w) for w in world.ms_geom]
+    g.ms_h = [tuple(h) for h in world.ms_heads]
 
 
 def terrain_at(g: Game, world: World, d) -> int:
@@ -653,6 +675,15 @@ def start_level(g: Game, world: World, n: int) -> None:
     g.phase, g.phase_t, g.level_t = ARRIVE, 0, 0
 
 
+def drift(g: Game, m: int) -> None:
+    """Mothership m a step along its drift's great circle (MS_DRIFT: GROUND_EVERY frames' at
+    0.015 rad/s, issue #11; along, as a foe's), rebuilt there (place_ship)."""
+    rec = [0, *g.ms_d[m], *g.ms_h[m]]
+    along(rec, MS_DRIFT)
+    g.ms_h[m] = tuple(rec[4:7])
+    place_ship(g, m, tuple(rec[1:4]))
+
+
 def warp(g: Game, world: World, m: int) -> None:
     """Mothership m warps in or out: a burst at its centre, Planetoid's warp sound."""
     g.sounds |= 1 << SND_WARP
@@ -680,6 +711,8 @@ def level_frame(g: Game, world: World, ship=None) -> None:
                 for _ in range(m, plan.pods, plan.ships):
                     launch_foe(g, POD, g.ms_d[m])
     elif g.phase == ATTACK:
+        if g.frame3 < len(g.present) and g.present[g.frame3]:
+            drift(g, g.frame3)
         for m in range(len(world.ms_dirs)):
             if g.left[m] <= 0:
                 continue
@@ -2278,7 +2311,8 @@ BLOCK["FLASH"] = section(BLOCK["FOOT"] + 4 * NSHIPS)
 BLOCK["WHITE"] = section(BLOCK["FLASH"] + 4 * NSHIPS)
 BLOCK["WRECK"] = section(BLOCK["WHITE"] + 4 * NSHIPS)
 BLOCK["WSEGS"] = section(BLOCK["WRECK"] + 4 * NSHIPS)
-BLOCK_BYTES = BLOCK["WSEGS"] + 4 * WRECK_WORDS * WRECK_EDGES * NSHIPS
+BLOCK["MSH"] = section(BLOCK["WSEGS"] + 4 * WRECK_WORDS * WRECK_EDGES * NSHIPS)
+BLOCK_BYTES = BLOCK["MSH"] + 12 * NSHIPS
 # (the level's scalars are only loaded and stored, at offsets: the rest are added too)
 _SCALARS = _LEVEL_WORDS
 assert all(arm_immediate(v) for k, v in BLOCK.items() if k not in _SCALARS)
@@ -2348,6 +2382,9 @@ def block_words(g: Game) -> list[int]:
     out += [0] * (BLOCK["WSEGS"] // 4 - len(out))
     for sg in g.wsegs:
         out += sg
+    out += [0] * (BLOCK["MSH"] // 4 - len(out))
+    for h in g.ms_h:
+        out += h
     return out
 
 
@@ -2407,6 +2444,8 @@ def game_from_words(words: list[int]) -> Game:
     g.wreck = list(words[at("WRECK"):at("WRECK") + NSHIPS])
     k = at("WSEGS")
     g.wsegs = [list(words[k + WRECK_WORDS * j:k + WRECK_WORDS * (j + 1)]) for j in range(WRECK_EDGES * NSHIPS)]
+    k = at("MSH")
+    g.ms_h = [tuple(words[k + 3 * m:k + 3 * m + 3]) for m in range(NSHIPS)]
     return g
 
 
@@ -2497,6 +2536,10 @@ def write_asm_tables(dirpath, world: World) -> None:
               for d, k, m in zip(world.ms_dirs, world.ms_docks, world.ms_centres)]
     lines.append("g_geom:                                 @ their octahedra (motherships_ref.geom_words)")
     lines += [f"        .word   {q(w)}" for w in world.ms_geom]
+    lines.append("g_heads:                                @ their drifts' first headings (World.ms_heads, 1.14)")
+    lines += [f"        .word   {q(h)}" for h in world.ms_heads]
+    lines.append("g_drift:                                @ MS_DRIFT: a drift's step (cos, sin 1.14)")
+    lines.append(f"        .word   {MS_DRIFT[0]}, {MS_DRIFT[1]}")
     lines.append("g_faces:                                @ each face's vertices (motherships_ref.FACES)")
     lines.append("        .byte   " + q([v for f in _MS().FACES for v in f]))
     lines.append("        .align  2")

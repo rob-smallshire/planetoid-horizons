@@ -530,9 +530,9 @@ def test_baiters_harry():
                 continue
             if f0[0] == GR.FREE_FOE:
                 launched.append(t)
-                nearest = max(range(2), key=lambda m: GR.dot28(w.ms_dirs[m], u))
+                nearest = max(range(2), key=lambda m: GR.dot28(g.ms_d[m], u))      # (drifting: issue #11)
                 assert tuple(f0[1:4]) == (0, 0, 0) and abs(f[12]) == GR.BAIT_FLANK
-                assert angle(f[1:4], w.ms_dirs[nearest]) < 0.1
+                assert angle(f[1:4], g.ms_d[nearest]) < 0.1
                 continue
             off = angle(f[1:4], s.u)
             if t > 300:
@@ -1228,6 +1228,27 @@ def scenario_respawn(rad, w):
 
 
 scenario_respawn.frames = 100
+
+
+def test_motherships_drift():
+    """Attacking, the motherships present drift (issue #11): northwards along great circles from
+    their stations at 0.015 rad/s (a step every GROUND_EVERY frames, one a frame), each rebuilt
+    where it is (its dock, centre and octahedron with it); back at their stations next level."""
+    from phgame import flight_ref as F
+    from phgame import motherships_ref as MS
+    rad, w, g, s = foe_setup(5)
+    frames = 600
+    for _ in range(frames):
+        GR.game_frame(g, w, s, w.radius(F.hi(s.u)), 0)
+    assert g.phase == GR.ATTACK
+    for m in range(3):
+        moved = angle(g.ms_d[m], w.ms_dirs[m])
+        assert abs(moved - 0.015 * frames * GR.FRAME_DT) < 0.03, (m, moved)   # (rounding: 2% short)
+        assert g.ms_d[m][2] > w.ms_dirs[m][2]                       # (north)
+        ms = MS.build_int(g.ms_d[m])
+        assert g.ms_geom[m] == MS.geom_words(ms) and g.ms_dock[m] == tuple(ms.verts[1])
+    GR.start_level(g, w, 6)
+    assert g.ms_d == [tuple(d) for d in w.ms_dirs] and g.ms_h == [tuple(h) for h in w.ms_heads]
 
 
 def test_escorts_are_catchable_and_erratic():

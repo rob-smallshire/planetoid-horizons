@@ -2,6 +2,19 @@
 
 A log of decisions taken, newest first, with the evidence behind them.
 
+## 2026-11-27: the motherships drift; the escorts catchable; swarmers spray away
+
+* **Drifting motherships** (issue #11; game_ref.drift, game.s ms_drift): attacking, each
+  present mothership drifts at the prototype's 0.015 rad/s, northwards along a great circle
+  from its station (World.ms_heads; the prototype's rotation about d x z), stepped and rebuilt
+  (ms_build) every GROUND_EVERY frames, one a frame, so the cost is one octahedron a frame (the
+  game frame's worst unchanged, about 9-10 ms). Their raiders spawn from and dock at them where
+  they are, spreading the raiders to fresh humans. Back at their stations each level.
+* **Escorts** (issue #4): never faster than 0.25 rad/s (the ship's top speed 0.35), and a new
+  circling rate, either way, and range about every 3 s.
+* **Swarmers** (issue #6): a pod's swarmers head within 40 degrees of straight away from the
+  ship (spray_axes), so they fly out before turning back to rush it.
+
 ## 2026-11-27: a reset after a death, as Planetoid's; motherships solid
 
 * **The ship's return after a death** (issue #1; game_ref.respawn_reset, game.s) follows
@@ -661,7 +674,7 @@ The prototype's levels, bit for bit on the ARM (game_ref, game.s), with these ch
   `ms_present`), launch nothing, show no scanner contact, take no carriers. They appear at
   the end of the 2-s arrival and vanish at the start of the 2-s departure, each with a burst
   of particles at its centre and Planetoid's warp sound (no scaling of the octahedra). They
-  do not drift, as the prototype's do.
+  do not drift, as the prototype's do. (Superseded 2026-11-27, issue #11: they drift.)
 * **Launching**: the plan's complement and interval (a table, levels 1-9, from 9 on the
   last; game_ref.level_plans) replace the timed spawns; still at most 6 raiders about.
   The raiders' speeds come from the table too (seek, carry, patrol, the seeking climb and

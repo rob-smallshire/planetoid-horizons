@@ -191,6 +191,7 @@ def test_arm_matches_the_reference(tmp_path, capsys):
         bench.poke(blob_address, struct.pack(f"<{len(blob)}i", *blob))
         bench.poke(b.symbols["human_states"], struct.pack("<i", game_address + GR.BLOCK["HUMANS"]))
         bench.poke(b.symbols["ms_present"], struct.pack("<i", game_address + GR.BLOCK["PRESENT"]))
+        bench.poke(b.symbols["ms_geom"], struct.pack("<i", game_address + GR.BLOCK["MSGEOM"]))   # (drifting)
         for stamp, (pose, s, ground, game) in enumerate(frames, 1):
             keep = bench.peek(lay.ctx + CTX["PEYE"], 16)
             ctx = bytearray(context(g, pose, stamp, places))
