@@ -123,6 +123,17 @@ def test_the_range_brackets():
         far.raiders[0].d, far.raiders[0].alt = tuple(round(c / m * (1 << 14)) for c in p), round(m * GR.A16)
         groups = dict(OR.bracket_lines(g, rad, pose, far, s, sprites, boxes))
         assert groups[OR.BRACKET_GREEN] == [] and len(groups[OR.BRACKET_YELLOW]) == 12
+        foes = GR.game_from_words(GR.block_words(far))      # a bomber in reach (issue #8): bracketed;
+        for kind, t in ((GR.BOMBER, 0.25), (GR.SWARMER, 0.35)):     # a swarmer: not
+            q = [a / GR.S + t * (hc * cos14 + uc * sin14) / (1 << 28) for a, uc, hc in zip(GR.ship_point(s), u, h)]
+            m = math.sqrt(sum(c * c for c in q))
+            GR.launch_foe(foes, kind, tuple(round(c / m * (1 << 14)) for c in q), round(m * GR.A16))
+        kinds = {HR.SP.foe_of(n)[0] for _, _, n in OR.frame_sprites(g, rad, pose, w.humans, foes, sprites, None,
+                                                                   OR.ship_depth(pose, s), None, boxes)
+                 if HR.SP.foe_of(n)}
+        assert kinds == {GR.BOMBER, GR.SWARMER}, kinds
+        groups = dict(OR.bracket_lines(g, rad, pose, foes, s, sprites, boxes))
+        assert len(groups[OR.BRACKET_GREEN]) == 8 and len(groups[OR.BRACKET_YELLOW]) == 12
 
 
 def far_side(pose: dict, s, ahead: float = 0.0) -> tuple:

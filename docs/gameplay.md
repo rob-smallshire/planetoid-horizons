@@ -116,7 +116,7 @@ circles. There are no global directions.
   of a 3 x 3 division of the view, raised to the aim (issues #7, #9: across,
   the middle third; up and down, a third of the height about the reticle's row
   flying level, rows 51-136, since the aim runs from row 62 climbing to 124
-  diving): green within its reach, yellow dotted behind the ship, none beyond
+  diving; bombers too, not swarmers: issue #8): green within its reach, yellow dotted behind the ship, none beyond
   it (the red brackets dropped). The brackets frame the raider's sprite, so
   they grow as it nears. The beam
   stops at terrain (marched in steps of 0.008 R through the radial index) or

@@ -441,18 +441,23 @@ BRACKET_Y = (51, 136)           # whose sprites centre here are bracketed (issue
 BRACKET_RED, BRACKET_GREEN, BRACKET_YELLOW = GR.RED, GR.GREEN_C, GR.YELLOW
 
 
+BOMBER_SPRITES = 1 + 5 * (HR.SP.FOE_STEPS - 1)   # the bomber's (sprites.BOMBER_FIRST on)
+
+
 def visible_raiders(g, rad, pose: dict, game, sprites, zs: int, boxes) -> list:
-    """The raiders drawn this frame, in candidate order: (left, top, n, their point)."""
+    """The raiders and bombers (issue #8: the brackets' too; not the swarmers, too many) drawn
+    this frame, in candidate order: (left, top, n, their point)."""
     out = []
     for depth, sp, p, x16, y16, _ in object_candidates(g, pose, game, sprites, zs):
-        if RAIDER_FIRST <= sp[2] < RAIDER_FIRST + 5 * RAIDER_STEPS and visible_point(rad, pose, p, x16, y16,
-                                                                                       boxes):
+        if (RAIDER_FIRST <= sp[2] < RAIDER_FIRST + 5 * RAIDER_STEPS
+                or HR.SP.BOMBER_FIRST <= sp[2] < HR.SP.BOMBER_FIRST + BOMBER_SPRITES) and visible_point(
+                    rad, pose, p, x16, y16, boxes):
             out.append((*sp, p))
     return out
 
 
 def bracket_lines(g, rad, pose: dict, game, ship, sprites, boxes) -> list:
-    """The range brackets (a trial; the user): about each raider drawn whose sprite centres in
+    """The range brackets (a trial; the user): about each raider or bomber drawn whose sprite centres in
     the middle of a 3 x 3 division of the screen, raised to the aim (BRACKET_Y; issue #7), four L-shaped corners just outside
     its sprite (so they grow as it nears): green within the beam's reach (its distance along the
     beam from the ship), yellow and dotted behind the ship; none beyond it (issue #9: the red

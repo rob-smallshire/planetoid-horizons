@@ -1004,10 +1004,14 @@ o_test: ldr     r0, =ov                 @ the candidates in sight onto the list
         stmfd   r13!, {r7, r8, r12}
         bl      append_sprite
         ldmfd   r13!, {r7, r8, r12}
-        ldr     r6, [r12, #12]          @ a raider? onto bracket_lines' list: left, top,
-        sub     r0, r6, #RAIDER_FIRST   @ width, height, its point
+        ldr     r6, [r12, #12]          @ a raider or a bomber (issue #8)? onto bracket_lines'
+        sub     r0, r6, #RAIDER_FIRST   @ list: left, top, width, height, its point
         cmp     r0, #RAIDER_STEPS * 5
+        blo     3f
+        sub     r0, r6, #BOMBER_FIRST
+        cmp     r0, #1 + 5 * (FOE_STEPS - 1)
         bhs     2f
+3:
         ldr     r0, =brk
         ldr     r1, [r0]
         add     r2, r1, #1
@@ -2387,7 +2391,8 @@ stmp:   .space  20
 ev:     .space  36                      @ effect_lines' variables
 sv:     .space  44                      @ stipple's
 bv:     .space  52                      @ bracket_lines'
-brk:    .space  4 + 28 * MAX_RAIDERS    @ the raiders object_sprites drew: left top w h point
+brk:    .space  4 + 28 * (MAX_RAIDERS + MAX_FOES)   @ the raiders and bombers object_sprites drew:
+                                        @ left top w h point
 stipple_runs:                           @ objects_ref.STIPPLE: Planetoid's lit runs (a, b)
         .byte   4, 5, 8, 8, 10, 11, 13, 15, 18, 22, 24, 27, 30, 31, 32, 255
         .align  2
