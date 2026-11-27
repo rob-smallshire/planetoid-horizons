@@ -135,6 +135,7 @@ NSHRAP = 32
 INVULN_FRAMES = 25               # 2 s invulnerable at the start and on its return
 RESPAWN_ALT = round(1.25 * A16)  # it returns at max(this, the ground + RESPAWN_CLEAR)
 RESPAWN_CLEAR = round(0.1 * A16)
+SCATTER_NEAR28 = round(math.cos(0.8) * (1 << 28))   # its return: no raider or foe within 0.8 rad of it
 SHIP_HIT2 = round(0.035 * S) ** 2  # a raider this near (world units squared): both destroyed
 FALL_ACCEL = round(0.1 * FRAME_DT * FRAME_DT * A16)   # A16 a frame, a frame
 FALL_TERMINAL = round(0.06 * FRAME_DT * A16)
@@ -1204,10 +1205,8 @@ def ship_frame(g: Game, world: "World", ship, ground: int, keys: int) -> None:
             ship.cam_alt = ship.alt
             if ship.space:                          # (from as high as 3 R: the clearance too, to
                 ship.cam_clear = ship.alt - A16     # keep its easing's products in 16 bits)
-            ship.speed = 0
-            ship.climb = 0
-            ship.aim = 0
             g.invuln = INVULN_FRAMES
+            respawn_reset(g, world, ship)
     elif g.lives > 0:
         if g.invuln > 0:
             g.invuln -= 1
@@ -1226,6 +1225,55 @@ def ship_frame(g: Game, world: "World", ship, ground: int, keys: int) -> None:
             explode(g, [m16(c, ground) >> 14 << 4 for c in g.hd[i]], *DELIVERY_BURST)
             popup(g, i, P500)
             g.sounds |= 1 << SND_LANDED
+
+
+def scatter(g: Game, u, near28: int) -> tuple:
+    """A random direction (random_tangent across nothing), turned to the far side (negated) if
+    its dot with u (1.14) is above near28."""
+    d = random_tangent(g, (0, 0, 0))
+    return tuple(-c for c in d) if dot28(d, u) > near28 else d
+
+
+def respawn_reset(g: Game, world: World, ship) -> None:
+    """The ship's return after a death (Planetoid's cont_level, issue #1): the ship stopped (its
+    speed, climb, aim, bank, rate and the camera's climb; not landed); the bullets, mines and
+    baiters gone. On the planetoid, too: each raider's captive freed and the raider seeking afresh,
+    every raider and foe scattered (scatter: from the ship, beyond SCATTER_NEAR; a swarmer to the
+    ship's far side, Planetoid's half a world away), its ground looked up, a foe's heading at random
+    across it; then each human carried (beneath its raider, where it was), falling or in the
+    tractor beam set down on the ground where it is (MOVED). The humans on the ground stay put."""
+    ship.speed = ship.climb = ship.aim = 0
+    ship.bank = ship.rate = ship.cam_climb = ship.landed = 0
+    for rows, n in ((g.shots, SHOT_WORDS), (g.mines, MINE_WORDS)):
+        for row in rows:
+            row[:] = [0] * n
+    for f in g.foes:
+        if f[0] == BAITER:
+            f[:] = [0] * FOE_WORDS
+    if g.gone:
+        return
+    u = tuple(c >> 14 for c in ship.u)
+    for r in g.raiders:
+        if r.state == FREE:
+            continue
+        if r.carrying >= 0:
+            g.hd[r.carrying] = tuple(r.d)
+        r.state, r.target, r.carrying, r.wander = SEEK, -1, -1, (0, 0, 0)
+        r.d = scatter(g, u, SCATTER_NEAR28)
+        r.ground = terrain_at(g, world, r.d) * 16
+    for f in g.foes:
+        if f[0] == FREE_FOE:
+            continue
+        d = scatter(g, u, 0 if f[0] == SWARMER else SCATTER_NEAR28)
+        f[1:4] = list(d)
+        f[4:7] = list(random_tangent(g, d))
+        f[11] = terrain_at(g, world, d) * 16
+    for i, st in enumerate(g.humans):
+        if st in (CARRIED, FALLING, TRACTOR):
+            g.humans[i] = MOVED
+            g.hr[i] = terrain_at(g, world, g.hd[i]) * 16
+            g.hv[i] = g.hdrop[i] = 0
+            g.hk[i] = (0, 0, 0)
 
 
 def in_mothership(g: Game, p) -> bool:
@@ -2346,7 +2394,7 @@ def write_asm_tables(dirpath, world: World) -> None:
                   **{f"PL_{k}": 4 * v for k, v in PLAN_AT.items()}, SND_REWARD=SND_REWARD,
                   BEAM_WORDS=BEAM_WORDS, POPUP_WORDS=POPUP_WORDS, PARTICLE_WORDS=PARTICLE_WORDS,
                   DEAD_FRAMES=DEAD_FRAMES, INVULN_FRAMES=INVULN_FRAMES, RESPAWN_ALT=RESPAWN_ALT,
-                  RESPAWN_CLEAR=RESPAWN_CLEAR, SHIP_HIT2=SHIP_HIT2, FALL_ACCEL=FALL_ACCEL,
+                  RESPAWN_CLEAR=RESPAWN_CLEAR, SCATTER_NEAR28=SCATTER_NEAR28, SHIP_HIT2=SHIP_HIT2, FALL_ACCEL=FALL_ACCEL,
                   FALL_TERMINAL=FALL_TERMINAL, SAFE_DROP=SAFE_DROP, SCORE_RAIDER=SCORE_RAIDER,
                   MAX_PARTICLES=MAX_PARTICLES, PARTICLE_BYTES=4 * PARTICLE_WORDS,
                   KEY_FIRE=KEY_FIRE, KEY_HUD=KEY_HUD, KEY_BOMB=KEY_BOMB, SMART_BOMBS=SMART_BOMBS,

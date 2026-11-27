@@ -822,6 +822,7 @@ def scenario_flak(rad, w):
     g = GR.new_game(w)
     GR.start_level(g, w, 9)
     s = F.Ship.start(alt=1.1)
+    g.invuln = 100000                               # (no death's reset to scatter the shooters)
     return g, s, lambda f: demo_keys(2 * f)
 
 
@@ -1164,6 +1165,72 @@ def scenario_clean(rad, w):
 scenario_clean.frames = 120
 
 
+def respawn_setup(rad, w):
+    """Level 4 attacking, the ship a frame from its return after a death, with a little of
+    everything about it: a human falling, one in the tractor beam, one carried by a raider, a
+    raider seeking near the ship, a bullet, a mine, a baiter, a bomber and a swarmer beside it."""
+    from phgame import flight_ref as F
+    g = GR.new_game(w)
+    GR.start_level(g, w, 4)
+    s = F.Ship.start(alt=1.25)
+    s.speed, s.bank, s.climb = 20000, 3000, 400
+    g.phase, g.present, g.left = GR.ATTACK, [1, 1, 0], [3, 3, 0]
+    g.dead, g.invuln = 1, 0
+    g.humans[0], g.hdrop[0], g.hv[0] = GR.FALLING, g.hr[0] + round(0.3 * GR.A16), 20
+    g.hr[0] = g.hdrop[0]
+    g.humans[2], g.hk[2] = GR.TRACTOR, (10, 20, -600)
+    g.humans[3] = GR.CARRIED
+    r = g.raiders[2]
+    r.state, r.d, r.alt, r.carrying = GR.ABDUCT, ahead_dir(s, 0.4), round(1.5 * GR.A16), 3
+    r.ground = w.radius(r.d) * 16
+    r = g.raiders[4]
+    r.state, r.d, r.alt, r.target = GR.SEEK, ahead_dir(s, 0.1), s.alt, 7
+    r.ground = w.radius(r.d) * 16
+    g.shots[1][:] = [16 * c for c in GR.ship_point(s)] + [5, 5, 5, 30]
+    g.mines[2][:] = [*(c + 200 for c in GR.ship_point(s)), 50]
+    GR.launch_foe(g, GR.BAITER, ahead_dir(s, 0.3), s.alt)
+    GR.launch_foe(g, GR.BOMBER, ahead_dir(s, 0.2))
+    GR.launch_foe(g, GR.SWARMER, ahead_dir(s, 0.15), s.alt)
+    return g, s
+
+
+def scenario_respawn(rad, w):
+    """A death's end in a busy level (respawn_setup), then the ship hovering: the reset (issue #1)."""
+    g, s = respawn_setup(rad, w)
+    return g, s, lambda f: 0
+
+
+scenario_respawn.frames = 100
+
+
+def test_a_death_resets():
+    """The ship's return after a death (Planetoid's cont_level, issue #1): it is stopped (its
+    speed, bank and climb); the bullets, mines and baiters are gone; each raider's captive is set
+    down where the raider was, and every raider and foe is scattered at least 0.8 rad from the
+    ship (a swarmer to its far side), seeking afresh; the humans falling or in the tractor beam are
+    set down on the ground where they are; those on the ground stay put."""
+    from phgame import flight_ref as F
+    from phgame.radial_ref import radius
+    rad, w = world()
+    g, s = respawn_setup(rad, w)
+    carrier_d, starts = g.raiders[2].d, list(g.hd)
+    GR.game_frame(g, w, s, radius(rad, F.hi(s.u)), 0)
+    assert g.dead == 0 and g.invuln == GR.INVULN_FRAMES
+    assert s.speed == s.bank == s.climb == s.aim == 0
+    assert not any(b[6] for b in g.shots) and not any(m[3] for m in g.mines)
+    assert [f[0] for f in g.foes if f[0]] == [GR.BOMBER, GR.SWARMER]
+    u = F.hi(s.u)
+    for r in (g.raiders[2], g.raiders[4]):
+        assert r.state == GR.SEEK and r.carrying == -1 and angle(r.d, u) > 0.8 - 0.05
+    for f in g.foes:
+        if f[0]:
+            assert angle(f[1:4], u) > (math.pi / 2 if f[0] == GR.SWARMER else 0.8) - 0.05
+    assert g.humans[:4] == [GR.MOVED, GR.GROUND, GR.MOVED, GR.MOVED]
+    assert g.hd[3] == carrier_d and g.hd[0] == starts[0]
+    assert all(g.hr[i] == w.radius(g.hd[i]) * 16 and g.hv[i] == 0 for i in (0, 2, 3))
+    assert g.hd[4:] == starts[4:]
+
+
 def test_a_clean_slate_between_levels():
     """Between levels a clean slate (the prototype's levelReset): at the tally's start each human
     falling, aboard, in the tractor beam or carried is set down on the ground where it is (aboard:
@@ -1262,7 +1329,7 @@ def shot_events(g: GR.Game, w, before: list, score: int, dead: int) -> set:
                                       scenario_levels, scenario_restore, scenario_fire, scenario_flak,
                                       scenario_bombers, scenario_pods, scenario_baiters, scenario_planet_lost,
                                       scenario_battle, scenario_wrecks, scenario_clean, scenario_hull,
-                                      scenario_smart, scenario_crash, scenario_one_left, scenario_skip_level, scenario_ram])
+                                      scenario_smart, scenario_crash, scenario_one_left, scenario_skip_level, scenario_ram, scenario_respawn])
 def test_scenarios(scenario):
     """The scenarios do what they are for, in the reference."""
     from phgame import flight_ref as F
@@ -1348,6 +1415,8 @@ def test_scenarios(scenario):
         assert {("level", 2, GR.WON), ("level", 2, GR.TALLY), ("level", 3, GR.ATTACK), ("wrecks", 3),
                 ("cleared",)} <= seen, seen
         assert g.shift == 1 and not g.gone
+    elif scenario is scenario_respawn:
+        assert ("dead", False) in seen and ("human", GR.MOVED) in seen
     elif scenario is scenario_ram:
         assert ("dead", True) in seen and g.lives == GR.LIVES - 1 and g.hp[0] == GR.SPACE_HP, seen
     elif scenario is scenario_hull:
@@ -1377,7 +1446,7 @@ def test_scenarios(scenario):
                                       scenario_levels, scenario_restore, scenario_fire, scenario_flak,
                                       scenario_bombers, scenario_pods, scenario_baiters, scenario_planet_lost,
                                       scenario_battle, scenario_wrecks, scenario_clean, scenario_hull,
-                                      scenario_smart, scenario_crash, scenario_one_left, scenario_skip_level, scenario_ram])
+                                      scenario_smart, scenario_crash, scenario_one_left, scenario_skip_level, scenario_ram, scenario_respawn])
 def test_arm_matches_the_reference(tmp_path, capsys, scenario):
     """The ARM's game frame and the reference's, frame by frame: their blocks, and the ship's
     fields a return sets. (No scenario: the game without a ship.)"""

@@ -2,6 +2,23 @@
 
 A log of decisions taken, newest first, with the evidence behind them.
 
+## 2026-11-27: a reset after a death, as Planetoid's; motherships solid
+
+* **The ship's return after a death** (issue #1; game_ref.respawn_reset, game.s) follows
+  Planetoid's `cont_level` (planet2.asm 3029-3060: every surviving unit given a new random
+  position and velocity, warping in; baiters removed; carried men released; swarmers half a
+  world away; the ship centred, stopped). Here: the ship stopped (speed, bank, climb, aim, rate,
+  the camera's climb; not landed), where it died; the bullets, mines and baiters gone; on the
+  planetoid each raider's captive set down where the raider was, every raider seeking afresh, every
+  raider and foe scattered (a random direction, turned to the far side if within 0.8 rad of the
+  ship; a swarmer's if on the ship's half), its ground looked up, a foe's heading anew; the humans
+  falling or in the tractor beam set down where they are. Unlike Planetoid, the humans on the
+  ground stay put (the user's choice), and there is no warp-in effect: the scattered are out of
+  sight. In space only the ship, bullets and mines are reset.
+* **Flown into a mothership** (issue #3; game_ref.in_mothership): the ship's point within about
+  0.03 R of a present mothership's octahedron (the laser's hull test, at most SHIP_HULL) bursts
+  it at once, as the terrain does; the mothership unharmed. Only reachable in space.
+
 ## 2026-11-26: two more testing keys on the quick disc
 
 * **Z X L, one human left** (game_ref.one_left_now, game.s; the prototype's H): attacking, the

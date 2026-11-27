@@ -95,7 +95,14 @@ circles. There are no global directions.
   running on: the screen white for a frame, the ship flashing red and white
   for 1 s, 32 chunky blocks of shrapnel bursting mostly up and down for
   1.2 s, white then red, then 2 s more: [planetoid-death-and-laser.md](planetoid-death-and-laser.md).
-  Flown into the terrain, it bursts at once: no white frame, no flashing.)
+  Flown into the terrain, it bursts at once: no white frame, no flashing. On its return,
+  as Planetoid's `cont_level` (issue #1), the ship is stopped (speed, bank,
+  climb, aim); the bullets, mines and baiters are gone; on the planetoid each
+  raider's captive is set down where the raider was and every raider and foe
+  is scattered at least 0.8 rad from the ship (a swarmer to its far side,
+  Planetoid's half a world away), seeking afresh; the humans falling or in the
+  tractor beam are set down where they are. Those on the ground stay put
+  (Planetoid scatters them too).)
 
 ## Weapons
 

@@ -587,12 +587,9 @@ sf_noburst:
         cmp     r1, #0
         subne   r0, r0, #1 << 17
         strne   r0, [r9, #FL_CAM_CLEAR]
-        mov     r0, #0
-        str     r0, [r9, #FL_SPEED]
-        str     r0, [r9, #FL_CLIMB]
-        str     r0, [r9, #FL_AIM]
         mov     r0, #INVULN_FRAMES
         str     r0, [r12, #G_INVULN]
+        bl      respawn_reset
         ldmfd   r13!, {pc}
 2:      ldr     r0, [r12, #G_LIVES]
         cmp     r0, #0
@@ -1213,6 +1210,144 @@ ship_point:
         .endif
         .endr
         mov     pc, r14
+
+@ R9 -> the flight block: the ship's return after a death (game_ref.
+@ respawn_reset): stopped; the bullets, mines and baiters gone; on the
+@ planetoid, the raiders' captives freed (seeking afresh), every raider and
+@ foe scattered from the ship (a swarmer to its far side), its ground looked
+@ up, a foe's heading at random; each human carried, falling or in the
+@ tractor beam set down on the ground there. Corrupts R0-R8, R10.
+respawn_reset:
+        stmfd   r13!, {r14}
+        mov     r0, #0                  @ stopped
+        .irp    w, FL_SPEED, FL_CLIMB, FL_AIM, FL_BANK, FL_RATE, FL_CAM_CLIMB, FL_LANDED
+        str     r0, [r9, #\w]
+        .endr
+        add     r0, r12, #G_SHOTS       @ the bullets and mines gone
+        mov     r1, #SHOT_BYTES * MAX_SHOTS
+        bl      zero
+        add     r0, r12, #G_MINES
+        mov     r1, #MINE_BYTES * MAX_MINES
+        bl      zero
+        add     r8, r12, #G_FOES        @ and the baiters
+        mov     r7, #MAX_FOES
+1:      ldr     r0, [r8, #F_KIND]
+        cmp     r0, #BAITER
+        moveq   r0, r8
+        moveq   r1, #FOE_BYTES
+        bleq    zero
+        add     r8, r8, #FOE_BYTES
+        subs    r7, r7, #1
+        bne     1b
+        ldr     r0, [r12, #G_GONE]
+        cmp     r0, #0
+        ldmnefd r13!, {pc}
+        ldr     r10, =rv                @ the ship's u (1.14)
+        .irp    c, 0, 4, 8
+        ldr     r0, [r9, #FL_U + \c]
+        mov     r0, r0, asr #14
+        str     r0, [r10, #\c]
+        .endr
+        add     r8, r12, #G_RAIDERS     @ each raider: its captive freed, seeking, scattered
+        mov     r7, #MAX_RAIDERS
+2:      ldr     r0, [r8, #R_STATE]
+        cmp     r0, #FREE
+        beq     3f
+        ldr     r0, [r8, #R_CARRY]
+        cmp     r0, #0
+        blt     4f
+        human_dir r1, r0
+        add     r2, r8, #R_D
+        ldmia   r2, {r2, r3, r4}
+        stmia   r1, {r2, r3, r4}
+4:      mov     r0, #SEEK
+        str     r0, [r8, #R_STATE]
+        mvn     r0, #0
+        str     r0, [r8, #R_TARGET]
+        str     r0, [r8, #R_CARRY]
+        mov     r0, #0
+        str     r0, [r8, #R_WANDER]
+        str     r0, [r8, #R_WANDER + 4]
+        str     r0, [r8, #R_WANDER + 8]
+        ldr     r0, =SCATTER_NEAR28
+        add     r1, r8, #R_D
+        bl      scatter
+        add     r0, r8, #R_D
+        bl      ground
+        str     r0, [r8, #R_GROUND]
+3:      add     r8, r8, #RAIDER_BYTES
+        subs    r7, r7, #1
+        bne     2b
+        add     r8, r12, #G_FOES        @ each foe scattered (a swarmer far), heading anew
+        mov     r7, #MAX_FOES
+5:      ldr     r0, [r8, #F_KIND]
+        cmp     r0, #0
+        beq     6f
+        cmp     r0, #SWARMER
+        moveq   r0, #0
+        ldrne   r0, =SCATTER_NEAR28
+        add     r1, r8, #F_D
+        bl      scatter
+        add     r0, r8, #F_D
+        add     r1, r8, #F_H
+        str     r7, [r13, #-4]!
+        bl      random_tangent
+        ldr     r7, [r13], #4
+        add     r0, r8, #F_D
+        bl      ground
+        str     r0, [r8, #F_GROUND]
+6:      add     r8, r8, #FOE_BYTES
+        subs    r7, r7, #1
+        bne     5b
+        mov     r8, #0                  @ each human carried, falling or in the beam: set down
+7:      add     r0, r12, #G_HUMANS
+        ldr     r1, [r0, r8, lsl #2]
+        cmp     r1, #CARRIED
+        cmpne   r1, #FALLING
+        cmpne   r1, #TRACTOR
+        bne     8f
+        mov     r1, #MOVED
+        str     r1, [r0, r8, lsl #2]
+        human_dir r0, r8
+        bl      ground
+        add     r1, r12, #G_HR
+        str     r0, [r1, r8, lsl #2]
+        mov     r0, #0
+        add     r1, r12, #G_HV
+        str     r0, [r1, r8, lsl #2]
+        add     r1, r12, #G_HDROP
+        str     r0, [r1, r8, lsl #2]
+        add     r1, r12, #G_HK
+        add     r1, r1, r8, lsl #3
+        add     r1, r1, r8, lsl #2
+        str     r0, [r1]
+        str     r0, [r1, #4]
+        str     r0, [r1, #8]
+8:      add     r8, r8, #1
+        cmp     r8, #NHUMANS
+        blo     7b
+        ldmfd   r13!, {pc}
+
+@ R0 = a dot's threshold (2.28), R1 -> out: a random direction (random_tangent
+@ across nothing), negated if its dot with rv (the ship's u, 1.14) is above
+@ R0 (game_ref.scatter). Corrupts R0-R6.
+scatter:
+        stmfd   r13!, {r7, r8, r9, r10, r14}
+        mov     r8, r0
+        mov     r9, r1
+        ldr     r0, =rv + 12            @ (nothing)
+        bl      random_tangent
+        ldr     r10, =rv
+        dot28   r0, r9, r10, r1, r2, r3, r4
+        cmp     r0, r8
+        ble     1f
+        ldmia   r9, {r0, r1, r2}
+        rsb     r0, r0, #0
+        rsb     r1, r1, #0
+        rsb     r2, r2, #0
+        stmia   r9, {r0, r1, r2}
+1:      ldmfd   r13!, {r7, r8, r9, r10, pc}
+        .ltorg
 
 @ R9 -> the flight block -> EQ if the ship is inside a present mothership's
 @ octahedron, or within about 0.03 R of it (game_ref.in_mothership), else NE.
@@ -5394,6 +5529,7 @@ sbv:    .space  20                      @ a smart bomb: where the ship is, the s
 whv:    .space  20                      @ the whine's nearest carrier: d, it, its offset
 lv:     .space  72                      @ the laser: u, h, start, d, end, unit
 lw:     .space  12
+rv:     .space  24                      @ respawn_reset's: the ship's u, then nothing (0, 0, 0)
 tv:     .space  48                      @ the ship's frame: h, side, u, its point
 tw:     .space  12
 g_lsamp:                                @ the laser's samples along it, 0.12

@@ -93,7 +93,7 @@ def test_arm_matches_the_reference(tmp_path, capsys):
     from phgame.armgeom import CTX, Layout, context, geometry_blob
     from phgame.armtime import ArmBench
     from phgame.emu import Machine
-    g, rad, w, frames = played(1000, 2, dive_every=500, rescue_at=100, fire=True)
+    g, rad, w, frames = played(1000, 2, dive_every=700, rescue_at=100, fire=True)
     sprites = game_sprites()
     hz = HR.horizon(rad, w.humans)
     from phgame import motherships_ref as MS
