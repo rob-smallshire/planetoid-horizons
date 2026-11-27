@@ -220,3 +220,9 @@ its MIT notice and credited. In outline:
   middle: the spec's low, middle, high lost alternate hits.
 - **Flight twice as long** (the score at 445695e, flight.m5 only): 144 bars, the body 136 (about
   four minutes), 2,615 bytes encoded; its first tom. Bank 7 9.8 KB, 6.6 KB free.
+
+* **2026-11-27, the title faded out as a game starts** (issue #2): a bank entry, m5_fade
+  (&8019), makes every layer FADE_STEP (3) steps quieter each tick, more and more, until a
+  piece is started (silent after 43 ticks, 0.86 s); host/music.asm's MUSIC_FADE request calls
+  it, and session.asm's start_game asks for it and waits FADE_VSYNCS (1 s) before MODE 2, then
+  stops the music as before. BankModel.fade is its model (test_the_fade_as_its_model).

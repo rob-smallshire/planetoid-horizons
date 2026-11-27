@@ -16,6 +16,8 @@ RAM (host/music.asm) needs nothing else of it:
                       sets them before each tick), for the whine
     &8016  m5_host    3 bytes: the loader's (host/loader.asm): 1 once it started the title, and
                       EVNTV as it was, so HFRAME's music_install takes the ticks over
+    &8019  m5_fade    the music faded out: FADE_STEP steps quieter a tick, more and more, until a
+                      piece is started (issue #2: the title's, as a game starts)
 
 A piece is parts (score.Compiled): an intro and a looped body, or one part; or sections, each
 played once and followed by another of them at random (never the same twice running). A part
@@ -42,13 +44,14 @@ PLAYER_FILEPATH = GAME_DIRPATH / "host" / "music5000.asm"
 MUSIC_BANK = 6
 M5_ZP = 0x50
 ENTRIES = {"m5_start": 0x8000, "m5_tick": 0x8003, "m5_silence": 0x8006, "m5_play": 0x8009,
-           "m5_sting": 0x8010}
+           "m5_sting": 0x8010, "m5_fade": 0x8019}
 WHINE_AT = 0x8013                   # the whine's carrier: closeness, height, side (the host's, each tick)
 HOST_AT = 0x8016                    # the loader's: playing, and EVNTV as it was (host/loader.asm, music.asm)
 MARK = "M5PH"                       # at &800C: the bank is the music's (host/music.asm)
 NEXT_END, NEXT_RANDOM, NEXT_RESUME = 0xFF, 0xFE, 0xFD     # a part's following one, but an index
 CUT_TICKS = 4                       # a stinger's cut: 3 ticks fading out, then it
 CUT_STEP = 43                       # steps quieter each (after 3 of them: 129, silent)
+FADE_STEP = 3                       # a fade's steps quieter, more each tick (after 43: 129, silent)
 
 
 @dataclass(frozen=True)
@@ -234,6 +237,7 @@ def bank_source(parts: list[Part], first: list[int], resume: int, throb: Throb |
         f"NEXT_RESUME = &{NEXT_RESUME:02X}",
         f"CUT_TICKS = {CUT_TICKS}",
         f"CUT_STEP = {CUT_STEP}",
+        f"FADE_STEP = {FADE_STEP}",
         f"RESUME = {resume}",
         "ORG &8000",
         "GUARD &C000",
@@ -246,8 +250,9 @@ def bank_source(parts: list[Part], first: list[int], resume: int, throb: Throb |
         "    JMP m5_sting                \\ (&8010)",
         ".m5_whine EQUB 0, 0, 0          \\ (&8013) the whine's carrier: closeness, height, side",
         ".m5_host EQUB 0, 0, 0           \\ (&8016) the loader's: playing, EVNTV as it was",
+        "    JMP m5_fade                 \\ (&8019)",
         ".m5_start                       \\ X = a piece: the board cleared, its waves, the piece",
-        "    LDA #0 : STA m5_cut",
+        "    LDA #0 : STA m5_cut : STA m5_fading",
         "    LDA m5_first,X : TAX",
         "    JSR m5_part_set",
         "    JSR m5_score",
@@ -255,7 +260,7 @@ def bank_source(parts: list[Part], first: list[int], resume: int, throb: Throb |
         "    JMP m5_based",
         ".m5_play                        \\ X = a piece: started (a cut forgotten)",
         "    LDA m5_first,X : TAX",
-        "    LDA #0 : STA music_keep_pitch : STA m5_cut",
+        "    LDA #0 : STA music_keep_pitch : STA m5_cut : STA m5_fading",
         ".m5_part_play                   \\ X = a part: started (its tempo the base, the next tick",
         "    JSR m5_part_set             \\ to set it, fast or not)",
         "    JSR m5_score",
@@ -270,6 +275,10 @@ def bank_source(parts: list[Part], first: list[int], resume: int, throb: Throb |
         "    LDA m5_gcount,X : CMP #2 : BCC m5_set",
         "    STX m5_last",
         ".m5_set",
+        "    RTS",
+        ".m5_fade                        \\ the music faded out, until a piece is started",
+        "    LDA #1 : STA m5_fading",
+        "    LDA #0 : STA m5_fade_q",
         "    RTS",
         ".m5_sting                       \\ X = a stinger: the music cut, then it",
         "    LDA m5_first,X : STA m5_sting_part",
@@ -330,6 +339,19 @@ def bank_source(parts: list[Part], first: list[int], resume: int, throb: Throb |
         "    STA layer_quieter,X",
         "    DEX : BPL m5_cut_layer",
         ".m5_uncut",
+        "    LDA m5_fading : BEQ m5_unfaded  \\ a fade: every layer quieter, more each tick",
+        "    LDA m5_fade_q : CLC : ADC #FADE_STEP : BCC m5_fade_at",
+        "    LDA #255",
+        ".m5_fade_at",
+        "    STA m5_fade_q",
+        "    LDX #MAX_LAYERS",
+        ".m5_fade_layer",
+        "    LDA layer_quieter,X : CLC : ADC m5_fade_q : BCC m5_faded",
+        "    LDA #255",
+        ".m5_faded",
+        "    STA layer_quieter,X",
+        "    DEX : BPL m5_fade_layer",
+        ".m5_unfaded",
         "    LDY m5_near : BEQ m5_unducked   \\ the duck: every layer quieter, near a mothership",
         "    LDX #MAX_LAYERS",
         ".m5_duck_layer",
@@ -395,6 +417,8 @@ def bank_source(parts: list[Part], first: list[int], resume: int, throb: Throb |
         ".m5_pick EQUB 0",
         ".m5_skip EQUB 0",
         ".m5_cut EQUB 0                  \\ a cut's ticks left (0: none)",
+        ".m5_fading EQUB 0               \\ fading out (1) or not",
+        ".m5_fade_q EQUB 0               \\ the fade's steps quieter",
         ".m5_cut_q EQUB 0                \\ its steps quieter",
         ".m5_sting_part EQUB 0           \\ the stinger it cuts to",
         ".m5_on EQUB 0",
@@ -441,6 +465,7 @@ def build(out_dirpath: Path, pieces, stingers=(), resume: str | None = None,
     top_filepath.write_text(bank_source(parts, first, resume_number, throb, whine))
     binary = hostbuild.build(top_filepath, out_dirpath, "MUSIC")
     assert binary.symbols["bank_start"] == min(ENTRIES.values()) and binary.symbols["m5_whine"] == WHINE_AT and binary.symbols["m5_host"] == HOST_AT
+    assert binary.data[ENTRIES["m5_fade"] - 0x8000] == 0x4C          # (its JMP, after m5_host)
     return binary
 
 
@@ -543,6 +568,8 @@ class BankModel:
     rng: int = 0
     cut: int = 0
     cut_q: int = 0
+    fading: int = 0
+    fade_q: int = 0
     sting_part: int = 0
     fast: int | None = None
     levels: list[int] = field(default_factory=lambda: [S.LAYER_SILENT] * S.MAX_LAYERS)
@@ -575,9 +602,13 @@ class BankModel:
         self.fast = None
 
     def play(self, piece: int) -> None:
-        """m5_start or m5_play (the model has no board to clear): a cut forgotten."""
-        self.cut = 0
+        """m5_start or m5_play (the model has no board to clear): a cut and a fade forgotten."""
+        self.cut = self.fading = 0
         self.set_part(self.first[piece])
+
+    def fade(self) -> None:
+        """m5_fade: the music faded out, FADE_STEP steps quieter a tick more, until a piece starts."""
+        self.fading, self.fade_q = 1, 0
 
     def sting(self, piece: int) -> None:
         self.sting_part = self.first[piece]
@@ -619,6 +650,9 @@ class BankModel:
             else:
                 self.cut_q = min(255, self.cut_q + CUT_STEP)
                 quieter = [min(255, q + self.cut_q) for q in quieter]
+        if self.fading:
+            self.fade_q = min(255, self.fade_q + FADE_STEP)
+            quieter = [min(255, q + self.fade_q) for q in quieter]
         if near and self.throb:
             quieter = [min(255, q + self.tables["duck"][near]) for q in quieter]
         self.player.layer_quieter = quieter

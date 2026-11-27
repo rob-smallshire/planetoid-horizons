@@ -154,6 +154,36 @@ def test_the_title_plays_as_its_model(tmp_path):
         assert board.registers() == bytes(want), f"tick {tick}"
 
 
+def test_the_fade_as_its_model(tmp_path):
+    """The title faded out (m5_fade, issue #2: as SPACE starts a game), the 6502 as BankModel,
+    register for register: FADE_STEP steps quieter a tick more, every channel silent within 43
+    ticks (0.86 s), the piece ticking on; started again, it is heard again."""
+    from phgame.m5 import score
+    title = score.compile_piece("title")
+    binary = B.build(tmp_path, [title])
+    cpu, board = host(binary)
+    cpu.call(B.ENTRIES["m5_start"], x=0)
+    model = B.BankModel.of([title])
+    model.play(0)
+    want = bytearray(board.registers())
+    loud = []
+    for tick in range(700):
+        if tick == 300:
+            cpu.call(B.ENTRIES["m5_fade"])
+            model.fade()
+        if tick == 600:                                 # (afresh: the model has no board to clear)
+            cpu.call(B.ENTRIES["m5_start"], x=0)
+            model = B.BankModel.of([title])
+            model.play(0)
+            want = bytearray(board.registers())
+        cpu.call(B.ENTRIES["m5_tick"])
+        model_registers(want, model.tick())
+        assert board.registers() == bytes(want), f"tick {tick}"
+        loud.append(max(board.registers()[0x60:0x70]))
+    assert max(loud[200:300]) > 0 and max(loud[300 + 43:600]) == 0 and max(loud[600:]) > 0, loud[290:350]
+    assert -(-129 // B.FADE_STEP) == 43
+
+
 def test_the_layer_and_tempo_as_the_model(tmp_path):
     """A piece with a layer (its last voice), the layer and the fast tempo (x1.5) switched on
     and off at odd ticks: the 6502's registers after every tick as the model's (BankModel): the

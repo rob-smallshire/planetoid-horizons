@@ -26,6 +26,7 @@
 
 GO        = &FF                 \ to the ARM through R2: play
 ATTRACT_VSYNCS = 800            \ 16 s a screen, at 50 vsyncs a second
+FADE_VSYNCS = 50                \ the title's music faded out over 1 s as a game starts
 HOF_ENTRIES = 8
 HOF_BYTES = 24
 NAME_MAX  = 20
@@ -85,9 +86,14 @@ p_ptr     = &6C                 \ 2 bytes: the string being printed
         LDA #129 : LDX #INKEY_SPACE : LDY #&FF : JSR OSBYTE
         CPX #&FF : RTS
 
-.start_game                     \ MODE 2; the keys typed meanwhile forgotten; GO to the ARM; the
-        LDA #MUSIC_STOP : STA music_request             \ title's music stopped (the game's first
-        LDA #&FF : STA music_piece                      \ frame asks for its own)
+.start_game                     \ the title's music faded out (FADE_VSYNCS, issue #2); MODE 2; the
+        LDA music_playing : BEQ sg0                     \ keys typed meanwhile forgotten; GO to the
+        LDA #MUSIC_FADE : STA music_request             \ ARM; the title's music stopped (the game's
+        LDA #FADE_VSYNCS : STA w_n                      \ first frame asks for its own)
+.sg2    LDA #19 : JSR OSBYTE
+        DEC w_n : BNE sg2
+.sg0    LDA #MUSIC_STOP : STA music_request
+        LDA #&FF : STA music_piece
         LDA #0 : STA music_near : STA music_whine
         LDX #LO(s_mode2) : LDY #HI(s_mode2) : JSR print
         LDA #15 : LDX #1 : JSR OSBYTE

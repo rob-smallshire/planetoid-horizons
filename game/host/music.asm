@@ -19,7 +19,8 @@
 \ or the music (2) is off, no ticks: the board silenced once.
 \
 \ music_request (the game's, from the foreground): &FF nothing, MUSIC_STOP the music stopped
-\ (silenced), else a piece's number, started at the next vsync. Flight's piece is in a bank of
+\ (silenced), MUSIC_FADE faded out (m5_fade: silent in about 0.9 s), else a piece's number,
+\ started at the next vsync. Flight's piece is in a bank of
 \ its own, FLIGHT_BANK, with its own waves (phgame.hwdiscs); the title's and the battle's in
 \ MUSIC_BANK. A piece in the other bank from the one playing starts with m5_start (the board's
 \ waves rewritten: about 18 ms, the interrupt's); in the same, with m5_play.
@@ -39,8 +40,10 @@ M5_PLAY   = &8009
 M5_MARK   = &800C       \ its mark (phgame.m5.bank.MARK)
 M5_WHINE  = &8013       \ the whine's carrier, 3 bytes (phgame.m5.bank)
 M5_HOST   = &8016       \ playing (the loader started it), EVNTV as it was (host/loader.asm)
+M5_FADE   = &8019       \ the music faded out, until a piece is started
 M5_ZP     = &50         \ its zero page, 4 bytes (phgame.m5.bank.M5_ZP), borrowed
 MUSIC_STOP = &FE
+MUSIC_FADE = &FD        \ the music faded out (about 0.9 s to silence), ticking on
 
 .music_install
         LDA EVNTV+1 : CMP #HI(music_event) : BNE mi1     \ already? (a second *RUN)
@@ -98,10 +101,13 @@ MUSIC_STOP = &FE
         LDA music_bank : STA M_ROMSEL_COPY : STA M_ROMSEL
         LDX music_request : CPX #&FF : BEQ me1
         LDA #&FF : STA music_request
-        CPX #MUSIC_STOP : BNE me0
+        CPX #MUSIC_STOP : BNE mf0
         LDA #0 : STA music_playing                       \ stopped
         JSR M5_SILENCE
         JMP me_out
+.mf0    CPX #MUSIC_FADE : BNE me0
+        JSR M5_FADE                                      \ fading out (the ticks go on)
+        JMP me1
 .me0    LDA #MUSIC_BANK : CPX #FLIGHT : BNE me2          \ a piece started: in its bank (flight's
         LDA flight_bank : LDX flight_piece               \ its own, its number there 0)
 .me2    CMP music_bank : BEQ me3
