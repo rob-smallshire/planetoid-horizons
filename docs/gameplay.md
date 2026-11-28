@@ -428,14 +428,14 @@ debris_ref):
 | S | the prototype, for testing: straight to space |
 | A | terrain assist on/off |
 | D | drop line on/off |
-| P | pause (the prototype) |
+| P | pause (the prototype; the game too, issue #15: a press pauses, another plays on; the frame held, the sounds flushed, the music silent and its place kept) |
 | Escape | the game: abandon the game, at once, the score nothing (Planetoid's), to the Hall of Fame |
 | 1 | the game: sound on or off, all of it (\*FX210; a press, at any time but naming) |
 | 2 | the game: the Music 5000 score on or off (heard only while the sound is on; docs/music-5000.md: the title's piece while loading and between games, flight's in flight, from its own bank, the battle's in space) |
 | Enter | restart (the prototype; the game has its screens between games instead) |
 
 The game's keys screen lists only the game's own keys (Z X K M Space C L H, the host's
-`key_codes`, Shift and Escape): not the prototype's, nor the quick disc's Z X H, Z X L and Z X C.
+`key_codes`, Shift, P, Escape, 1 and 2): not the prototype's, nor the quick disc's Z X H, Z X L and Z X C.
 
 ## Between games (the game only)
 
@@ -445,7 +445,7 @@ between games"). The browser prototype has none.
 * **Loaded**: the title gives way to the **keys screen**, laid out as Planetoid's own: the
   banner (Planetoid's: yellow, double height, on red) "Planetoid Horizons"; "KEYS:"; each key,
   yellow, right-aligned to column 16, " - " and its action in capitals, in groups (K UP, M
-  DOWN; Z BANK LEFT, X BANK RIGHT; SPACE FORWARD THRUST, C REVERSE THRUST; L FIRE, SHIFT SMART BOMB; H SCANNER ON/OFF, ESCAPE ABANDON GAME; 1 SOUND ON/OFF, 2 MUSIC ON/OFF); "Press SPACE BAR to continue", flashing.
+  DOWN; Z BANK LEFT, X BANK RIGHT; SPACE FORWARD THRUST, C REVERSE THRUST; L FIRE, SHIFT SMART BOMB; H SCANNER ON/OFF, P PAUSE ON/OFF, ESCAPE ABANDON GAME; 1 SOUND ON/OFF, 2 MUSIC ON/OFF); "Press SPACE BAR to continue", flashing.
 * **Attract**: the keys screen and the **Hall of Fame** in turn, 16 s each, until SPACE (a
   press: SPACE held over from before counts only once let go).
 * **SPACE** starts a game (MODE 2): level 1, three lives, no score. Held on, it is not

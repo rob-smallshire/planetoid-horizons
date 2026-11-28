@@ -46,6 +46,7 @@ BOMB      = &07         \ the byte for Shift pressed: live.s's BOMB (a smart bom
 INKEY_SHIFT = 256 - 1
 INKEY_1 = 256 - 49
 INKEY_2 = 256 - 50
+INKEY_P = 256 - 56
 
 LINE_ZP     = &80
 LINE_SCREEN = &3000
@@ -233,28 +234,46 @@ INCLUDE "session.asm"
         RTS
 
 .sound_keys                     \ 1 pressed: sound on or off (all of it: *FX210, the SN's channels
-        LDA #129 : LDX #INKEY_1 : LDY #&FF : JSR OSBYTE \ flushed); 2 pressed: the music on or off
-        CPX one_was : BEQ sn1                           \ (heard only while the sound is on too)
-        STX one_was
-        CPX #&FF : BNE sn1
-        LDA sound_on : EOR #1 : STA sound_on
+        LDX #INKEY_1 : LDY #0 : JSR key_edge : BNE sn1  \ flushed); 2 pressed: the music on or off
+        LDA sound_on : EOR #1 : STA sound_on            \ (heard only while the sound is on too)
         EOR #1 : TAX : LDY #0 : LDA #210 : JSR OSBYTE   \ suppressed (X = 1) or not
-        LDX #4
-.sn0    TXA : PHA : LDA #21 : JSR OSBYTE : PLA : TAX    \ each channel's buffer flushed
-        INX : CPX #8 : BNE sn0
-.sn1    LDA #129 : LDX #INKEY_2 : LDY #&FF : JSR OSBYTE
-        CPX two_was : BEQ sn2
-        STX two_was
-        CPX #&FF : BNE sn2
+        JSR flush_sound
+.sn1    LDX #INKEY_2 : LDY #1 : JSR key_edge : BNE sn2
         LDA music_on : EOR #1 : STA music_on
 .sn2    RTS
+.flush_sound                    \ each sound channel's buffer flushed
+        LDX #4
+.sn0    TXA : PHA : LDA #21 : JSR OSBYTE : PLA : TAX
+        INX : CPX #8 : BNE sn0
+        RTS
+.key_edge                       \ X = a negative INKEY code, Y = its slot in keys_was: EQ if the key
+        TYA : PHA               \ has just gone down (pressed, not held)
+        LDA #129 : LDY #&FF : JSR OSBYTE
+        PLA : TAY : TXA
+        CMP keys_was,Y : BEQ ke1
+        STA keys_was,Y
+        CMP #&FF : RTS
+.ke1    LDA #1 : RTS
+
+.pause_key                      \ P pressed: paused until it is pressed again (issue #15): the
+        JSR p_pressed : BNE pk2 \ sounds flushed, the music silent (as 2 does: its tick held, so
+        LDA music_on : PHA      \ it carries on where it was), the frame held (the ARM waits
+        LDA #0 : STA music_on   \ for the host to take its next)
+        JSR flush_sound
+.pk1    LDA #19 : JSR OSBYTE    \ (a vsync at a time)
+        JSR p_pressed : BNE pk1
+        PLA : STA music_on
+.pk2    RTS
+.p_pressed
+        LDX #INKEY_P : LDY #2 : JMP key_edge
+
 .sound_on   EQUB 1              \ (kept from game to game)
 .music_on   EQUB 1
-.one_was    EQUB 0              \ 1 and 2 last time (&FF down)
-.two_was    EQUB 0
+.keys_was   EQUB 0, 0, 0        \ 1, 2 and P last time (&FF down)
 
 .send_keys                      \ the game keys, a bit each, to the ARM through R2 (if it is free)
         JSR sound_keys
+        JSR pause_key                                    \ (P: paused, issue #15)
         LDA #129 : LDX #INKEY_SHIFT : LDY #&FF : JSR OSBYTE  \ Shift pressed (not held): a smart
         CPX shift_was : BEQ sk0                          \ bomb, BOMB sent in place of the keys
         STX shift_was                                    \ once (live.s keeps the keys as they were)

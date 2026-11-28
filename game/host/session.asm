@@ -251,19 +251,20 @@ ASSERT P% - hof = HOF_ENTRIES * HOF_BYTES
         EQUB 22, 7, 23, 1, 0, 0, 0, 0, 0, 0, 0, 0       \ MODE 7, the cursor off
         EQUB &81, &9D, &83, &8D, 31, 11, 0 : EQUS "Planetoid Horizons"
         EQUB 31, 0, 1, &81, &9D, &83, &8D, 31, 11, 1 : EQUS "Planetoid Horizons"
-        EQUB 31, 4, 4, &86 : EQUS "KEYS:"
-        EQUB 31, 8, 6, &83 : EQUS "       K", &87, "- UP"          \ the key names yellow, right
-        EQUB 31, 8, 7, &83 : EQUS "       M", &87, "- DOWN"        \ aligned to column 16, then " - "
-        EQUB 31, 8, 9, &83 : EQUS "       Z", &87, "- BANK LEFT"
-        EQUB 31, 8, 10, &83 : EQUS "       X", &87, "- BANK RIGHT"
-        EQUB 31, 8, 12, &83 : EQUS "   SPACE", &87, "- FORWARD THRUST"
-        EQUB 31, 8, 13, &83 : EQUS "       C", &87, "- REVERSE THRUST"
-        EQUB 31, 8, 15, &83 : EQUS "       L", &87, "- FIRE"
-        EQUB 31, 8, 16, &83 : EQUS "   SHIFT", &87, "- SMART BOMB"
-        EQUB 31, 8, 18, &83 : EQUS "       H", &87, "- SCANNER ON/OFF"
-        EQUB 31, 8, 19, &83 : EQUS "  ESCAPE", &87, "- ABANDON GAME"
-        EQUB 31, 8, 21, &83 : EQUS "       1", &87, "- SOUND ON/OFF"
-        EQUB 31, 8, 22, &83 : EQUS "       2", &87, "- MUSIC ON/OFF"
+        EQUB 31, 4, 3, &86 : EQUS "KEYS:"
+        EQUB 31, 15, 5, &83 : EQUS "K", &87, "- UP"          \ the key names yellow, right
+        EQUB 31, 15, 6, &83 : EQUS "M", &87, "- DOWN"        \ aligned to column 16, then " - "
+        EQUB 31, 15, 8, &83 : EQUS "Z", &87, "- BANK LEFT"
+        EQUB 31, 15, 9, &83 : EQUS "X", &87, "- BANK RIGHT"
+        EQUB 31, 11, 11, &83 : EQUS "SPACE", &87, "- FORWARD THRUST"
+        EQUB 31, 15, 12, &83 : EQUS "C", &87, "- REVERSE THRUST"
+        EQUB 31, 15, 14, &83 : EQUS "L", &87, "- FIRE"
+        EQUB 31, 11, 15, &83 : EQUS "SHIFT", &87, "- SMART BOMB"
+        EQUB 31, 15, 17, &83 : EQUS "H", &87, "- SCANNER ON/OFF"
+        EQUB 31, 15, 18, &83 : EQUS "P", &87, "- PAUSE ON/OFF"
+        EQUB 31, 10, 19, &83 : EQUS "ESCAPE", &87, "- ABANDON GAME"
+        EQUB 31, 15, 21, &83 : EQUS "1", &87, "- SOUND ON/OFF"
+        EQUB 31, 15, 22, &83 : EQUS "2", &87, "- MUSIC ON/OFF"
         EQUB 31, 4, 23, &86, &88 : EQUS "Press SPACE BAR to continue"
         EQUB &FF
 .s_hof

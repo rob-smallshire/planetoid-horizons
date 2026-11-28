@@ -21,10 +21,11 @@ BANNER = bytes([0x81, 0x9D, 0x83, 0x8D])
 RED, GREEN, YELLOW, CYAN, WHITE = 0x81, 0x82, 0x83, 0x86, 0x87
 DOUBLE, FLASH = 0x8D, 0x88
 
-KEYS = [(6, "K", "UP"), (7, "M", "DOWN"), (9, "Z", "BANK LEFT"), (10, "X", "BANK RIGHT"),
-        (12, "SPACE", "FORWARD THRUST"), (13, "C", "REVERSE THRUST"), (15, "L", "FIRE"), (16, "SHIFT", "SMART BOMB"),
-        (18, "H", "SCANNER ON/OFF"), (19, "ESCAPE", "ABANDON GAME"),
+KEYS = [(5, "K", "UP"), (6, "M", "DOWN"), (8, "Z", "BANK LEFT"), (9, "X", "BANK RIGHT"),
+        (11, "SPACE", "FORWARD THRUST"), (12, "C", "REVERSE THRUST"), (14, "L", "FIRE"), (15, "SHIFT", "SMART BOMB"),
+        (17, "H", "SCANNER ON/OFF"), (18, "P", "PAUSE ON/OFF"), (19, "ESCAPE", "ABANDON GAME"),
         (21, "1", "SOUND ON/OFF"), (22, "2", "MUSIC ON/OFF")]
+KEYS_ROW = 3
 
 
 class Screen:
@@ -57,9 +58,9 @@ def banner(s: Screen, title: str, col: int) -> Screen:
 
 def keys_screen() -> bytes:
     s = banner(Screen(), "Planetoid Horizons", 11)
-    s.put(4, 4, CYAN, "KEYS:")
-    for row, key, action in KEYS:
-        s.put(8, row, YELLOW, key.rjust(8), WHITE, "- " + action)
+    s.put(4, KEYS_ROW, CYAN, "KEYS:")
+    for row, key, action in KEYS:       # (yellow just before the key: right aligned to column 16)
+        s.put(16 - len(key), row, YELLOW, key, WHITE, "- " + action)
     s.put(4, 23, CYAN, FLASH, "Press SPACE BAR to continue")
     return s.bytes()
 

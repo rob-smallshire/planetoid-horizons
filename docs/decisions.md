@@ -50,6 +50,12 @@ A log of decisions taken, newest first, with the evidence behind them.
   round with the ship and it stayed off to the side. Never faster than 0.18 rad/s (the ship's
   top speed 0.35), circling at 0.25-0.7 rad/s, 0.12-0.25 rad away, with a new rate, either way,
   and range about every 1.6 s.
+* **Pause** (issue #15): P, a press, on the host (HFRAME's send_keys, each frame): the sounds
+  flushed, the music silent as 2 makes it (its tick held, so it plays on where it was), a vsync
+  at a time until P again; the ARM simply waits for the host to take its next frame. On the
+  keys screen (its rows a line higher to fit it). The host's keys 1, 2 and P share key_edge,
+  and the keys screen's rows tab to their keys rather than pad with spaces: HFRAME 59 bytes
+  smaller despite it.
 * **Hush before the beams** (issue #18): the planet lost, the motherships warp to their stations
   at once and hold 3 s (CLOSE_IN, was 1.2 s) while the music fades (the music byte 3,
   MUSIC_HUSH: the host's MUSIC_FADE) and 2 s of silence; then the beams fire (their 3.8 s kept)

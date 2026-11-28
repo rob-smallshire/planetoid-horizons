@@ -158,7 +158,8 @@ class Play:
     def new_game(self, frames: int = 1) -> None:
         """A fresh game, its first ``frames`` frames drawn: Escape from any game, then SPACE."""
         self.to_screens()
-        self.run(0.1)                                   # (SPACE seen up: a press)
+        self.m.bbc.memory.address.bus[FRAMES:FRAMES + 2] = bytes(2)   # (HFRAME zeroes them only at the
+        self.run(0.1)                                   # game's first frame: SPACE seen up, a press)
         assert self.press(" ", lambda: self.mode() == 2, 5), "SPACE did not start a game"
         self.games += 1
         assert self.until(lambda: self.frames() >= frames, 30), self.frames()

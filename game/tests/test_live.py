@@ -198,6 +198,27 @@ def test_sound_and_music_keys(new_game):
     assert suppressed() == 0 and music() == 1
 
 
+@pytest.mark.xdist_group("quick")
+def test_p_pauses(new_game):
+    """P pauses the game (issue #15): no frames drawn (the ARM waiting), the music silent (the
+    board quiet) and its tick held; P again plays on, the music back."""
+    p = new_game
+    music = lambda: p.m.host_peek(p.disc.hframe["music_on"], 1)[0]        # noqa: E731
+    assert p.until_frames(5, 30) and music() == 1
+    assert p.press("p", lambda: music() == 0, 3)
+    f0 = p.frames()
+    p.run(1.0)
+    heard = p.m.board_audio(1.5)[-12000:]   # (the newest 0.25 s: the stream starts with what it had
+                                            # buffered, the music from before the pause)
+    assert p.frames() == f0 and music() == 0
+    rms = lambda xs: (sum(x * x for x in xs) / len(xs)) ** 0.5                # noqa: E731
+    assert rms([l for l, _ in heard]) < 3 and rms([r for _, r in heard]) < 3
+    assert p.press("p", lambda: music() == 1, 3)
+    assert p.until_frames(5, 10)
+    heard = p.m.board_audio(1.5)
+    assert rms([l for l, _ in heard]) > 30
+
+
 def test_tally_screen(tmp_path):
     """Planetoid's tally on the host: level 12's motherships departing as the demo route is flown,
     then the tally; the last frame (250) is its words, numbers and humans (sprites), over the
@@ -574,10 +595,10 @@ def test_the_quick_key_loses_the_planet(new_game):
     piece = lambda: p.m.host_peek(hf["music_piece"], 1)[0]                  # noqa: E731
     assert p.until(lambda: p.game().phase_t >= 15, 30)                       # (1.2 s: faded)
     assert piece() == GR.MUSIC_HUSH
-    heard = p.m.board_audio(1.0)
+    heard = p.m.board_audio(1.5)[-12000:]           # (the newest 0.25 s: the stream starts with what
     assert p.game().phase == GR.BEAMS and p.game().phase_t <= GR.CLOSE_IN, p.game().phase_t   # (held)
-    rms = lambda xs: (sum(x * x for x in xs) / len(xs)) ** 0.5                # noqa: E731
-    assert rms([l for l, _ in heard]) < 3 and rms([r for _, r in heard]) < 3, (rms([l for l, _ in heard]),)
+    rms = lambda xs: (sum(x * x for x in xs) / len(xs)) ** 0.5                # noqa: E731   it had
+    assert rms([l for l, _ in heard]) < 3 and rms([r for _, r in heard]) < 3, (rms([l for l, _ in heard]),)  # buffered)
     assert p.until(lambda: p.game().phase_t > GR.CLOSE_IN + 2, 30)
     assert piece() == GR.MUSIC_BATTLE
     p.until_frames(GR.BEAM_FRAMES + GR.SHATTER_FRAMES + 5, 120)

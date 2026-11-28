@@ -36,7 +36,7 @@ def test_the_keys_screen_after_loading(quick_play, capsys):
     assert p.loaded_screen == want, f"\ngot:\n{HF.show(p.loaded_screen)}\nwant:\n{HF.show(want)}"
     assert want[23 * 40 + 4:23 * 40 + 6] == bytes([HF.CYAN, HF.FLASH])        # the prompt flashes
     rows = HF.visible(want)
-    assert rows[4].startswith("     KEYS:")
+    assert rows[HF.KEYS_ROW].startswith("     KEYS:")
     assert {rows[r].index(" - ") for r, _, _ in HF.KEYS} == {17}               # the keys end at column 16,
     assert all(rows[r][17 - len(k):17] == k for r, k, _ in HF.KEYS)            # the dashes line up
     with capsys.disabled():
