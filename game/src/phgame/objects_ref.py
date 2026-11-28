@@ -497,7 +497,8 @@ def frame_lines(g, rad, pose: dict, ships: list, game, ship, ground: int, boxes:
     (debris_ref.beam_lines), the ground cross (cyan, while the ship flies), the laser's beam, the
     tractor beam (cyan), the particles, each colour group after a colour marker; then the
     HUD's (hud_ref), while it shows (and the camera is not mostly the vantage's:
-    flight_ref.vantage_hides_hud), the terrain then clipped below it; then the palette's
+    flight_ref.vantage_hides_hud), the terrain then clipped below it, and after it the level's
+    name (hud_ref.name_items) if the frame has room for it all; then the palette's
     (palette_lines) and the sounds, the lines before cut to leave them room (fit). In the tally, only the HUD's, the palette's and the
     sounds (its words and numbers are sprites: tally_sprites). With the planetoid gone, no
     terrain (nothing hides anything) and no ground cross, but the debris (debris_ref: segs,
@@ -510,7 +511,8 @@ def frame_lines(g, rad, pose: dict, ships: list, game, ship, ground: int, boxes:
     set_top(g, game, pose)
     from . import flight_ref as F
     shown = game.hud and not (ship is not None and F.vantage_hides_hud(ship))
-    hud = HUD.marked_items(HUD.hud_items(game, ship, ground)) if shown else []
+    items = HUD.hud_items(game, ship, ground) if shown else []
+    hud = HUD.marked_items(items) if shown else []
     tail = tail_lines(game)
     if game.phase == GR.TALLY:
         return fit(hud, tail, cap)
@@ -529,7 +531,13 @@ def frame_lines(g, rad, pose: dict, ships: list, game, ship, ground: int, boxes:
                laser_lines(g, pose, game), (GR.CYAN, tractor_lines(g, pose, game, ship))]
               + particle_lines(g, pose, game)
               + bracket_lines(g, rad, pose, game, ship, sprites or HR.SP.game_sprites(), boxes))
-    out = terrain + MS.marked(groups) + hud
+    out = terrain + MS.marked(groups)
+    name = HUD.name_items(game) if shown else []
+    if name:                                    # the level's name after the HUD's, if room for it all
+        named = HUD.marked_items(items + name)
+        if cap is None or len(out) + len(named) + len(tail) <= cap:
+            hud = named
+    out += hud
     if game.debris:
         room = None if cap is None else cap - len(out) - 1 - len(tail)
         if room is None or room > 0:

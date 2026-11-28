@@ -177,7 +177,7 @@ def test_arm_matches_the_reference(tmp_path, capsys):
     places = lay.place(g)
     blob_address, list_address, game_address, flight_address = 0x300000, 0x2F0000, 0x2E0000, 0x2D0000
     blob = blob_words(rad)
-    drawn = worst = effects = terrain_differs = popups = shrapnel = reticles = brackets = 0
+    drawn = worst = effects = terrain_differs = popups = shrapnel = reticles = brackets = names = 0
     bullets = hidden_bullets = seen = foes_seen = mines = 0
     steps, leaning = set(), 0
     from phgame.render_ref import render_frame
@@ -264,6 +264,12 @@ def test_arm_matches_the_reference(tmp_path, capsys):
             got_lines = [tuple(raw[4 * i:4 * i + 4]) for i in range(n)]
             want_lines = OR.frame_lines(g, rad, pose, ships, game, s, ground, boxes, cap=None)
             terrain = render_frame(g, pose)
+            named = len(HUD.name_items(game)) + 1 if game.hud and HUD.name_items(game) else 0
+            if named and n_terrain + len(want_lines) - len(terrain) > 254:     # the level's name: only if
+                at = len(want_lines) - len(OR.tail_lines(game)) - named       # room with the ARM's terrain
+                want_lines = want_lines[:at] + want_lines[at + named:]
+            elif named:
+                names += 1
             g.top = 0
             # the lines after the terrain's (the terrain's own are test_arm_render's; on a few
             # poses the ARM's terrain differs: see docs/runtime/toolchain.md)
@@ -281,11 +287,11 @@ def test_arm_matches_the_reference(tmp_path, capsys):
     with capsys.disabled():
         print(f"\nobjects on the ARM: {len(frames)} frames, {drawn} raiders drawn, {effects} effect groups; "
               f"at most {worst * 50e-6:.2f} ms a frame; terrain differs on {terrain_differs} frames; "
-              f"{popups} score popups, {shrapnel} blocks of shrapnel, {reticles} reticles, about {brackets} brackets drawn; "
+              f"{names} level names, {popups} score popups, {shrapnel} blocks of shrapnel, {reticles} reticles, about {brackets} brackets drawn; "
               f"{bullets} bullets drawn, {hidden_bullets} hidden; {seen} raiders seen; {foes_seen} foes seen, "
               f"their sprites {sorted(steps)}, {leaning} bombers leaning; {mines} mines drawn")
     assert popups > 0 and shrapnel > 0 and reticles > 0 and brackets > 0 and bullets > 0 and hidden_bullets > 0
-    assert seen > 0 and foes_seen > 0 and mines > 0 and leaning > 0
+    assert seen > 0 and foes_seen > 0 and mines > 0 and leaning > 0 and names > 0
     assert {s for _, s in steps} == {0, 1, 2} and {k for k, _ in steps} == {1, 2, 3, 4}
 
 
@@ -313,3 +319,29 @@ def test_the_level_shown():
     assert OR.text_sprites(game, s, SP.MAX_SPRITES - 2) == [] and OR.text_sprites(game, s, SP.MAX_SPRITES - 3) == want
     cyan = [l for c, l in HUD.hud_items(game, s, radius(rad, F.hi(s.u))) if c == HUD.CYAN and l[1] >= 20]
     assert cyan[:len(HUD.text("L12", 20, 20))] == HUD.text("L12", 20, 20)
+
+
+def test_the_level_named():
+    """The level's name (issue #17) beneath the banner, while it shows, in the flashing colour,
+    centred: the 16 in turn, then again with Roman numerals (to level 99, the HUD's two
+    digits); after the HUD's lines, and only if the frame has room for them all."""
+    from phgame import hud_ref as HUD
+    assert HUD.level_name(1) == "LEARNING TO FLY" and HUD.level_name(16) == "THE FINAL COUNTDOWN"
+    assert HUD.level_name(17) == "LEARNING TO FLY II" and HUD.level_name(41) == "CATCH ME NOW I'M FALLING III"
+    assert HUD.level_name(64) == "THE FINAL COUNTDOWN IV" and HUD.level_name(150) == HUD.level_name(99)
+    for level in range(1, HUD.NAMED + 1):
+        name = HUD.level_name(level)
+        x = HUD.name_x(name)
+        assert abs((x + x + 4 * len(name) - 2) - 159) <= 1 and x >= 0      # centred, on the screen
+    doc = json.loads(GEOMETRY_FILEPATH.read_text())
+    rad = Radial.from_geometry(doc)
+    w = GR.world_from(doc, Geometry.load(GEOMETRY_FILEPATH), rad)
+    game = GR.new_game(w)
+    GR.start_level(game, w, 9)
+    s = F.Ship.start()
+    GR.game_frame(game, w, s, radius(rad, F.hi(s.u)), 0)
+    items = HUD.name_items(game)
+    assert items == [(GR.FLASH, l) for l in HUD.text("CATCH ME NOW I'M FALLING", 32, HUD.NAME_ROW)]
+    assert all(l[1] >= HUD.NAME_ROW and l[3] < HUD.NAME_ROW + 5 for _, l in items)
+    game.level_t = OR.BANNER_FRAMES
+    assert HUD.name_items(game) == []

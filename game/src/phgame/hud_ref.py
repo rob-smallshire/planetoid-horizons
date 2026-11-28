@@ -66,7 +66,54 @@ FONT = {
     'G': '111100101101111', 'H': '101101111101101', 'L': '100100100100111', 'M': '101111111101101',
     'N': '110101101101101', 'O': '111101101101111', 'P': '111101111100100', 'R': '110101110101101',
     'S': '111100111001111', 'T': '111010010010010', 'V': '101101101101010', ' ': '000000000000000',
+    # (the levels' names', issue #17: after the rest, so their glyph numbers are kept)
+    'B': '110101111101110', 'C': '111100100100111', 'D': '110101101101110', 'F': '111100110100100',
+    'I': '111010010010111', 'U': '101101101101111', 'W': '101101101111101', 'X': '101101010101101',
+    'Y': '101101010010010', "'": '010010000000000',
 }
+
+# The levels' names (issue #17), then again with Roman numerals (LEARNING TO FLY II, ...), to
+# level NAMED (the HUD's two digits)
+NAMES = ("LEARNING TO FLY", "THE VISITORS", "DISTANT EARLY WARNING", "STRATOSFEAR", "PROTECT AND SURVIVE",
+         "FLYING NIGHTMARE", "GAMES WITHOUT FRONTIERS", "TWO TRIBES", "CATCH ME NOW I'M FALLING",
+         "LAND OF CONFUSION", "ALL FALL DOWN", "DON'T GIVE UP", "INTO THE VOID", "ASHES TO ASHES",
+         "NO MORE HEROES", "THE FINAL COUNTDOWN")
+NAMED = 99
+NAME_ROW = 47                   # beneath the ATTACK WAVE banner (objects_ref.BANNER_ROW, 8 rows tall)
+NAME_BYTES = 32                 # arm's h_names: x, its lines (a marker's too), glyph numbers, 255
+
+
+def roman(n: int) -> str:
+    out = ""
+    for v, r in ((10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I")):
+        while n >= v:
+            out, n = out + r, n - v
+    return out
+
+
+def level_name(level: int) -> str:
+    """Level n's name (levels past NAMED are its): the 16 names in turn, from the second time
+    round with the round's number in Roman numerals."""
+    k = min(max(level, 1), NAMED) - 1
+    turn = k // len(NAMES) + 1
+    return NAMES[k % len(NAMES)] + (" " + roman(turn) if turn > 1 else "")
+
+
+def name_x(name: str) -> int:
+    """Its left, centred on the screen's 160 pixels (the glyphs 4 apart, 3 wide)."""
+    return (161 - 4 * len(name)) // 2
+
+
+def name_items(game) -> list:
+    """The level's name (issue #17), in the flashing colour (game_ref.FLASH), centred beneath
+    the banner while it shows (objects_ref.text_sprites: a level's first BANNER_FRAMES on the
+    planetoid), not once the game is over (no lives left); objects_ref.frame_lines adds them
+    only if the frame has room for them all."""
+    from . import objects_ref as OR
+    if game.lives <= 0 or game.gone or game.phase not in (GR.ARRIVE, GR.ATTACK) or game.level_t >= OR.BANNER_FRAMES:
+        return []
+    name = level_name(game.level)
+    return [(GR.FLASH, l) for l in text(name, name_x(name), NAME_ROW)]
 
 
 def glyph_runs(ch: str) -> list[tuple[int, int, int, int]]:
@@ -304,6 +351,13 @@ def write_asm_tables(dirpath, ms_centres: list) -> None:
         b = [len(segs)] + [v for s in segs for v in s]
         b += [0] * (24 - len(b))
         lines.append("        .byte   " + ", ".join(str(v) for v in b))
+    lines += [f"        .equ    {k}, {v}" for k, v in dict(NAMED=NAMED, NAME_ROW=NAME_ROW, NAME_COLOUR=GR.FLASH, NAME_BYTES=NAME_BYTES).items()]
+    lines.append(f"h_names:                                @ each {NAME_BYTES} bytes: x, lines (a marker too), glyphs, 255")
+    for level in range(1, NAMED + 1):
+        name = level_name(level)
+        b = [name_x(name), 1 + sum(len(GLYPHS[c]) for c in name)] + [CHARS.index(c) for c in name] + [255]
+        assert len(b) <= NAME_BYTES and b[1] < 256
+        lines.append("        .byte   " + ", ".join(str(v) for v in b + [0] * (NAME_BYTES - len(b))))
     for name, msg in (("h_over", "GAME OVER"), ("h_lost", "PLANET LOST")):
         lines.append(f"{name}:")
         lines.append("        .byte   " + ", ".join(str(CHARS.index(c)) for c in msg) + ", 255")

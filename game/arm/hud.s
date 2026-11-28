@@ -13,6 +13,8 @@
         .include "hud-tables.s"
         .include "game-equates.s"        @ (the game's block and constants)
 
+        .equ    CTX_LINES, 184           @ (the render context's, render.s)
+        .equ    CTX_LPTR, 188
         .equ    FL_U, 0
         .equ    FL_H, 12
         .equ    FL_ALT, 24
@@ -336,8 +338,61 @@ hud_lines:
         mov     r2, #140
         mov     r3, #RED
         bl      text
-13:     bl      line_count
+13:     bl      name_lines              @ the level's name, if room (issue #17)
+        bl      line_count
         ldmfd   r13!, {pc}
+
+        .equ    NAME_LINES_MAX, 254 - 6 @ (254 less the palette's 4, the music's and the whine's)
+
+@ The level's name (hud_ref.name_items) after the HUD's, for a level's first
+@ BANNER_FRAMES on the planetoid (arriving or attacking; lives left), if the frame has room
+@ for it all: 254 less the lines so far and the tail's (the palette's, the
+@ music's, the whine's and the sounds': objects_ref.frame_lines). Corrupts R0-R9.
+name_lines:
+        stmfd   r13!, {r14}
+        ldr     r0, =hu
+        ldr     r8, [r0, #HU_GAME]
+        ldr     r0, [r8, #G_LIVES]      @ (not once the game is over)
+        cmp     r0, #0
+        ldmlefd r13!, {pc}
+        ldr     r0, [r8, #G_GONE]
+        cmp     r0, #0
+        ldmnefd r13!, {pc}
+        ldr     r0, [r8, #G_PHASE]
+        cmp     r0, #ARRIVE
+        cmpne   r0, #ATTACK
+        ldmnefd r13!, {pc}
+        ldr     r0, [r8, #G_LEVEL_T]
+        cmp     r0, #BANNER_FRAMES
+        ldmgefd r13!, {pc}
+        ldr     r0, [r8, #G_LEVEL]      @ its record: NAME_BYTES a level (past NAMED,
+        cmp     r0, #NAMED              @ NAMED's)
+        movgt   r0, #NAMED
+        cmp     r0, #1
+        movlt   r0, #1
+        sub     r0, r0, #1
+        ldr     r6, =h_names
+        add     r6, r6, r0, lsl #5
+        ldr     r0, [r10, #CTX_LPTR]    @ the room
+        ldr     r1, [r10, #CTX_LINES]
+        sub     r0, r0, r1
+        sub     r0, r0, #4
+        mov     r0, r0, lsr #2
+        rsb     r0, r0, #NAME_LINES_MAX
+        ldr     r1, [r8, #G_SOUNDS]
+1:      movs    r1, r1, lsr #1
+        subcs   r0, r0, #1
+        bne     1b
+        ldrb    r1, [r6, #1]
+        cmp     r1, r0
+        ldmgtfd r13!, {pc}
+        add     r0, r6, #2
+        ldrb    r1, [r6]
+        mov     r2, #NAME_ROW
+        mov     r3, #NAME_COLOUR
+        bl      text
+        ldmfd   r13!, {pc}
+        .ltorg
 
 @ R0 = a colour, R1 = a line: onto the frame's lines, after a colour marker if
 @ the colour changes. Corrupts R0-R3.

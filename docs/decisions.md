@@ -50,6 +50,11 @@ A log of decisions taken, newest first, with the evidence behind them.
   round with the ship and it stayed off to the side. Never faster than 0.18 rad/s (the ship's
   top speed 0.35), circling at 0.25-0.7 rad/s, 0.12-0.25 rad away, with a new rate, either way,
   and range about every 1.6 s.
+* **Level names** (issue #17): beneath the ATTACK WAVE banner while it shows. Drawn as HUD lines
+  in its 3 x 5 font, not sprites: the host's sprite table is full (127 of 128 sprites, a byte
+  numbering their variants) and its sprite banks nearly so, and its sprites are at most 62 pixels
+  wide. Only if the frame's 254 lines have room for them all (30-84 with the marker). New glyphs
+  B C D F I U W X Y and the apostrophe, after the others so the existing glyph numbers stay.
 * **No raiders about** (issue #16): while some are still to launch, the mothership due soonest
   launches its next within 3 s (EMPTY_LAUNCH, the same as a level's first launch). Level 1's
   launches are otherwise about 19 s apart, so clearing them left long empty stretches.

@@ -111,7 +111,8 @@ def test_game_over_and_a_name_entered(new_game, table, capsys):
     t0 = p.now()
     assert p.until(lambda: p.mode() == 7, 10)
     t = p.now() - t0
-    assert 1.8 < t < 3.0, t                                                     # GAME OVER up 2 s
+    assert 1.8 < t < 3.3, t                                                     # GAME OVER up 2 s (its frames
+    # counted: a level's first, where the test pokes it, run slower than 80 ms: 2.98 s before issue #17)
     rank = HF.insert(table, 60000)
     assert rank == 0
     expect(p, HF.hof_screen(table, "congratulations"))

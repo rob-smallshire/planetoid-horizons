@@ -390,6 +390,12 @@ debris_ref):
 * The HUD's left is the game's state, its right the ship's.
 * **Level** (the game, issue #10): ATTACK WAVE and its number just below the HUD for a
   level's first 4 s (the tally's words), and L with two digits (cyan) beside the humans left.
+  Beneath the banner, the level's name (issue #17), centred, in the HUD's 3 x 5 font and the
+  flashing colour: LEARNING TO FLY, THE VISITORS, DISTANT EARLY WARNING, STRATOSFEAR, PROTECT AND
+  SURVIVE, FLYING NIGHTMARE, GAMES WITHOUT FRONTIERS, TWO TRIBES, CATCH ME NOW I'M FALLING, LAND
+  OF CONFUSION, ALL FALL DOWN, DON'T GIVE UP, INTO THE VOID, ASHES TO ASHES, NO MORE HEROES, THE
+  FINAL COUNTDOWN; then again with Roman numerals (LEARNING TO FLY II), to level 99. Drawn as
+  lines after the HUD's, only if the frame has room for them all, and not once the game is over.
 * **Score** (left): six yellow digits, top left. Below: lives (white marks), humans
   remaining (H and two digits, green), and ASSIST when the assist is on.
 * **Altimeter** (right): a vertical blue scale at column 152, rows 4–28 (the prototype 4–57), covering
