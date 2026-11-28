@@ -1385,6 +1385,34 @@ def test_escorts_circle_the_ships_place_not_its_heading():
     assert outs[0] != g.raiders[k].d
 
 
+
+def test_none_about_brings_the_next_raider_on():
+    """With no raiders about while some are still to launch (issue #16), the soonest due comes
+    within EMPTY_LAUNCH (3 s); level 1's launches are otherwise about 19 s apart."""
+    from phgame import flight_ref as F
+    from phgame.radial_ref import radius
+    rad, w = world()
+    g = GR.new_game(w)
+    GR.start_level(g, w, 1)
+    s = F.Ship.start(alt=1.25)
+    g.invuln = 10 ** 6
+    plan = GR.level_plan(1, len(w.ms_dirs))
+    assert plan.interval > 4 * GR.EMPTY_LAUNCH
+    gaps, last, t = [], None, 0
+    while len(gaps) < 3 and t < 3000:
+        t += 1
+        ground = radius(rad, F.hi(s.u))
+        n = GR.alive(g)
+        GR.game_frame(g, w, s, ground, 0)
+        if GR.alive(g) > n:
+            if last is not None:
+                gaps.append(t - last)
+            for r in g.raiders:                         # each shot down at once
+                r.state, r.target, r.carrying = GR.FREE, -1, -1
+            last = t
+    assert len(gaps) == 3 and all(gap <= GR.EMPTY_LAUNCH + 1 for gap in gaps), gaps
+
+
 def test_a_death_resets():
     """The ship's return after a death (Planetoid's cont_level, issue #1): it is stopped (its
     speed, bank and climb); the bullets, mines and baiters are gone; each raider's captive is set

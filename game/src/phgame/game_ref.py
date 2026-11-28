@@ -123,6 +123,7 @@ WON = 7                          # every mothership destroyed: the wreck watched
 WARP_FRAMES = round(2.0 / FRAME_DT)          # warping in or out: 2 s
 LAUNCHING = 150.0                # s: over which a level's raiders are launched
 FIRST_LAUNCH = 3.0               # s after arriving: the first mothership's first raider
+EMPTY_LAUNCH = round(FIRST_LAUNCH / FRAME_DT)   # none about: the soonest due at most this soon (issue #16)
 TALLY_PAUSE = round(1.4 / FRAME_DT + 0.5)    # the tally's 1.4 s after its last human (18 frames)
 NPLANS = 9                       # levels with their own plan; from the last on, all the same
 # The ship's death, as Planetoid's (docs/planetoid-death-and-laser.md): the screen white for
@@ -736,6 +737,10 @@ def level_frame(g: Game, world: World, ship=None) -> None:
     elif g.phase == ATTACK:
         if g.frame3 < len(g.present) and g.present[g.frame3]:
             drift(g, g.frame3)
+        due = [m for m in range(len(world.ms_dirs)) if g.left[m] > 0]
+        if alive(g) == 0 and due:                   # none about: the soonest due (the first of
+            m = min(due, key=lambda k: g.spawn[k])  # them) within EMPTY_LAUNCH (issue #16)
+            g.spawn[m] = min(g.spawn[m], EMPTY_LAUNCH)
         for m in range(len(world.ms_dirs)):
             if g.left[m] <= 0:
                 continue
@@ -2581,7 +2586,7 @@ def write_asm_tables(dirpath, world: World) -> None:
                   CLEAR=CLEAR, HOVER=HOVER, NEAR_COS28=NEAR_COS28, TAKE_COS28=TAKE_COS28, DOCK2=DOCK2,
                   WANDER_CHANCE=WANDER_CHANCE, GROUND_EVERY=GROUND_EVERY, NBOB=len(BOB),
                   EXTRA_LIFE=EXTRA_LIFE, ARRIVE=ARRIVE, ATTACK=ATTACK, DEPART=DEPART, TALLY=TALLY,
-                  WARP_FRAMES=WARP_FRAMES, TALLY_PAUSE=TALLY_PAUSE, NPLANS=NPLANS, PLAN_BYTES=4 * PLAN_WORDS,
+                  WARP_FRAMES=WARP_FRAMES, TALLY_PAUSE=TALLY_PAUSE, EMPTY_LAUNCH=EMPTY_LAUNCH, NPLANS=NPLANS, PLAN_BYTES=4 * PLAN_WORDS,
                   **{f"PL_{k}": 4 * v for k, v in PLAN_AT.items()}, SND_REWARD=SND_REWARD,
                   BEAM_WORDS=BEAM_WORDS, POPUP_WORDS=POPUP_WORDS, PARTICLE_WORDS=PARTICLE_WORDS,
                   DEAD_FRAMES=DEAD_FRAMES, INVULN_FRAMES=INVULN_FRAMES, RESPAWN_ALT=RESPAWN_ALT,

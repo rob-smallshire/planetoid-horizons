@@ -50,6 +50,9 @@ A log of decisions taken, newest first, with the evidence behind them.
   round with the ship and it stayed off to the side. Never faster than 0.18 rad/s (the ship's
   top speed 0.35), circling at 0.25-0.7 rad/s, 0.12-0.25 rad away, with a new rate, either way,
   and range about every 1.6 s.
+* **No raiders about** (issue #16): while some are still to launch, the mothership due soonest
+  launches its next within 3 s (EMPTY_LAUNCH, the same as a level's first launch). Level 1's
+  launches are otherwise about 19 s apart, so clearing them left long empty stretches.
 * **Swarmers** (issue #6): a pod's swarmers head within 40 degrees of straight away from the
   ship (spray_axes), so they fly out before turning back to rush it.
 

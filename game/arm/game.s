@@ -2676,7 +2676,31 @@ lf_one:
         ldmfd   r13!, {r7, r8, r9, pc}
 lf_attack:
         bl      ms_drift                @ one a frame, drifting (issue #11)
-        mov     r9, #0                  @ each mothership with raiders left: one due?
+        bl      alive                   @ none about: the soonest due (the first of
+        cmp     r0, #0                  @ them) within EMPTY_LAUNCH (issue #16)
+        bne     43f
+        mvn     r4, #0x80000000
+        mvn     r5, #0
+        mov     r6, #0
+41:     add     r1, r12, #G_LEFT
+        ldr     r0, [r1, r6, lsl #2]
+        cmp     r0, #0
+        ble     42f
+        add     r1, r12, #G_SPAWN
+        ldr     r0, [r1, r6, lsl #2]
+        cmp     r0, r4
+        movlt   r4, r0
+        movlt   r5, r6
+42:     add     r6, r6, #1
+        cmp     r6, #NSHIPS
+        blo     41b
+        cmp     r5, #0
+        blt     43f
+        ldr     r0, =EMPTY_LAUNCH
+        cmp     r4, r0
+        addgt   r1, r12, #G_SPAWN
+        strgt   r0, [r1, r5, lsl #2]
+43:     mov     r9, #0                  @ each mothership with raiders left: one due?
 2:      add     r1, r12, #G_LEFT
         ldr     r0, [r1, r9, lsl #2]
         cmp     r0, #0
