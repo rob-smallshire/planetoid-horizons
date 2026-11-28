@@ -44,8 +44,12 @@ A log of decisions taken, newest first, with the evidence behind them.
   (ms_build) every GROUND_EVERY frames, one a frame, so the cost is one octahedron a frame (the
   game frame's worst unchanged, about 9-10 ms). Their raiders spawn from and dock at them where
   they are, spreading the raiders to fresh humans. Back at their stations each level.
-* **Escorts** (issue #4): never faster than 0.25 rad/s (the ship's top speed 0.35), and a new
-  circling rate, either way, and range about every 3 s.
+* **Escorts** (issue #4, revisited 28 Nov): they circle the ship's *place*, not its heading:
+  each frame an escort's bearing from the ship turns omega about the ship's up. Before, the
+  bearing was measured from the ship's heading, so turning towards an escort swung its target
+  round with the ship and it stayed off to the side. Never faster than 0.18 rad/s (the ship's
+  top speed 0.35), circling at 0.25-0.7 rad/s, 0.12-0.25 rad away, with a new rate, either way,
+  and range about every 1.6 s.
 * **Swarmers** (issue #6): a pod's swarmers head within 40 degrees of straight away from the
   ship (spray_axes), so they fly out before turning back to rush it.
 

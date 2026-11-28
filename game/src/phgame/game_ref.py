@@ -338,14 +338,14 @@ MS_DRIFT = (round(math.cos(0.015 * FRAME_DT * GROUND_EVERY) * (1 << 14)),   # (c
 ESC_CALM = round(12 / FRAME_DT)              # 150 frames of calm before the first escort,
 ESC_EVERY = 88                               # one every 7 s (87.5 frames),
 MAX_ESCORTS = 4                              # at most four about
-ESC_OMEGA = (round(0.3 * FRAME_DT * 65536 / (2 * math.pi)), round(0.6 * FRAME_DT * 65536 / (2 * math.pi)))
-ESC_RANGE = (round(0.15 * 65536 / (2 * math.pi)), round(0.25 * 65536 / (2 * math.pi)))   # circling the ship
+ESC_OMEGA = (round(0.25 * FRAME_DT * 65536 / (2 * math.pi)), round(0.7 * FRAME_DT * 65536 / (2 * math.pi)))
+ESC_RANGE = (round(0.12 * 65536 / (2 * math.pi)), round(0.25 * 65536 / (2 * math.pi)))   # circling the ship
 ESC_DZ = round(0.02 * A16)                   # at the height of its beam there, give or take this
 ESC_CATCH = round(0.25 * FRAME_DT * (1 << 14))              # its most a frame: the ship's speed + 0.25 rad/s,
-ESC_TOP = round(0.25 * FRAME_DT * (1 << 14))                # but never above 0.25 rad/s: the ship (0.35) catches
-                                                            # it (issue #4)
-ESC_TURN_ODDS = round(1 / 40 * (1 << 32))                   # a new rate (either way) and range, a frame's odds
-                                                            # (about every 3 s: erratic, issue #4)
+ESC_TOP = round(0.18 * FRAME_DT * (1 << 14))                # but never above 0.18 rad/s: the ship (0.35) catches
+                                                            # it easily (issue #4)
+ESC_TURN_ODDS = round(1 / 20 * (1 << 32))                   # a new rate (either way) and range, a frame's odds
+                                                            # (about every 1.6 s: erratic, issue #4)
 ESC_SETTLE = round((1 - math.exp(-FRAME_DT / 0.8)) * 32768)  # settling, time constant 0.8 s
 ESC_KEEP28 = round(math.cos(0.1) * (1 << 28))               # never nearer than 0.1 rad
 ESC_KEEP = (round(math.cos(0.1) * (1 << 14)), round(math.sin(0.1) * (1 << 14)))
@@ -376,7 +376,7 @@ WRECK_AXES = [tuple(round(c * (1 << 14)) for c in (math.sqrt(1 - z * z) * math.c
 
 # raider states
 FREE, SEEK, ABDUCT, PATROL, ESCORT = 0, 1, 2, 3, 4
-# (an escort's wander is its bearing phi, its rate omega (16-bit turns, a frame) and its range (turns); its
+# (an escort's wander is 0, its rate omega about the ship (16-bit turns, a frame) and its range (turns); its
 # target its height's offset, dz)
 # human states: on the ground where they started (drawn from humans_ref's fixed tables),
 # carried, lost, falling, on the ground somewhere else, held by the tractor beam, the ship's
@@ -398,7 +398,7 @@ class Raider:
     carrying: int = -1          # the human it carries
     phase: int = 0              # frames, for the bob
     ground: int = 0             # A16, the terrain beneath it (looked up every GROUND_EVERY frames)
-    wander: tuple = (0, 0, 0)   # patrolling: where it drifts towards (0: none yet); an escort's phi,
+    wander: tuple = (0, 0, 0)   # patrolling: where it drifts towards (0: none yet); an escort's 0,
                                 # omega, range
 
 
@@ -924,14 +924,13 @@ def skip_level_now(g: Game) -> None:
 
 def become_escort(g: Game, r: Raider) -> None:
     """A raider in space becomes an escort (the prototype's, at its first frame there): its own
-    bearing (phi, at random), rate (ESC_OMEGA, either way), range (ESC_RANGE) and height's offset
-    (ESC_DZ either way)."""
-    phi = rand(g) >> 16
+    rate about the ship (ESC_OMEGA, either way), range (ESC_RANGE) and height's offset (ESC_DZ
+    either way)."""
     sign = rand(g) >> 31
     omega = rand_range(g, *ESC_OMEGA)
     rng = rand_range(g, *ESC_RANGE)
     dz = rand_range(g, -ESC_DZ, ESC_DZ)
-    r.state, r.wander, r.target, r.carrying = ESCORT, (phi, -omega if sign else omega, rng), dz, -1
+    r.state, r.wander, r.target, r.carrying = ESCORT, (0, -omega if sign else omega, rng), dz, -1
 
 
 def planet_lost_frame(g: Game, world: World, ship) -> None:
@@ -1917,23 +1916,26 @@ def baiter_moves(g: Game, world: World, j: int, f, ship) -> None:
 
 def escort_moves(g: Game, r: Raider, ship) -> None:
     """An escort swarming (the prototype's, in space: not ramming): circling the ship, its bearing
-    phi turning omega a frame, range away (a new omega, either way, and range now and then:
-    ESC_TURN_ODDS a frame, issue #4); kept pace with the ship (at most its speed and ESC_CATCH a
+    from the ship's place (off_axis: not from its heading, so the ship turning to it faces it,
+    issue #4) turned omega a frame about the ship's up, range away (a new omega, either way, and
+    range now and then: ESC_TURN_ODDS a frame); kept pace with the ship (at most its speed and ESC_CATCH a
     frame, and never above ESC_TOP, so the ship flying flat out catches it), settling towards its place (the gap's ESC_SETTLE a frame, plus the
     ship's speed: the gap the chord, as a baiter's); never nearer than ESC_KEEP; at the height of
     the ship's beam at its distance (at most BAIT_REACH), give or take its dz, climbing at most
     ESC_CLIMB, within the shell (flight_ref.SPACE_FLOOR-SPACE_TOP)."""
-    phi, omega, rng = r.wander
+    _, omega, rng = r.wander
     if rand(g) < ESC_TURN_ODDS:                     # now and then a new rate, either way, and range
         sign = rand(g) >> 31
         omega = rand_range(g, *ESC_OMEGA)
         omega = -omega if sign else omega
         rng = rand_range(g, *ESC_RANGE)
-    phi = (phi + omega) & 0xFFFF
-    r.wander = (phi, omega, rng)
+        r.wander = (0, omega, rng)
     h, side, u = ship_axes(ship)
-    cp, sp = cos16(phi), sin16(phi)
-    dirn = [(m16(a, cp) + m16(b, sp)) >> 14 for a, b in zip(h, side)]
+    w, n = off_axis(r.d, u)                         # its bearing from the ship (none: ahead)
+    b = [idiv(a << 14, n, 15) for a in w] if n > 0 else list(h)
+    x = ((b[1] * u[2] - b[2] * u[1]) >> 14, (b[2] * u[0] - b[0] * u[2]) >> 14, (b[0] * u[1] - b[1] * u[0]) >> 14)
+    cp, sp = cos16(omega), sin16(omega)             # turned omega about u: b cos + (b x u) sin
+    dirn = [(m16(a, cp) + m16(c, sp)) >> 14 for a, c in zip(b, x)]
     cr, sr = cos16(rng), sin16(rng)
     target = renormalise([(m16(a, cr) + m16(b, sr)) >> 14 for a, b in zip(u, dirn)])
     gap = min(isqrt((1 << 29) - 2 * dot28(r.d, target)), 32767)
@@ -1942,9 +1944,7 @@ def escort_moves(g: Game, r: Raider, ship) -> None:
     d = list(towards(r.d, target, step_of(step)))
     c28 = dot28(d, u)
     if c28 > ESC_KEEP28:                            # too near: backed off to ESC_KEEP
-        c = c28 >> 14
-        w = [a - (m16(c, b) >> 14) for a, b in zip(d, u)]
-        n = isqrt(dot28(w, w))
+        w, n = off_axis(d, u)
         if n > 0:
             wu = [idiv(a << 14, n, 15) for a in w]
             d = list(renormalise([(m16(a, ESC_KEEP[0]) + m16(b, ESC_KEEP[1])) >> 14 for a, b in zip(u, wu)]))
@@ -1958,6 +1958,13 @@ def escort_moves(g: Game, r: Raider, ship) -> None:
     r.alt = clamp_step(isqrt(dot28(bp, bp)) * 16 + r.target, r.alt, ESC_CLIMB)
     from . import flight_ref as F
     r.alt = max(F.SPACE_FLOOR, min(F.SPACE_TOP, r.alt))   # confined to the shell, as the ship
+
+
+def off_axis(d, u) -> tuple:
+    """d's part off the axis u (both unit, 1.14): d - (d . u) u, and its length."""
+    c = dot28(d, u) >> 14
+    w = [a - (m16(c, b) >> 14) for a, b in zip(d, u)]
+    return w, isqrt(dot28(w, w))
 
 
 def towards_into(d: list, t, step) -> None:

@@ -337,7 +337,7 @@ def test_escorts_swarm():
     run(rad, w, g, s, 1000, seen=True, each=each, keys=lambda f: F.KEY_THRUST if f % 300 < 100 else 0)
     assert launches[:4] == [150, 238, 326, 414], launches
     assert all(r.state == GR.ESCORT for r in g.raiders if r.state != GR.FREE)
-    assert offs and 0.095 < min(offs) and max(offs) < 1.0, (min(offs), max(offs))   # (left behind a while
+    assert offs and 0.095 < min(offs) and max(offs) < 1.5, (min(offs), max(offs))   # (left behind a while
     assert sorted(offs)[len(offs) // 2] < 0.35, sorted(offs)[len(offs) // 2]           # by the ship flat out)
     assert shots > 0 or g.dead
 

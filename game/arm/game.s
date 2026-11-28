@@ -5282,12 +5282,33 @@ skip_level_now:
         bne     5b
         ldmfd   r13!, {r4-r6, pc}
 
+@ R0 -> d (unit, 1.14): fv + FV_W = d - (d . u) u, u the ship's up at tv + 24
+@ (ship_axes); R0 = its length (game_ref.off_axis). Corrupts R1-R8, R10.
+off_axis:
+        stmfd   r13!, {r14}
+        mov     r8, r0
+        ldr     r10, =tv + 24
+        dot28   r7, r8, r10, r1, r2, r3, r4
+        mov     r7, r7, asr #14
+        ldr     r6, =fv + FV_W
+        mov     r5, #0
+1:      ldr     r0, [r10, r5]
+        qmul    r0, r7, r0, r1, r2
+        ldr     r1, [r8, r5]
+        sub     r0, r1, r0, asr #14
+        str     r0, [r6, r5]
+        add     r5, r5, #4
+        cmp     r5, #12
+        blo     1b
+        dot28   r0, r6, r6, r1, r2, r3, r4
+        bl      isqrt
+        ldmfd   r13!, {pc}
+
 @ R9 -> a raider: an escort now (game_ref.become_escort). Corrupts R0-R4.
 become_escort:
         stmfd   r13!, {r14}
-        bl      rand                    @ phi
-        mov     r0, r0, lsr #16
-        str     r0, [r9, #R_WANDER]
+        mov     r0, #0                  @ (no bearing: escort_moves takes it from
+        str     r0, [r9, #R_WANDER]     @ where it is)
         bl      rand                    @ omega's sign, then omega
         mov     r0, r0, lsr #31
         str     r0, [r13, #-4]!
@@ -5606,29 +5627,57 @@ escort_moves:
         bl      rand_range
         str     r0, [r9, #R_WANDER + 8]
 em_kept:
-        ldr     r0, [r9, #R_WANDER]     @ its bearing on: phi + omega
-        ldr     r1, [r9, #R_WANDER + 4]
-        add     r0, r0, r1
-        mov     r0, r0, lsl #16
-        mov     r0, r0, lsr #16
-        str     r0, [r9, #R_WANDER]
         ldr     r9, =gv                 @ the ship's frame (tv)
         ldr     r9, [r9, #GV_FLIGHT]
         bl      ship_axes
         ldr     r9, =gv
         ldr     r9, [r9, #GV_REC]
-        ldr     r0, [r9, #R_WANDER]     @ its bearing: h cos phi + side sin phi
+        add     r0, r9, #R_D            @ its bearing from the ship's place (not its
+        bl      off_axis                @ heading): b, d off u, unit (none: h)
+        movs    r5, r0
+        ldr     r6, =fv + FV_W
+        bne     2f
+        ldr     r0, =tv
+        ldmia   r0, {r1, r2, r3}
+        stmia   r6, {r1, r2, r3}
+        b       3f
+2:      mov     r7, #0
+1:      ldr     r0, [r6, r7]
+        mov     r1, r5
+        bl      sdiv15
+        str     r0, [r6, r7]
+        add     r7, r7, #4
+        cmp     r7, #12
+        blo     1b
+3:      ldmia   r6, {r0, r1, r2}        @ b x u (FV_W + 12)
+        ldr     r3, =tv + 24
+        ldmia   r3, {r3, r4, r5}
+        qmul    r7, r1, r5, r10, r14
+        qmul    r8, r2, r4, r10, r14
+        sub     r7, r7, r8
+        mov     r7, r7, asr #14
+        str     r7, [r6, #12]
+        qmul    r7, r2, r3, r10, r14
+        qmul    r8, r0, r5, r10, r14
+        sub     r7, r7, r8
+        mov     r7, r7, asr #14
+        str     r7, [r6, #16]
+        qmul    r7, r0, r4, r10, r14
+        qmul    r8, r1, r3, r10, r14
+        sub     r7, r7, r8
+        mov     r7, r7, asr #14
+        str     r7, [r6, #20]
+        ldr     r0, [r9, #R_WANDER + 4] @ turned omega about u: b cos + (b x u) sin
         bl      cos16
         mov     r7, r0
-        ldr     r0, [r9, #R_WANDER]
+        ldr     r0, [r9, #R_WANDER + 4]
         bl      sin16
         mov     r8, r0
         ldr     r10, =fv + FV_W
-        ldr     r6, =tv
         mov     r5, #0
-1:      ldr     r0, [r6, r5]
+4:      ldr     r0, [r10, r5]
         qmul    r0, r0, r7, r1, r2
-        add     r1, r6, #12
+        add     r1, r10, #12
         ldr     r1, [r1, r5]
         qmul    r1, r1, r8, r2, r3
         add     r0, r0, r1
@@ -5636,7 +5685,7 @@ em_kept:
         str     r0, [r10, r5]
         add     r5, r5, #4
         cmp     r5, #12
-        blo     1b
+        blo     4b
         ldr     r0, [r9, #R_WANDER + 8] @ its place: its range along it
         bl      cos16
         mov     r7, r0
@@ -5706,20 +5755,8 @@ em_kept:
         ldr     r1, =ESC_KEEP28
         cmp     r7, r1
         ble     6f
-        mov     r7, r7, asr #14
-        ldr     r6, =fv + FV_W          @ w = d - c u
-        mov     r5, #0
-3:      ldr     r0, [r10, r5]
-        qmul    r0, r7, r0, r1, r2
-        add     r1, r9, #R_D
-        ldr     r1, [r1, r5]
-        sub     r0, r1, r0, asr #14
-        str     r0, [r6, r5]
-        add     r5, r5, #4
-        cmp     r5, #12
-        blo     3b
-        dot28   r0, r6, r6, r1, r2, r3, r4
-        bl      isqrt
+        add     r0, r9, #R_D            @ w = d - c u
+        bl      off_axis
         movs    r5, r0
         beq     6f
         mov     r7, #0                  @ d = u cos K + (w / |w|) sin K, renormalised

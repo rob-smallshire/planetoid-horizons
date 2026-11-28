@@ -312,8 +312,10 @@ debris_ref):
   game: sound 20), and a spark of 4 (blue and white), and does no harm; with 3 hits or fewer left it is white every other frame
   (frantic). Their raiders
   still to launch come as escorts after 12 s of calm, one every 7 s, at most 4 about: each
-  circling the ship 0.15-0.25 rad away at 0.3-0.6 rad/s either way, keeping pace (the ship's
-  speed + 0.25 rad/s, settling in 0.8 s), never nearer than 0.1 rad, at the height of the
+  circling the ship's place (its bearing from the ship, not from the ship's heading, so turning
+  to one faces it) 0.12-0.25 rad away at 0.25-0.7 rad/s either way, a new rate and range about
+  every 1.6 s, keeping pace (the ship's speed + 0.25 rad/s, settling in 0.8 s, but never above
+  0.18 rad/s: the ship catches them), never nearer than 0.1 rad, at the height of the
   ship's beam there (± 0.02 R), within the shell, shooting while seen (8/256 a tick, at any
   level).
 * **A mothership destroyed breaks up**: its octahedron's 12 edges, in their colours (8 yellow, 4

@@ -968,8 +968,8 @@ def scenario_planet_lost(rad, w):
     s = F.Ship.start(alt=1.25)
 
     def keys(f):
-        k = (demo_keys(2 * f) if f > 200 else 0) | (GR.KEY_FIRE if f % 90 < 20 else 0)
-        if f in (40, 41):
+        k = (demo_keys(2 * f) if 200 < f < 600 else 0) | (GR.KEY_FIRE if f % 90 < 20 else 0)
+        if f in (40, 41):                       # (then coasting: the escorts, slower, catch up)
             k = GR.KEY_BOTH | GR.KEY_HUD
         if 150 <= f < 300:
             k |= F.KEY_UP
@@ -1334,9 +1334,10 @@ def test_the_motherships_sweep():
 
 
 def test_escorts_are_catchable_and_erratic():
-    """In space the escorts (issue #4) step at most ESC_TOP a frame (0.25 rad/s: the ship, flat
-    out at 0.35, gains on them; but a ship too near pushes one off to ESC_KEEP), and now and then
-    take a new rate, either way, and range."""
+    """In space the escorts (issue #4) step at most ESC_TOP a frame (0.18 rad/s: the ship, flat
+    out at 0.35, gains on them; but a ship too near pushes one off to ESC_KEEP; and towards
+    snaps to a target within about 0.02 rad), and now and then take a new rate, either way, and
+    range."""
     from phgame import flight_ref as F
     from phgame.radial_ref import radius
     rad, w = world()
@@ -1355,9 +1356,33 @@ def test_escorts_are_catchable_and_erratic():
                     steps.append(angle(d, r.d))
                 omegas.setdefault(k, set()).add(r.wander[1])
     top = GR.ESC_TOP / (1 << 14)
-    assert steps and max(steps) < top * 1.05 + 0.002, (max(steps), top)
+    assert steps and max(steps) < top * 1.05 + 0.006, (max(steps), top)
     assert s.speed == F.MAX_SPEED and top < F.MAX_SPEED / 65536 * GR.FRAME_DT
     assert any(len(o) >= 3 and min(o) < 0 < max(o) for o in omegas.values()), omegas
+
+
+
+def test_escorts_circle_the_ships_place_not_its_heading():
+    """An escort's bearing is from the ship's place (issue #4): the same ship turned about its up
+    (its heading another way) moves the escort just the same, so turning to it faces it."""
+    import copy
+    rad, w = world()
+    g, s = battle_setup(w, left=(4, 4, 0))
+    for _ in range(400):
+        GR.game_frame(g, w, s, GR.GONE_GROUND, 0)
+        if any(r.state == GR.ESCORT for r in g.raiders):
+            break
+    k = next(k for k, r in enumerate(g.raiders) if r.state == GR.ESCORT)
+    h, side, u = GR.ship_axes(s)
+    turned = copy.deepcopy(s)
+    turned.h = tuple(c << 14 for c in side)                 # a quarter turn about u
+    outs = []
+    for ship in (s, turned):
+        gg = copy.deepcopy(g)
+        GR.escort_moves(gg, gg.raiders[k], ship)
+        outs.append(gg.raiders[k].d)
+    assert outs[0] == outs[1], outs
+    assert outs[0] != g.raiders[k].d
 
 
 def test_a_death_resets():
