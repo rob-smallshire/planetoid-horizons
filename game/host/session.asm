@@ -5,7 +5,8 @@
 \ The play discs' ARM program, unpacked and ready, sends MAGIC_GAME (not MAGIC) through
 \ OSWRCH, and the host stays here for good (Break to stop):
 \
-\   1. the attract screens: the keys, and the Hall of Fame, in turn every ATTRACT_VSYNCS
+\   1. the attract screens: the keys, the Hall of Fame and the enemies (MODE 2: their names
+\      and scores, issue #13), in turn every ATTRACT_VSYNCS
 \      (16 s), until SPACE is pressed (down, having been up: a SPACE held from the game
 \      before does not count until it is let go);
 \   2. MODE 2, the keys typed meanwhile flushed, and GO to the ARM through R2; SPACE is
@@ -26,6 +27,8 @@
 
 GO        = &FF                 \ to the ARM through R2: play
 ATTRACT_VSYNCS = 800            \ 16 s a screen, at 50 vsyncs a second
+ENEMIES_BANK = 5                \ the enemies' screen's unpacker and picture (phgame.enemies)
+ENEMIES_AT = &B400
 FADE_VSYNCS = 50                \ the title's music faded out over 1 s as a game starts
 HOF_ENTRIES = 8
 HOF_BYTES = 24
@@ -56,14 +59,19 @@ p_ptr     = &6C                 \ 2 bytes: the string being printed
 .at1    LDA a_screen : BNE at2
         LDX #LO(s_keys) : LDY #HI(s_keys) : JSR print
         JMP at3
-.at2    LDA #&FF : STA h_new                            \ (no name being entered)
+.at2    CMP #2 : BNE at6
+        JSR show_enemies                                \ the enemies' screen (issue #13)
+        JMP at3
+.at6    LDA #&FF : STA h_new                            \ (no name being entered)
         LDX #LO(s_greatest) : LDY #HI(s_greatest) : JSR hof_screen
         LDX #LO(s_again) : LDY #HI(s_again)
         LDA played : BNE at5
         LDX #LO(s_play) : LDY #HI(s_play)
 .at5    JSR print
 .at3    JSR wait_space : BCS at4
-        LDA a_screen : EOR #1 : STA a_screen
+        LDX a_screen : INX : CPX #3 : BCC at7           \ the keys, the Hall of Fame, the enemies,
+        LDX #0                                          \ in turn
+.at7    STX a_screen
         JMP at1
 .at4    RTS
 
@@ -81,6 +89,15 @@ p_ptr     = &6C                 \ 2 bytes: the string being printed
 .ws4    DEC w_n
         LDA w_n : ORA w_n+1 : BNE ws1
         CLC : RTS
+
+.show_enemies                   \ MODE 2, the enemies' picture unpacked onto it from its bank
+        LDX #LO(s_mode2) : LDY #HI(s_mode2) : JSR print \ (phgame.enemies: the unpacker beside it)
+        LDA ACCCON : AND #&FA : STA ACCCON              \ (main memory shown and written)
+        LDA M_ROMSEL_COPY : PHA                         \ (the MOS's copy too: the music's tick
+        LDA #ENEMIES_BANK : STA M_ROMSEL_COPY : STA M_ROMSEL   \ puts it back)
+        JSR ENEMIES_AT
+        PLA : STA M_ROMSEL_COPY : STA M_ROMSEL
+        RTS
 
 .space_down                     \ C set if SPACE is down
         LDA #129 : LDX #INKEY_SPACE : LDY #&FF : JSR OSBYTE

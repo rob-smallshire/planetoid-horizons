@@ -148,9 +148,10 @@ class Play:
         return ok
 
     def to_screens(self) -> None:
-        """Out of any game (Escape: Planetoid's quit), to the MODE 7 screens."""
-        if self.mode() != 7:
-            assert self.press("escape", lambda: self.mode() == 7, 5), f"Escape: MODE {self.mode()}"
+        """Out of any game (Escape: Planetoid's quit), to the MODE 7 screens (past the enemies'
+        screen, MODE 2 too, if it is up)."""
+        if self.mode() != 7 and not self.press("escape", lambda: self.mode() == 7, 5):
+            assert self.until(lambda: self.mode() == 7, 17), f"Escape: MODE {self.mode()}"
         prompt = lambda: b"SPACE BAR" in self.screen()[23 * 40:24 * 40]   # noqa: E731
         assert self.until(prompt, 5), "no prompt"       # (the host waiting for SPACE)
 

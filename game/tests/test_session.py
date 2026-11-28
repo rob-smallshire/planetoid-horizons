@@ -2,8 +2,8 @@
 screens between games, in Beebium, on the shared quick-disc machine (conftest.quick_play).
 
 Each test starts from whatever the last left (Escape, SPACE: a fresh game), so they run in any
-order: the keys screen once the game is loaded; the keys and the Hall of Fame in turn every
-16 s; SPACE plays (not as thrust); Escape quits at once, the score nothing, and the program is
+order: the keys screen once the game is loaded; the keys, the Hall of Fame and the enemies in
+turn every 16 s; SPACE plays (not as thrust); Escape quits at once, the score nothing, and the program is
 again as loaded (so every new game is the first's: what the other tests on this machine rely
 on); game over (lives and score poked into the ARM's game block) leads to the Hall of Fame, a
 name entered for a score in it; SPACE plays again; a score not in it goes straight to the
@@ -43,19 +43,29 @@ def test_the_keys_screen_after_loading(quick_play, capsys):
         print(f"\nsession: the keys screen {p.loaded_at:.1f} s after Shift-Break")
 
 
-def test_the_attract_screens_alternate(quick_play, table):
+def test_the_attract_screens_in_turn(quick_play, table):
+    """The keys, the Hall of Fame and the enemies' screen (issue #13: MODE 2, phgame.enemies'
+    picture unpacked onto it) in turn, 16 s each."""
+    from phgame import enemies as E
     p = quick_play
     p.to_screens()
     keys, hof = HF.keys_screen(), HF.hof_screen(table, played=p.games > 0)
     first = p.screen()
-    assert p.until(lambda: p.screen() != first, 18)
-    t1 = p.now()
-    nxt = keys if first == hof else hof
-    expect(p, nxt)
-    assert p.until(lambda: p.screen() != nxt, 17)
-    t2 = p.now()
-    expect(p, first)
-    assert 15.8 < t2 - t1 < 16.3, t2 - t1
+    assert first in (keys, hof)
+    order = [keys, hof, "enemies"]
+    k = order.index(first)
+    times = []
+    for step in range(3):
+        nxt = order[(k + 1 + step) % 3]
+        if nxt == "enemies":
+            assert p.until(lambda: p.mode() == 2, 18)
+            times.append(p.now())
+            p.run(0.5)
+            assert p.m.host_peek(0x3000, 0x5000) == E.mode2_bytes(E.render())
+        else:
+            assert p.until(lambda: p.mode() == 7 and p.screen() == nxt, 18), HF.show(p.screen())
+            times.append(p.now())
+    assert all(15.8 < b - a < 16.6 for a, b in zip(times, times[1:])), times
     assert hof[23 * 40 + 2 + 3 * (p.games == 0):][:2] == bytes([HF.CYAN, HF.FLASH])   # (flashing)
 
 
@@ -124,5 +134,6 @@ def test_a_score_not_in_the_table(new_game, table):
     assert p.until(lambda: p.mode() == 7, 10)
     expect(p, HF.hof_screen(table, played=True))
     hof = p.screen()
-    assert p.until(lambda: p.screen() != hof, 17)                               # and the attract again
+    assert p.until(lambda: p.mode() == 2, 17)                                   # and the attract again:
+    assert p.until(lambda: p.mode() == 7, 17)                                   # the enemies, the keys
     expect(p, HF.keys_screen())

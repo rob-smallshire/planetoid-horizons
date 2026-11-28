@@ -162,7 +162,7 @@ def play_aes(out_dirpath: Path = HW_DIRPATH, loops: int = 0, quick: bool = False
 
     It boots to the title screen (LOADER, TITLE): the bar down its right fills as the music
     (its bank, in chunks: the title started as soon as it is in), the sprites (in chunks too),
-    HFRAME and the program's parts (PLAY00 on) load; the last part's *RUN starts
+    HFRAME and the program's parts (P00 on) load; the last part's *RUN starts
     the ARM, which unpacks the program. Then Planetoid's MODE 7 screens (host/session.asm):
     the keys and the Hall of Fame in turn until SPACE, the game (MODE 2), and at its end the
     Hall of Fame (a name entered for a score in it), and SPACE plays again."""
@@ -179,7 +179,7 @@ def play_aes(out_dirpath: Path = HW_DIRPATH, loops: int = 0, quick: bool = False
     music_chunks, music_steps = bank_chunks(music, "MUSIC", MUSIC_BANK)   # its own as it builds)
     flight_chunks, flight_steps = bank_chunks(flight, "FLIGHT", FLIGHT_BANK)
     sprite_chunks, sprite_steps = [], []
-    for f, (_, bank) in zip(sprites, sprite_names()):
+    for f, (_, bank) in zip(play_sprite_files(out_dirpath / "enemies"), sprite_names()):
         assert bank not in (MUSIC_BANK, FLIGHT_BANK)
         chunks, steps = bank_chunks(f, f"SPRITE{bank}", bank)
         sprite_chunks += chunks
@@ -195,7 +195,7 @@ def play_aes(out_dirpath: Path = HW_DIRPATH, loops: int = 0, quick: bool = False
 
 
 PROGRAM_PARTS = 20              # the ARM program's parts on the play discs, for the loader's bar
-PART_NAME = "PLAY{:02d}"
+PART_NAME = "P{:02d}"                 # (short: its loader steps sit below the screen)
 
 
 def program_parts(a, parts: int = PROGRAM_PARTS, name: str = PART_NAME) -> list[DiscFile]:
@@ -255,9 +255,13 @@ def title_loader(out_dirpath: Path, hframe: hostbuild.HostBinary, steps: list[tu
     assert xb1 == xb0 + 1                         # (loader.asm fills two bytes a row)
     y = BAR[3] - 2                                # the bottom row of the fill
     fill_start = 0x3000 + (y // 8) * 640 + xb0 * 8 + y % 8
-    l = hostbuild.build(GAME_DIRPATH / "host" / "loader.asm", out_dirpath / "host", "loader.bin",
-                        defines={"FILL_START": fill_start, "HFRAME_END": hframe.symbols["bufs_end"],
-                                 "MUSIC_BANK": MUSIC_BANK, "BUFFER": CHUNK_BUFFER})
+    defines = {"FILL_START": fill_start, "HFRAME_END": hframe.symbols["bufs_end"],
+               "MUSIC_BANK": MUSIC_BANK, "BUFFER": CHUNK_BUFFER,
+               "LOADER_ORG": (hframe.symbols["bufs_end"] + 15) & ~15}        # (to measure it)
+    l = hostbuild.build(GAME_DIRPATH / "host" / "loader.asm", out_dirpath / "host", "loader.bin", defines)
+    room = len(l.data) + sum(1 + len(step) for step, _ in steps) + 1      # (it and its table as high as
+    defines["LOADER_ORG"] = (0x3000 - room) & ~0xF                       # they go below the screen: HFRAME's room
+    l = hostbuild.build(GAME_DIRPATH / "host" / "loader.asm", out_dirpath / "host", "loader.bin", defines)
     assert CHUNK_BUFFER + CHUNK_BYTES <= l.load_address & 0xFFFF     # (HFRAME, over it, loads after)
     total = sum(n for _, n in steps)
     table, done = bytearray(), 0
@@ -286,6 +290,21 @@ def sprite_files() -> list[DiscFile]:
     from .sprites import LOAD_ADDRESS, game_sprites, host_files
     return [DiscFile(name, data, 0xFFFF0000 | LOAD_ADDRESS, 0xFFFF0000 | LOAD_ADDRESS)
             for (name, _), data in zip(sprite_names(), host_files(game_sprites()))]
+
+
+def play_sprite_files(out_dirpath: Path) -> list[DiscFile]:
+    """The play discs' sprite banks: sprite_files, and in ENEMIES_BANK after its sprites the
+    enemies' screen's unpacker and packed picture (phgame.enemies, issue #13)."""
+    from . import enemies as E
+    out = []
+    for f, (_, bank) in zip(sprite_files(), sprite_names()):
+        if bank == E.ENEMIES_BANK:
+            at = E.ENEMIES_AT - 0x8000
+            assert len(f.data) <= at, (len(f.data), at)
+            f = DiscFile(f.name, f.data + bytes(at - len(f.data)) + E.bank_part(out_dirpath),
+                         f.load_address, f.exec_address)
+        out.append(f)
+    return out
 
 
 def music_file(out_dirpath: Path) -> DiscFile:

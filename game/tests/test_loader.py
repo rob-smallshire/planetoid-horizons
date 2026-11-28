@@ -19,13 +19,15 @@ ADFS_DIRECTORY_ENTRIES = 47     # an old-map ADFS directory's room
 MUSIC_SOON = 3.0                # seconds from the title shown to the music's first tick
 
 
-def loader_symbols(dirpath):
-    """LOADER's labels (the build's defines don't move them)."""
+def loader_symbols(dirpath, disc_filepath):
+    """LOADER's labels, where the disc's LOADER is (the build places it as high as it goes below
+    the screen; the other defines don't move them)."""
     from phgame import hostbuild
     from phgame.hwdiscs import CHUNK_BUFFER, GAME_DIRPATH, MUSIC_BANK
+    at = catalogue(disc_filepath)[1]["LOADER"][0].load_address & 0xFFFF
     return hostbuild.build(GAME_DIRPATH / "host" / "loader.asm", dirpath, "loader.bin",
                            defines={"FILL_START": 0, "HFRAME_END": 0, "MUSIC_BANK": MUSIC_BANK,
-                                    "BUFFER": CHUNK_BUFFER}).symbols
+                                    "BUFFER": CHUNK_BUFFER, "LOADER_ORG": at}).symbols
 
 
 def catalogue(disc_filepath):
@@ -35,7 +37,7 @@ def catalogue(disc_filepath):
 
 def test_the_parts_tile_the_program(play_disc):
     from phgame.hwdiscs import (CHUNK_BUFFER, FLIGHT_BANK, GAME_DIRPATH, MUSIC_BANK, PROGRAM_PARTS, flight_file,
-                                music_file, sprite_files,
+                                music_file, play_sprite_files, sprite_files,
                                 sprite_names)
     from phgame.live import build_live
     from phgame.packing import packed_program
@@ -47,8 +49,8 @@ def test_the_parts_tile_the_program(play_disc):
     assert boot_option == 3
     assert files["!BOOT"][1] == b"*RUN LOADER\r"
     assert len(files) <= ADFS_DIRECTORY_ENTRIES
-    parts = sorted(n for n in files if n.startswith("PLAY"))
-    assert 16 <= len(parts) <= 24 and parts == [f"PLAY{k:02d}" for k in range(len(parts))]
+    parts = sorted(n for n in files if len(n) == 3 and n[0] == "P" and n[1:].isdigit())
+    assert 16 <= len(parts) <= 24 and parts == [f"P{k:02d}" for k in range(len(parts))]
     assert "PLAY" not in files
     at = a.load_address
     for n in parts:
@@ -60,9 +62,10 @@ def test_the_parts_tile_the_program(play_disc):
     assert files[parts[-1]][0].exec_address == a.entry
     title, loader = files["TITLE"], files["LOADER"]
     assert title[1] == mode1_bytes(render()) and title[0].load_address == 0xFFFF3000
-    assert loader[0].load_address == loader[0].exec_address == 0xFFFF2C00
-    assert 0x2C00 + len(loader[1]) <= 0x3000
-    assert (files["HFRAME"][0].load_address & 0xFFFF) + len(files["HFRAME"][1]) + 2 <= 0x2C00  # (+ oldwrch)
+    at = loader[0].load_address & 0xFFFF                 # (as high as it goes below the screen)
+    assert loader[0].load_address == loader[0].exec_address and loader[0].load_address >> 16 == 0xFFFF
+    assert at + len(loader[1]) <= 0x3000 and at + len(loader[1]) > 0x3000 - 16 - 1
+    assert (files["HFRAME"][0].load_address & 0xFFFF) + len(files["HFRAME"][1]) + 2 <= at  # (+ oldwrch)
     table = loader[1][loader[1].index(b"LOAD TITLE FFFF3000\r") + 20:]   # (after the code)
     rows, steps = [], []
     while table[0] != 0xFF:
@@ -91,7 +94,7 @@ def test_the_parts_tile_the_program(play_disc):
             name = steps[k - 1][len("LOAD "):]
             st, data = files[name]
             assert st.load_address == 0xFFFF0000 | CHUNK_BUFFER and -(-len(data) // 256) == pages
-            assert CHUNK_BUFFER + pages * 256 <= 0x2C00 and 0x80 <= page and page + pages <= 0xC0
+            assert CHUNK_BUFFER + pages * 256 <= at and 0x80 <= page and page + pages <= 0xC0
             assert (bank == MUSIC_BANK) == (k < music_at)
             banks.setdefault(bank, bytearray()).extend(data)
             assert len(banks[bank]) == (page - 0x80) * 256 + len(data)   # (in order, tiling it)
@@ -99,8 +102,8 @@ def test_the_parts_tile_the_program(play_disc):
             assert step.startswith("LOAD ") and isinstance(steps[k + 1], tuple)
     assert bytes(banks.pop(MUSIC_BANK)) == music_file(dirpath / "music-again").data
     assert bytes(banks.pop(FLIGHT_BANK)) == flight_file(dirpath / "flight-again").data
-    assert {b: bytes(d) for b, d in banks.items()} == {
-        bank: f.data for f, (_, bank) in zip(sprite_files(), sprite_names())}
+    assert {b: bytes(d) for b, d in banks.items()} == {   # (the enemies' screen after bank 5's)
+        bank: f.data for f, (_, bank) in zip(play_sprite_files(dirpath / "enemies-again"), sprite_names())}
     assert not any(n.startswith("SRLOAD") for n in steps if isinstance(n, str))
     assert steps[steps.index("RUN HFRAME"):] == ["RUN HFRAME", *(f"LOAD {n}" for n in parts[:-1]), f"RUN {parts[-1]}"]
 
@@ -135,7 +138,7 @@ def test_the_title_while_the_game_loads(play_disc, capsys):
     from phgame.hwdiscs import GAME_DIRPATH, sprite_files, sprite_names
     disc_filepath = play_disc.filepath                  # (conftest: built once a session)
     dirpath = disc_filepath.parent
-    l = loader_symbols(dirpath / "l2")
+    l = loader_symbols(dirpath / "l2", disc_filepath)
     h = hostbuild.build(GAME_DIRPATH / "host" / "hframe.asm", dirpath / "h2", "hframe.bin")
     want = outside_the_bar(mode1_bytes(render()))
     with Machine(disc_filepath) as m:
@@ -203,7 +206,7 @@ def test_the_title_music_while_the_game_loads(play_disc):
         hz = m.bbc.system.clock_speed_hz or 2_000_000
         m.boot()
         m.shift_break()
-        l = loader_symbols(dirpath / "l3")
+        l = loader_symbols(dirpath / "l3", play_disc.filepath)
         m.bbc.debugger.run_to(l["next"], timeout=600)                     # the title shown
         c_title = m.bbc.debugger.cycle_count
         m.bbc.debugger.ensure_running()

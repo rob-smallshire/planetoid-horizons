@@ -2,6 +2,23 @@
 
 A log of decisions taken, newest first, with the evidence behind them.
 
+## 2026-11-28: a third attract screen, the enemies
+
+* **Issue #13** (phgame.enemies, host/session.asm show_enemies): between the Hall of Fame and the
+  keys, every 16 s in turn, a MODE 2 screen in the game's 3 x 5 font: THE ENEMY, each enemy's
+  sprite (the game's own; the mothership as its octahedron), name and Planetoid's score (raider
+  150, bomber 250, pod 1000, swarmer 250, baiter 150, mothership 2000), HUMANS SAVED 500, and
+  PRESS SPACE TO PLAY. The idea of a scoring table is Defender's attract mode; the layout and art
+  are the game's.
+* **Rendered offline**, packed (zero runs and runs of any byte: 20 KB to about 2.7 KB) and put
+  with its unpacker (about 80 bytes of 6502) in sideways RAM bank 5 at &B400, after the sprites
+  (phgame.hwdiscs.play_sprite_files), so HFRAME pays only the call (about 30 bytes): page the bank
+  in, unpack onto the MODE 2 screen in main memory, page it out. (Bank 7, the flight piece's, is
+  left its room.)
+* **Room below the screen**: HFRAME now ends at &2C31, past the loader's old &2C00. The loader is
+  placed as high as it and its table go below &3000 (its address computed by the build), and the
+  program's parts are named P00 on (was PLAY00), saving 60 bytes of its table.
+
 ## 2026-11-27: the motherships fight back with sweeping beams
 
 * **Issue #5, the user's design** (game_ref.sweeps_frame, game.s; lines debris_ref.sweep_lines,

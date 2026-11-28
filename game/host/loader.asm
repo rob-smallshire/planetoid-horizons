@@ -56,7 +56,7 @@ ptr     = &8C           \ 2 bytes: the bar's next row to fill (its left byte)
 filled  = &8E           \ rows filled
 target  = &8F
 
-ORG &2C00
+ORG LOADER_ORG            \ (the build's: as high as it and its table go below the screen)
 .origin
         LDX #0                                      \ MODE 1, cursor off, all colours black
 .v1     LDA vdu_mode,X : JSR OSWRCH : INX : CPX #vdu_mode_end - vdu_mode : BNE v1
