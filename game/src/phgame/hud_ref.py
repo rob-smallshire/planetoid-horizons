@@ -79,7 +79,8 @@ NAMES = ("LEARNING TO FLY", "THE VISITORS", "DISTANT EARLY WARNING", "STRATOSFEA
          "LAND OF CONFUSION", "ALL FALL DOWN", "DON'T GIVE UP", "INTO THE VOID", "ASHES TO ASHES",
          "NO MORE HEROES", "THE FINAL COUNTDOWN")
 NAMED = 99
-NAME_ROW = 47                   # beneath the ATTACK WAVE banner (objects_ref.BANNER_ROW, 8 rows tall)
+NAME_ROW = 52                   # a blank line beneath the ATTACK WAVE banner (objects_ref.BANNER_ROW,
+                                # its 7 rows on the HUD's 8-row lines)
 NAME_BYTES = 32                 # arm's h_names: x, its lines (a marker's too), glyph numbers, 255
 
 
@@ -99,9 +100,13 @@ def level_name(level: int) -> str:
     return NAMES[k % len(NAMES)] + (" " + roman(turn) if turn > 1 else "")
 
 
-def name_x(name: str) -> int:
-    """Its left, centred on the screen's 160 pixels (the glyphs 4 apart, 3 wide)."""
-    return (161 - 4 * len(name)) // 2
+def name_x(name: str, level: int) -> int:
+    """Its left, centred on the banner above it (the glyphs 4 apart, 3 wide): ATTACK WAVE from
+    objects_ref.BANNER_X to its digits' last pixel, BANNER_NUM_X + 4 * digits - 2; the two
+    centres agree (a name and a banner each an odd number of pixels wide)."""
+    from . import objects_ref as OR
+    right = OR.BANNER_NUM_X + 4 * len(str(level)) - 2
+    return (OR.BANNER_X + right - (4 * len(name) - 2)) // 2
 
 
 def name_items(game) -> list:
@@ -113,7 +118,7 @@ def name_items(game) -> list:
     if game.lives <= 0 or game.gone or game.phase not in (GR.ARRIVE, GR.ATTACK) or game.level_t >= OR.BANNER_FRAMES:
         return []
     name = level_name(game.level)
-    return [(GR.FLASH, l) for l in text(name, name_x(name), NAME_ROW)]
+    return [(GR.FLASH, l) for l in text(name, name_x(name, game.level), NAME_ROW)]
 
 
 def glyph_runs(ch: str) -> list[tuple[int, int, int, int]]:
@@ -355,7 +360,7 @@ def write_asm_tables(dirpath, ms_centres: list) -> None:
     lines.append(f"h_names:                                @ each {NAME_BYTES} bytes: x, lines (a marker too), glyphs, 255")
     for level in range(1, NAMED + 1):
         name = level_name(level)
-        b = [name_x(name), 1 + sum(len(GLYPHS[c]) for c in name)] + [CHARS.index(c) for c in name] + [255]
+        b = [name_x(name, level), 1 + sum(len(GLYPHS[c]) for c in name)] + [CHARS.index(c) for c in name] + [255]
         assert len(b) <= NAME_BYTES and b[1] < 256
         lines.append("        .byte   " + ", ".join(str(v) for v in b + [0] * (NAME_BYTES - len(b))))
     for name, msg in (("h_over", "GAME OVER"), ("h_lost", "PLANET LOST")):

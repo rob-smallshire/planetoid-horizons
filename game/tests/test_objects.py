@@ -331,8 +331,9 @@ def test_the_level_named():
     assert HUD.level_name(64) == "THE FINAL COUNTDOWN IV" and HUD.level_name(150) == HUD.level_name(99)
     for level in range(1, HUD.NAMED + 1):
         name = HUD.level_name(level)
-        x = HUD.name_x(name)
-        assert abs((x + x + 4 * len(name) - 2) - 159) <= 1 and x >= 0      # centred, on the screen
+        x = HUD.name_x(name, level)
+        right = OR.BANNER_NUM_X + 4 * len(str(level)) - 2                # the banner's last pixel
+        assert x + x + 4 * len(name) - 2 == OR.BANNER_X + right and x >= 0  # centred beneath it
     doc = json.loads(GEOMETRY_FILEPATH.read_text())
     rad = Radial.from_geometry(doc)
     w = GR.world_from(doc, Geometry.load(GEOMETRY_FILEPATH), rad)
@@ -341,7 +342,7 @@ def test_the_level_named():
     s = F.Ship.start()
     GR.game_frame(game, w, s, radius(rad, F.hi(s.u)), 0)
     items = HUD.name_items(game)
-    assert items == [(GR.FLASH, l) for l in HUD.text("CATCH ME NOW I'M FALLING", 32, HUD.NAME_ROW)]
+    assert items == [(GR.FLASH, l) for l in HUD.text("CATCH ME NOW I'M FALLING", 36, HUD.NAME_ROW)]
     assert all(l[1] >= HUD.NAME_ROW and l[3] < HUD.NAME_ROW + 5 for _, l in items)
     game.level_t = OR.BANNER_FRAMES
     assert HUD.name_items(game) == []

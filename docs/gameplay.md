@@ -391,7 +391,7 @@ debris_ref):
 * The HUD's left is the game's state, its right the ship's.
 * **Level** (the game, issue #10): ATTACK WAVE and its number just below the HUD for a
   level's first 4 s (the tally's words), and L with two digits (cyan) beside the humans left.
-  Beneath the banner, the level's name (issue #17), centred, in the HUD's 3 x 5 font and the
+  A blank line beneath the banner, the level's name (issue #17), centred on it, in the HUD's 3 x 5 font and the
   flashing colour: LEARNING TO FLY, THE VISITORS, DISTANT EARLY WARNING, STRATOSFEAR, PROTECT AND
   SURVIVE, FLYING NIGHTMARE, GAMES WITHOUT FRONTIERS, TWO TRIBES, CATCH ME NOW I'M FALLING, LAND
   OF CONFUSION, ALL FALL DOWN, DON'T GIVE UP, INTO THE VOID, ASHES TO ASHES, NO MORE HEROES, THE
