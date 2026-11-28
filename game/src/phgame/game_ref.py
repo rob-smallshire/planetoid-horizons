@@ -198,6 +198,7 @@ SMART_RANGE = round(0.75 * S)    # each destroying the raiders, foes and mines w
 SMART_RANGE2 = SMART_RANGE * SMART_RANGE
 BLAST_FRAMES = 2                 # the background white (Planetoid's 2 frames)
 MUSIC_FLIGHT, MUSIC_BATTLE = 1, 2       # the music's piece, a byte a frame: none in flight (the user's)
+MUSIC_HUSH = 3                          # (the music faded out to silence: the planet lost, issue #18)
 NEAR_FAR, NEAR_CLOSE = round(1.5 * S), round(0.5 * S)   # the motherships' throb: from silent to overhead
 NEAR_K = round(63 * 65536 / (NEAR_FAR - NEAR_CLOSE))    # (the span to 0-63, 16.16)
 NEAR_SMOOTH = [round(63 * q * q * (189 - 2 * q) / 250047) for q in range(64)]   # 63 smoothstep(q / 63)
@@ -299,8 +300,10 @@ HULL_NEAR = round(0.2 * S)       # (each coordinate of the ship's offset from it
 # hitMothership, ESCORT): the beams (BEAM_FRAMES: the motherships warped to stations ahead of the ship,
 # firing from CLOSE_IN, the landscape flashing, the camera tilting up to them), the break-up (SHATTER:
 # the terrain gone, its debris flying out to the ring: debris_ref), then the battle in space (SPACE)
-CLOSE_IN = round(1.2 / FRAME_DT)             # 15 frames: then the beams fire
-BEAM_FRAMES = 63                             # 5 s (62.5 frames), then the break-up
+CLOSE_IN = round(3.0 / FRAME_DT)             # 38 frames, the motherships holding at their stations
+                                             # while the music fades (about 1 s) and 2 s of silence
+                                             # (issue #18: MUSIC_HUSH); then the beams fire
+BEAM_FRAMES = CLOSE_IN + 48                  # firing 3.8 s (48 frames), then the break-up
 SHATTER_FRAMES = 38                          # 3 s (37.5), then the battle in space
 STATION_C, STATION_S = round(math.cos(0.7) * (1 << 14)), round(math.sin(0.7) * (1 << 14))  # 0.7 rad ahead,
 STATION_SPREAD = [[round((i - (n - 1) / 2) * 0.35 * (1 << 14)) for i in range(3)] for n in range(4)]  # 0.35 apart
@@ -1239,12 +1242,12 @@ def palette(g: Game) -> list:
     """The logical colours the host sets for this frame, (logical, physical): the background
     (white for the death's first frame and a smart bomb's BLAST_FRAMES), the ship's hull (red and white by turns while it
     flashes), the shrapnel's metal (red from SHRAP_RED) and the terrain (the level's land; white
-    on alternate frames while the beams last, and the debris white for its first DEBRIS_WHITE
+    on alternate frames while the beams fire, after CLOSE_IN, and the debris white for its first DEBRIS_WHITE
     frames)."""
     return [(BLACK, WHITE if g.dead == DEAD_FRAMES or g.blast > 0 else BLACK),
             (SHIP_COLOUR, RED if g.dead > SHRAP_START and g.dead & 1 else WHITE),
             (METAL, RED if 0 < g.dead <= SHRAP_START - SHRAP_RED else WHITE),
-            (TERRAIN, WHITE if g.phase == BEAMS and g.phase_t & 1 or 0 < g.debris <= DEBRIS_WHITE
+            (TERRAIN, WHITE if g.phase == BEAMS and g.phase_t > CLOSE_IN and g.phase_t & 1 or 0 < g.debris <= DEBRIS_WHITE
              else land_colour(g.level, g.shift))]
 
 
@@ -2088,7 +2091,10 @@ def near_of(g: Game, ship) -> int:
 
 def music_byte(g: Game) -> int:
     """The music's piece for the host (objects_ref's MUSIC line): flight's (no music: the board
-    the throb's), or from the planet lost the battle's."""
+    the throb's); the planet lost, hushed (faded out, then silent) until the beams fire (CLOSE_IN,
+    issue #18), then the battle's."""
+    if g.phase == BEAMS and g.phase_t <= CLOSE_IN:
+        return MUSIC_HUSH
     return MUSIC_BATTLE if g.phase >= BEAMS else MUSIC_FLIGHT
 
 
@@ -2595,7 +2601,7 @@ def write_asm_tables(dirpath, world: World) -> None:
                   MAX_PARTICLES=MAX_PARTICLES, PARTICLE_BYTES=4 * PARTICLE_WORDS,
                   KEY_FIRE=KEY_FIRE, KEY_HUD=KEY_HUD, KEY_BOMB=KEY_BOMB, SMART_BOMBS=SMART_BOMBS,
                   SMART_RANGE=SMART_RANGE, SMART_RANGE2=SMART_RANGE2, BLAST_FRAMES=BLAST_FRAMES,
-                  MUSIC_FLIGHT=MUSIC_FLIGHT, MUSIC_BATTLE=MUSIC_BATTLE,
+                  MUSIC_FLIGHT=MUSIC_FLIGHT, MUSIC_BATTLE=MUSIC_BATTLE, MUSIC_HUSH=MUSIC_HUSH,
                   NEAR_FAR=NEAR_FAR, NEAR_CLOSE=NEAR_CLOSE, NEAR_K=NEAR_K,
                   WHINE_FAR=WHINE_FAR, WHINE_K=WHINE_K, WHINE_ALT_K=WHINE_ALT_K,
                   LASER_COOL=LASER_COOL, MAX_BEAMS=MAX_BEAMS,

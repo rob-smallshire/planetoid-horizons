@@ -429,6 +429,8 @@ def write_asm_tables(dirpath, humans: list[Human], rad) -> None:
              f"        .equ    WHINE, 251",
              f"        .equ    MUSIC_FLIGHT, {GR.MUSIC_FLIGHT}",
              f"        .equ    MUSIC_BATTLE, {GR.MUSIC_BATTLE}",
+             f"        .equ    MUSIC_HUSH, {GR.MUSIC_HUSH}",
+             f"        .equ    CLOSE_IN, {GR.CLOSE_IN}",
              f"        .equ    G_SOUNDS, {GR.BLOCK['SOUNDS']}",
              f"        .equ    G_LEVEL, {GR.BLOCK['LEVEL']}",
              f"        .equ    G_PHASE, {GR.BLOCK['PHASE']}",

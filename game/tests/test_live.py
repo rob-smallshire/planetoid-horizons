@@ -555,7 +555,8 @@ def test_the_ring_drawn(tmp_path):
 @pytest.mark.xdist_group("quick")
 def test_the_quick_key_loses_the_planet(new_game):
     """On the quick disc, H pressed while Z and X are held (the motherships attacking) loses every
-    human: the beams, then the break-up and the battle in space."""
+    human: the beams (the music hushed while the motherships hold, issue #18: faded out, the
+    board silent; then the battle's as they fire), then the break-up and the battle in space."""
     from phgame import game_ref as GR
     p, kb = new_game, new_game.m.bbc.keyboard
     assert p.until(lambda: p.frames() > GR.WARP_FRAMES + 5, 120)
@@ -569,6 +570,16 @@ def test_the_quick_key_loses_the_planet(new_game):
         kb.key_up(k)
     g = p.game()
     assert g.phase == GR.BEAMS and all(h == GR.LOST for h in g.humans) and g.hud == 1, (g.phase, g.hud)
+    hf = p.disc.hframe
+    piece = lambda: p.m.host_peek(hf["music_piece"], 1)[0]                  # noqa: E731
+    assert p.until(lambda: p.game().phase_t >= 15, 30)                       # (1.2 s: faded)
+    assert piece() == GR.MUSIC_HUSH
+    heard = p.m.board_audio(1.0)
+    assert p.game().phase == GR.BEAMS and p.game().phase_t <= GR.CLOSE_IN, p.game().phase_t   # (held)
+    rms = lambda xs: (sum(x * x for x in xs) / len(xs)) ** 0.5                # noqa: E731
+    assert rms([l for l, _ in heard]) < 3 and rms([r for _, r in heard]) < 3, (rms([l for l, _ in heard]),)
+    assert p.until(lambda: p.game().phase_t > GR.CLOSE_IN + 2, 30)
+    assert piece() == GR.MUSIC_BATTLE
     p.until_frames(GR.BEAM_FRAMES + GR.SHATTER_FRAMES + 5, 120)
     g = p.game()
     assert g.phase == GR.SPACE and g.gone and g.left[0] >= 3, (g.phase, g.left)

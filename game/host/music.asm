@@ -150,10 +150,12 @@ MUSIC_FADE = &FD        \ the music faded out (about 0.9 s to silence), ticking 
 .m5_zp_kept     EQUD 0
 
 .music_state                    \ A = the game's music byte (a MUSIC line, each frame): the piece
-        AND #3                  \ (1 flight's, none; 2 the battle's) asked for if it changed
-        CMP music_piece : BEQ ms1
-        STA music_piece
-        STA music_request
+        AND #3                  \ (1 flight's, none; 2 the battle's) asked for if it changed; 3
+        CMP music_piece : BEQ ms1                        \ hushed: faded out (the planet lost,
+        STA music_piece                                  \ issue #18)
+        CMP #3 : BNE ms0
+        LDA #MUSIC_FADE
+.ms0    STA music_request
 .ms1    RTS
 
 .oldevnt        EQUW 0

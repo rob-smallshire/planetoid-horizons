@@ -278,12 +278,13 @@ When the last human is lost (progression.md, "Planet lost: the battle in space";
 prototype's SPACE, planetLost, updatePlanetLost; the game: game_ref's BEAMS, SHATTER and SPACE,
 debris_ref):
 
-* **The beams (5 s).** The foes, mines and bullets vanish; the level's motherships warp to
-  stations ahead of the ship (0.7 rad along its heading, 0.35 rad apart across it) and, from
-  1.2 s, fire their great beams: four parallel lines each from the lower apex to the terrain
+* **The beams (6.8 s).** The foes, mines and bullets vanish; the level's motherships warp to
+  stations ahead of the ship (0.7 rad along its heading, 0.35 rad apart across it) and hold
+  there while the music fades out (about 1 s) and 2 s of silence (the game, issue #18: the
+  prototype held 1.2 s); then, from 3 s, the battle's music begins and they fire their great beams: four parallel lines each from the lower apex to the terrain
   beneath, 0.012 R about the radial, turning at 2 rad/s, in the land's complementary colour
   (red: cyan; green: magenta; yellow: blue; cyan: red; magenta: green; blue: yellow; white:
-  magenta). The landscape flashes white (the game: on alternate frames); the camera eases out
+  magenta). While they fire the landscape flashes white (the game: on alternate frames); the camera eases out
   (time constant 0.6 s, through a smoothstep) to a **vantage** to watch the destruction, every
   mothership, its beam and the surface in view: above the motherships' height (the prototype
   2.8 R, the game 2.4 R), on the great circle from their middle through the ship, 0.15 rad back

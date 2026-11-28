@@ -2145,9 +2145,11 @@ palette_lines:
         orr     r0, r0, r1, lsl #16
         bl      emit_line
         ldr     r1, [r8, #G_PHASE]      @ the terrain: white on alternate frames of the
-        cmp     r1, #BEAMS              @ beams, and the debris' first DEBRIS_WHITE
-        bne     6f
+        cmp     r1, #BEAMS              @ beams firing (after CLOSE_IN), and the debris'
+        bne     6f                      @ first DEBRIS_WHITE
         ldr     r1, [r8, #G_PHASE_T]
+        cmp     r1, #CLOSE_IN
+        ble     6f
         tst     r1, #1
         movne   r1, #7
         bne     7f
@@ -2169,11 +2171,16 @@ palette_lines:
 7:      ldr     r0, =PALETTE | (TERRAIN << 8)
         orr     r0, r0, r1, lsl #16
         bl      emit_line
-        ldr     r1, [r8, #G_PHASE]      @ the music's piece: flight's (none), or the
-        cmp     r1, #BEAMS              @ battle's from the planet lost
-        movge   r1, #MUSIC_BATTLE
+        ldr     r1, [r8, #G_PHASE]      @ the music's piece: flight's (none); the planet
+        cmp     r1, #BEAMS              @ lost, hushed until the beams fire (CLOSE_IN,
+        movgt   r1, #MUSIC_BATTLE       @ issue #18), then the battle's
         movlt   r1, #MUSIC_FLIGHT
-        mov     r0, #MUSIC
+        bne     8f
+        ldr     r1, [r8, #G_PHASE_T]
+        cmp     r1, #CLOSE_IN
+        movle   r1, #MUSIC_HUSH
+        movgt   r1, #MUSIC_BATTLE
+8:      mov     r0, #MUSIC
         orr     r0, r0, r1, lsl #8
         ldr     r1, [r8, #G_NEAR]       @ (x1: the nearest mothership's closeness)
         orr     r0, r0, r1, lsl #16

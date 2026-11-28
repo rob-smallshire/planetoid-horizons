@@ -99,9 +99,11 @@ def test_the_planet_lost():
 
 
 def test_the_beams():
-    """The beams' 5 s: the camera easing out to the vantage (its weight towards 1, time constant 0.6 s);
-    from 1.2 s their lines (four a mothership, the land's complement: cyan on red) and
-    Planetoid's mutant sound every 0.64 s; the landscape white on alternate frames; then the
+    """The beams' 6.8 s: the camera easing out to the vantage (its weight towards 1, time constant 0.6 s);
+    the motherships holding at their stations for 3 s while the music fades and is silent (hushed:
+    issue #18), then their lines (four a mothership, the land's complement: cyan on red), the
+    battle's music, and Planetoid's mutant sound every 0.64 s; the landscape white on alternate
+    frames while they fire (not before); then the
     break-up: the terrain gone (nothing inside it, the ground 0.5 R), the ship's band opened,
     Planetoid's ship-destroyed sound; and 3 s later the battle in space: each mothership
     SPACE_HP hits from destruction, its first escort staggered after 12 s."""
@@ -117,7 +119,7 @@ def test_the_beams():
         if g.sounds & 1 << GR.SND_MUTANT:
             mutants.append(g.phase_t)
         if g.phase == GR.BEAMS:
-            flashes.append(dict(GR.palette(g))[GR.TERRAIN])
+            flashes.append((g.phase_t, dict(GR.palette(g))[GR.TERRAIN], GR.music_byte(g)))
             colour, lines = DR.beam_lines(g2, F.camera_pose(s), g)
             beams.append((g.phase_t, colour, len(lines)))
     run(rad, w, g, s, GR.BEAM_FRAMES - 1, each=each)
@@ -125,7 +127,12 @@ def test_the_beams():
     k = math.exp(-GR.FRAME_DT / 0.6)
     assert abs(lifts[-1] - (1 << 14) * (1 - k ** len(lifts))) < 40, lifts[-1]
     assert mutants == list(range(GR.CLOSE_IN + 1, GR.BEAM_FRAMES, GR.MUTANT_EVERY))
-    assert set(flashes[1::2]) | set(flashes[0::2]) == {GR.WHITE, GR.RED} and flashes[0] != flashes[1]
+    held = [(c, m) for t, c, m in flashes if t <= GR.CLOSE_IN]
+    firing = [(c, m) for t, c, m in flashes if t > GR.CLOSE_IN]
+    assert held and set(held) == {(GR.RED, GR.MUSIC_HUSH)}
+    assert {m for _, m in firing} == {GR.MUSIC_BATTLE} and firing[0][0] != firing[1][0]
+    assert {c for c, _ in firing} == {GR.WHITE, GR.RED}
+    assert GR.CLOSE_IN * GR.FRAME_DT >= 3.0 - GR.FRAME_DT / 2
     assert all(c == GR.CYAN for _, c, _ in beams)
     assert all(n == 0 for t, _, n in beams if t <= GR.CLOSE_IN) and any(n == 8 for t, _, n in beams)
     run(rad, w, g, s, 1)
