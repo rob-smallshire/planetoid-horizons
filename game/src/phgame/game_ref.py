@@ -97,7 +97,9 @@ S = 8192
 A16 = S * 16                     # heights: sixteenths of world units
 FRAME_DT = 0.08                  # s: two of the prototype's 25 Hz ticks
 
-MAX_RAIDERS = 6
+MAX_RAIDERS = 8                  # slots: before BUSY_FROM, at most EARLY_RAIDERS about
+BUSY_FROM = 9                    # the level from which raiders and foes fill every slot
+EARLY_RAIDERS = 6
 SEEK_STEP = 0.08 * FRAME_DT      # rad a frame over the surface towards a human (the prototype's
 CARRY_STEP = 0.06 * FRAME_DT     # speeds: a level's plan scales them); towards the mothership
 PATROL_STEP = 0.04 * FRAME_DT    # while carrying; patrolling
@@ -125,7 +127,7 @@ LAUNCHING = 150.0                # s: over which a level's raiders are launched
 FIRST_LAUNCH = 3.0               # s after arriving: the first mothership's first raider
 EMPTY_LAUNCH = round(FIRST_LAUNCH / FRAME_DT)   # none about: the soonest due at most this soon (issue #16)
 TALLY_PAUSE = round(1.4 / FRAME_DT + 0.5)    # the tally's 1.4 s after its last human (18 frames)
-NPLANS = 9                       # levels with their own plan; from the last on, all the same
+NPLANS = 16                      # levels with their own plan; from the last on, all the same
 # The ship's death, as Planetoid's (docs/planetoid-death-and-laser.md): the screen white for
 # a frame; the ship, stopped, flashing red and white (FLASH_FRAMES: 1 s); 32 chunky blocks of
 # shrapnel bursting from it, mostly up and down, white then red (SHRAP_FRAMES: 1.2 s, red
@@ -215,7 +217,8 @@ SCORE_SHOT = 25                  # Planetoid's: the bullet scores, then the ship
 SHIP_V_K = round(16 * FRAME_DT * (1 << 14))  # the ship's speed (2^-16 rad/s) x height (world) >> 16, x this
                                  # >> 14: its velocity, sixteenths of world units a frame
 # Planetoid's other enemies (the prototype's FOE, MINE, BAITER; docs/progression.md)
-MAX_FOES = 16                    # bombers, pods, swarmers and baiters (the cap: docs/decisions.md)
+MAX_FOES = 24                    # bombers, pods, swarmers and baiters (the cap: docs/decisions.md);
+EARLY_FOES = 16                  # before BUSY_FROM, the first 16 slots only
 NSEEN = MAX_RAIDERS + MAX_FOES   # Game.seen: the raiders', then the foes'
 FREE_FOE, BOMBER, POD, SWARMER, BAITER = 0, 1, 2, 3, 4
 FOE_WORDS = 15                   # kind, d (3), h (3), alt, base, ph, ph2, ground, a, b, c
@@ -306,7 +309,8 @@ CLOSE_IN = round(3.0 / FRAME_DT)             # 38 frames, the motherships holdin
 BEAM_FRAMES = CLOSE_IN + 48                  # firing 3.8 s (48 frames), then the break-up
 SHATTER_FRAMES = 38                          # 3 s (37.5), then the battle in space
 STATION_C, STATION_S = round(math.cos(0.7) * (1 << 14)), round(math.sin(0.7) * (1 << 14))  # 0.7 rad ahead,
-STATION_SPREAD = [[round((i - (n - 1) / 2) * 0.35 * (1 << 14)) for i in range(3)] for n in range(4)]  # 0.35 apart
+# (0.35 apart; four across the three's width)
+STATION_SPREAD = [[round((i - (n - 1) / 2) * min(0.35, 0.7 / max(n - 1, 1)) * (1 << 14)) for i in range(4)] for n in range(5)]
 VANTAGE_EASE = round((1 - math.exp(-FRAME_DT / 0.6)) * 65536)   # the vantage's weight eased, time constant 0.6 s
 MUTANT_EVERY = 8                             # Planetoid's mutant sound (16) for the beams, every 0.64 s
 BEAM_SPIN = round(2.0 * FRAME_DT * 65536 / (2 * math.pi))   # the beams' four lines turn at 2 rad/s
@@ -555,15 +559,15 @@ QUICK_LAUNCHING = 30.0           # s: the quick levels' (a raider a mothership)
 
 
 def level_plan(n: int, nships: int, quick: bool = False) -> Plan:
-    """Level n's plan: motherships min(nships, 1 at level 1, 2 to level 4, then 3); raiders
-    min(24, 8 + 2 (n - 1)) shared among them, launched over LAUNCHING (each mothership's
+    """Level n's plan: motherships min(nships, 1 at level 1, 2 to level 4, 3 to level 8, then 4);
+    raiders 8 + 2 (n - 1) shared among them, launched over LAUNCHING (each mothership's
     first FIRST_LAUNCH after arriving, staggered by an interval over the motherships); the
     raiders' speeds min(1.2, 0.5 + 0.1 (n - 1)) of the prototype's (the bombers', pods' and
     swarmers' too); from level 2 they shoot, the bullets (any foe's too) at least 0.12 +
-    0.03 (n - 2) R/s; bombers min(5, n - 1) from level 3, pods min(3, n - 3) from level 4.
+    0.03 (n - 2) R/s; bombers min(5, n - 1) from level 3, one more a level from 9 to 10, pods min(3, n - 3) from level 4.
     quick (for trying the levels out): a raider a mothership, launched over QUICK_LAUNCHING."""
-    ships = min(nships, 1 if n == 1 else 2 if n <= 4 else 3)
-    raiders = ships if quick else min(24, 8 + 2 * (n - 1))
+    ships = min(nships, 1 if n == 1 else 2 if n <= 4 else 3 if n <= 8 else 4)
+    raiders = ships if quick else 8 + 2 * (n - 1)
     per_ship = -(-raiders // ships)
     interval = (QUICK_LAUNCHING if quick else LAUNCHING) / per_ship
     speed = min(1.2, 0.5 + 0.1 * (n - 1))
@@ -573,7 +577,7 @@ def level_plan(n: int, nships: int, quick: bool = False) -> Plan:
                 step_consts(CARRY_STEP * speed), step_consts(PATROL_STEP * speed),
                 round(0.08 * speed * FRAME_DT * A16), round(0.035 * speed * FRAME_DT * A16),
                 int(n >= 2), round((0.12 + 0.03 * (n - 2)) * S * FRAME_DT * 16),
-                min(5, n - 1) if n >= 3 else 0, min(3, n - 3) if n >= 4 else 0,
+                (min(5, n - 1) if n <= 8 else min(10, n - 3)) if n >= 3 else 0, min(3, n - 3) if n >= 4 else 0,
                 *(along_consts(FOE_SPEEDS[k] * speed * FRAME_DT) for k in (BOMBER, POD, SWARMER)))
 
 
@@ -738,8 +742,9 @@ def level_frame(g: Game, world: World, ship=None) -> None:
                 for _ in range(m, plan.pods, plan.ships):
                     launch_foe(g, POD, g.ms_d[m])
     elif g.phase == ATTACK:
-        if g.frame3 < len(g.present) and g.present[g.frame3]:
-            drift(g, g.frame3)
+        for m in range(g.frame3, len(g.present), GROUND_EVERY):
+            if g.present[m]:
+                drift(g, m)
         due = [m for m in range(len(world.ms_dirs)) if g.left[m] > 0]
         if alive(g) == 0 and due:                   # none about: the soonest due (the first of
             m = min(due, key=lambda k: g.spawn[k])  # them) within EMPTY_LAUNCH (issue #16)
@@ -748,7 +753,7 @@ def level_frame(g: Game, world: World, ship=None) -> None:
             if g.left[m] <= 0:
                 continue
             g.spawn[m] -= 1
-            if g.spawn[m] <= 0 and alive(g) < MAX_RAIDERS:
+            if g.spawn[m] <= 0 and alive(g) < (MAX_RAIDERS if g.level >= BUSY_FROM else EARLY_RAIDERS):
                 spawn(g, world, m)
                 g.left[m] -= 1
                 g.spawn[m] = plan.interval
@@ -823,7 +828,7 @@ def tally_frame(g: Game, world: World) -> None:
         start_level(g, world, g.level + 1)
 
 
-ESC_FIRST = [[round((12 + i * 7 / n) / FRAME_DT) for i in range(3)] if n else [] for n in range(4)]
+ESC_FIRST = [[round((12 + i * 7 / n) / FRAME_DT) for i in range(4)] if n else [] for n in range(5)]
 # (each mothership's first escort: after ESC_CALM, staggered over ESC_EVERY by its turn among those present)
 
 
@@ -1749,7 +1754,8 @@ def launch_foe(g: Game, kind: int, d, alt: int | None = None) -> int:
     """A foe into the first free slot (none: none, -1), at d (1.14), heading a random way across
     it (the prototype's launchFoe): a pod at 1.35-1.5 R, else 1.15-1.35 R (or alt, A16); its
     phases at random; not yet seen. -> its slot."""
-    j = next((j for j, f in enumerate(g.foes) if f[0] == FREE_FOE), -1)
+    slots = g.foes[:MAX_FOES if g.level >= BUSY_FROM else EARLY_FOES]
+    j = next((j for j, f in enumerate(slots) if f[0] == FREE_FOE), -1)
     if j < 0:
         return -1
     h = random_tangent(g, d)
@@ -2364,7 +2370,7 @@ def position(r: Raider) -> tuple:
 
 
 # ---- the game's block, as arm/game.s keeps it (words)
-NSHIPS = 3
+NSHIPS = 4
 NHUMANS = 24
 RAIDER_WORDS = 12               # state, d (3), alt, target, carrying, phase, ground, wander (3)
 PARTICLE_WORDS = 8              # x, y, z, vx, vy, vz, life, colour
@@ -2587,7 +2593,7 @@ def write_asm_tables(dirpath, world: World) -> None:
     from pathlib import Path
     q = lambda v: ", ".join(str(c) for c in v)
     lines = ["@ Generated by phgame.game_ref.write_asm_tables: do not edit."]
-    consts = dict(MAX_RAIDERS=MAX_RAIDERS, NSHIPS=len(world.ms_dirs), NHUMANS=len(world.humans),
+    consts = dict(MAX_RAIDERS=MAX_RAIDERS, BUSY_FROM=BUSY_FROM, EARLY_RAIDERS=EARLY_RAIDERS, EARLY_FOES=EARLY_FOES, NSHIPS=len(world.ms_dirs), NHUMANS=len(world.humans),
                   RAIDER_BYTES=4 * RAIDER_WORDS, CLIMB=CLIMB, CRUISE=CRUISE,
                   CLEAR=CLEAR, HOVER=HOVER, NEAR_COS28=NEAR_COS28, TAKE_COS28=TAKE_COS28, DOCK2=DOCK2,
                   WANDER_CHANCE=WANDER_CHANCE, GROUND_EVERY=GROUND_EVERY, NBOB=len(BOB),
@@ -2679,10 +2685,10 @@ def write_asm_tables(dirpath, world: World) -> None:
     lines.append("        .align  2")
     lines.append("g_waxes:                                @ WRECK_AXES: a wreck's segments' axes (1.14)")
     lines += [f"        .word   {q(k)}" for k in WRECK_AXES]
-    lines.append("g_spread:                               @ STATION_SPREAD: n present (0-3), by turn (3 words)")
+    lines.append("g_spread:                               @ STATION_SPREAD: n present (0-4), by turn (4 words)")
     lines += [f"        .word   {q(row)}" for row in STATION_SPREAD]
-    lines.append("g_esc_first:                            @ ESC_FIRST: n present (0-3), by turn (3 words)")
-    lines += [f"        .word   {q(row + [0] * (3 - len(row)))}" for row in ESC_FIRST]
+    lines.append("g_esc_first:                            @ ESC_FIRST: n present (0-4), by turn (4 words)")
+    lines += [f"        .word   {q(row + [0] * (4 - len(row)))}" for row in ESC_FIRST]
     lines.append("g_plans:                                @ levels 1 to NPLANS (plan_words)")
     lines += [f"        .word   {q(plan_words(p))}" for p in world.plans]
     lines.append("g_starts:                               @ each human's start: direction (1.14), height (A16)")

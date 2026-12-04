@@ -173,9 +173,9 @@ Raiders pursue their mission and do not hunt the player; from level 2 they
 shoot at it when it can see them.
 
 * Launched from the level's motherships (progression.md): each carries its
-  share of the level's raiders (8 at level 1, 2 more a level, to 24) and
+  share of the level's raiders (8 at level 1, 2 more a level, to 38 at level 16) and
   launches them over about 150 s (the first 3 s after it arrives, then one
-  an interval, staggered), with at most 6 alive. Spawned near the
+  an interval, staggered), with at most 6 alive (8 from level 9). Spawned near the
   mothership, just below it. Their speeds below are level 6's: level 1's
   are half of them, 0.1 more a level, to 1.2 of them from level 8.
 * **Seek**: choose the nearest human on the ground that no other raider has
@@ -202,7 +202,7 @@ shoot at it when it can see them.
   and up (so it comes in off the line of sight, seen; held steady, about 60%
   still hit), the ship's velocity added, at the larger of the distance over 1.28 s
   (Planetoid's 64 frames) and the level's least speed (0.12 R/s at level 2,
-  0.03 more a level, uncapped: Planetoid's `_shootspeed`); straight, at a
+  0.03 more a level, to 0.54 at level 16: Planetoid's `_shootspeed`, uncapped); straight, at a
   constant speed; gone after 3.2 s or in the terrain. Drawn as Planetoid's
   `imgKugel`: 2 x 2 pixels, white (hidden by the terrain as the raiders
   are). A hit (within 0.025 R; not while invulnerable) scores 25, then the
@@ -220,7 +220,7 @@ mine unless it can be seen (as the raiders). Their speeds below are level
 6's, scaled by the level as the raiders'.
 
 * **Launched** at the attack's start from the motherships in turn: bombers
-  from level 3 (min(5, n - 1)), pods from level 4 (min(3, n - 3)), at
+  from level 3 (min(5, n - 1); one more a level from 9, to 10 at 13), pods from level 4 (min(3, n - 3)), at
   1.15-1.35 R (pods 1.35-1.5 R), each heading a random way. The level does
   not end while a bomber, pod or swarmer is about; baiters don't hold it.
 * **Bombers** fly a great circle at 0.05 rad/s, on a slow sine about their
@@ -231,7 +231,7 @@ mine unless it can be seen (as the raiders). Their speeds below are level
   25, then the ship is destroyed. Drawn as bullets.
 * **Pods** drift on a great circle at 0.03 rad/s. However one dies (shot or
   rammed) it releases 5-12 **swarmers** where it was (the game: into free
-  slots, at most 16 foes at once; the rest lost, as Planetoid's).
+  slots, at most 16 foes at once, 24 from level 9; the rest lost, as Planetoid's).
 * **Swarmers** rush the ship (0.22 rad/s), past it, on to 0.25 rad, and swing
   back, about its height (±0.03 R at 3 rad/s, climbing at most 0.15 R/s),
   shooting as they come (Planetoid's 30/256 a tick). They may ram: both are
@@ -263,7 +263,7 @@ mine unless it can be seen (as the raiders). Their speeds below are level
 
 ## Motherships
 
-* One to three a level (1 at level 1, 2 to level 4, then 3), warping in
+* One to four a level (1 at level 1, 2 to level 4, 3 to level 8, then 4), warping in
   as it begins and out as it ends; above the atmosphere at 1.9 R, beyond
   the ship's ceiling (1.65 R); a raider's captive is lost on reaching 1.78 R, the bottom of the game's
   mothership (`?cam=classic`: at 1.65 R, ceiling 1.45 R, lost at 1.55 R).
@@ -279,7 +279,7 @@ prototype's SPACE, planetLost, updatePlanetLost; the game: game_ref's BEAMS, SHA
 debris_ref):
 
 * **The beams (6.8 s).** The foes, mines and bullets vanish; the level's motherships warp to
-  stations ahead of the ship (0.7 rad along its heading, 0.35 rad apart across it) and hold
+  stations ahead of the ship (0.7 rad along its heading, 0.35 rad apart across it, four in the width of three) and hold
   there while the music fades out (about 1 s) and 2 s of silence (the game, issue #18: the
   prototype held 1.2 s); then, from 3 s, the battle's music begins and they fire their great beams: four parallel lines each from the lower apex to the terrain
   beneath, 0.012 R about the radial, turning at 2 rad/s, in the land's complementary colour

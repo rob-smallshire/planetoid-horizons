@@ -66,7 +66,7 @@ humans as their sprite, the score counting up with each.
 | 4 | 2 | **Pods**, bursting into **swarmers** when hit. | red |
 | 5 | 3 | Humans **restored**; raiders faster. | green |
 | 6-8 | 3 | More of each; bullets faster. | green |
-| 9 | 3-4 | Humans restored; faster again. | yellow |
+| 9 | 4 | Humans restored; a fourth mothership, more raiders and foes at once; from here a bomber more a level (to 10). | yellow |
 | ... | ... | ... every 4th level: a new colour, the humans restored. | cyan, magenta, ... |
 
 Planetoid restores its humans every 5th level and turns the surface green; here the
@@ -196,7 +196,7 @@ game", "the other enemies in the game" and "the planet lost in the game").
    sine flight, mines in the air (their sprite, collision). *On the BBC: game_ref.foes_frame,
    lay_mine, mines_frame, game.s; sprites 104-106 (three size steps), mines as bullets.*
 9. **Pods and swarmers**: pods' drift, their burst into swarmers, the swarmers' swing. *On the
-   BBC: kill_foe's burst (into free slots: 16 foes at most), the swing; sprites 107-112.*
+   BBC: kill_foe's burst (into free slots: 16 foes at most, 24 from level 9), the swing; sprites 107-112.*
 10. **Baiters**: the lingering timer, their re-aiming chase. *On the BBC: the prototype's
     harrying baiters (launch_baiter, baiter_moves: a flank station, sweeps across the nose,
     at the beam's height); sprites 113-115.*

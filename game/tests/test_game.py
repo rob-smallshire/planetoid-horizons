@@ -27,15 +27,15 @@ def world(quick: bool = False):
 
 
 def test_level_plans():
-    """The prototype's levelPlan: motherships 1, then 2 to level 4, then 3; raiders 8 + 2 a level
-    to 24, shared out; launched over about 150 s; the raiders' speeds from half the
+    """The prototype's levelPlan: motherships 1, then 2 to level 4, 3 to level 8, then 4;
+    raiders 8 + 2 a level, shared out; launched over about 150 s; the raiders' speeds from half the
     prototype's, 0.1 more a level, to 1.2 of it at level 8; from level NPLANS on, the last."""
     rad, w = world()
     ships = [GR.plan_of(w, n).ships for n in range(1, 12)]
-    assert ships == [1, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3]
-    raiders = [sum(GR.plan_of(w, n).left) for n in range(1, 12)]
-    assert raiders == [8, 10, 12, 14, 16, 18, 20, 22, 24, 24, 24]
-    for n in range(1, 12):
+    assert ships == [1, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4]
+    raiders = [sum(GR.plan_of(w, n).left) for n in range(1, 19)]
+    assert raiders == [8 + 2 * k for k in range(16)] + [38, 38]
+    for n in range(1, 18):
         p = GR.plan_of(w, n)
         assert all(k == 0 for k in p.left[p.ships:]) and max(p.left) - min(p.left[:p.ships]) <= 1
         per_ship = max(p.left)
@@ -62,10 +62,10 @@ def test_undefended_levels():
         if not seen or seen[-1][1:] != (g.level, g.phase):
             seen.append((f, g.level, g.phase))
             if g.phase == GR.ATTACK:
-                assert g.present == [1 if m < GR.plan_of(w, g.level).ships else 0 for m in range(3)]
+                assert g.present == [1 if m < GR.plan_of(w, g.level).ships else 0 for m in range(GR.NSHIPS)]
                 assert g.sounds & 1 << GR.SND_WARP and sum(p[6] > 0 for p in g.particles) >= 16
             elif g.phase == GR.DEPART:
-                assert g.present == [0, 0, 0] and g.lost == 8 and g.sounds & 1 << GR.SND_WARP
+                assert g.present == [0, 0, 0, 0] and g.lost == 8 and g.sounds & 1 << GR.SND_WARP
             elif g.phase == GR.TALLY:
                 assert g.men == 16 and g.bonus == 100 and not any(p[6] for p in g.particles)
         if g.level == 2 and g.phase == GR.ATTACK:
@@ -89,8 +89,8 @@ def test_tally_restoration_and_extra_life():
     rad, w = world()
     g = GR.new_game(w)
     GR.start_level(g, w, 4)
-    g.phase, g.left = GR.ATTACK, [0, 0, 0]
-    g.present = [1, 1, 0]
+    g.phase, g.left = GR.ATTACK, [0, 0, 0, 0]
+    g.present = [1, 1, 0, 0]
     for i in range(0, 20, 2):
         g.humans[i] = GR.LOST
     g.humans[1], g.hr[1], g.hdrop[1] = GR.FALLING, g.hr[1] + 500, g.hr[1] + 500
@@ -112,7 +112,7 @@ def test_tally_restoration_and_extra_life():
     assert g.humans == [GR.GROUND] * 24 and g.cargo == -1
     assert g.hd == [tuple(h.d) for h in w.humans] and g.hr == [h.r * 16 for h in w.humans]
     assert dict(GR.palette(g))[GR.TERRAIN] == GR.GREEN_C
-    assert g.phase == GR.ARRIVE and g.left == GR.plan_of(w, 5).left and g.present == [0, 0, 0]
+    assert g.phase == GR.ARRIVE and g.left == GR.plan_of(w, 5).left and g.present == [0, 0, 0, 0]
 
 
 def test_tally_sprites():
@@ -161,8 +161,8 @@ def test_raider_fire_rules():
     the distance over 1.28 s or the level's least speed (0.12 R/s at level 2, 0.03 more a
     level), living 3.2 s; Planetoid's sound."""
     assert GR.plan_of(world()[1], 1).shoot == 0 and GR.plan_of(world()[1], 2).shoot == 1
-    assert [GR.plan_of(world()[1], n).shot_speed for n in (2, 3, 9, 12)] == [
-        round(v * GR.S * GR.FRAME_DT * 16) for v in (0.12, 0.15, 0.33, 0.33)]
+    assert [GR.plan_of(world()[1], n).shot_speed for n in (2, 3, 9, 12, 16, 20)] == [
+        round(v * GR.S * GR.FRAME_DT * 16) for v in (0.12, 0.15, 0.33, 0.42, 0.54, 0.54)]
     assert abs(GR.SHOT_ODDS / 2 ** 32 - 10 / 256 * 50 / 6 * 0.08) < 1e-9
 
     def tries(level, seen=1, ahead=0.3, dead=0, n=4000):
@@ -265,8 +265,8 @@ def foe_setup(level: int, alt: float = 1.3):
     g = GR.new_game(w)
     GR.start_level(g, w, level)
     plan = GR.plan_of(w, level)
-    g.phase, g.present = GR.ATTACK, [1 if m < plan.ships else 0 for m in range(3)]
-    g.left, g.spawn = [1 if m < plan.ships else 0 for m in range(3)], [10 ** 6] * 3
+    g.phase, g.present = GR.ATTACK, [1 if m < plan.ships else 0 for m in range(GR.NSHIPS)]
+    g.left, g.spawn = [1 if m < plan.ships else 0 for m in range(GR.NSHIPS)], [10 ** 6] * GR.NSHIPS
     g.invuln = 0
     return rad, w, g, F.Ship.start(alt=alt)
 
@@ -278,11 +278,11 @@ def angle(a, b) -> float:
 
 
 def test_foe_plans():
-    """Bombers from level 3 (min(5, n - 1)), pods from level 4 (min(3, n - 3)); their speeds
+    """Bombers from level 3 (min(5, n - 1); from level 9 one more a level, to 10), pods from level 4 (min(3, n - 3)); their speeds
     the prototype's (bombers 0.05 rad/s, pods 0.03, swarmers 0.22) scaled as the raiders';
     the sines."""
     rad, w = world()
-    assert [GR.plan_of(w, n).bombers for n in range(1, 11)] == [0, 0, 2, 3, 4, 5, 5, 5, 5, 5]
+    assert [GR.plan_of(w, n).bombers for n in range(1, 16)] == [0, 0, 2, 3, 4, 5, 5, 5, 6, 7, 8, 9, 10, 10, 10]
     assert [GR.plan_of(w, n).pods for n in range(1, 11)] == [0, 0, 0, 1, 2, 3, 3, 3, 3, 3]
     for n in (3, 6, 9):
         p, speed = GR.plan_of(w, n), min(1.2, 0.5 + 0.1 * (n - 1))
@@ -313,7 +313,7 @@ def test_foes_launched_and_holding_the_level():
                 assert lo <= f[8] <= lo + span
         near = lambda f: min(range(len(dirs)), key=lambda m: angle(f[1:4], dirs[m]))
         assert {near(f) for f in g.foes if f[0] == GR.BOMBER} == set(range(len(dirs)))   # from each in turn
-    g.left, g.raiders = [0, 0, 0], [GR.Raider() for _ in range(GR.MAX_RAIDERS)]
+    g.left, g.raiders = [0, 0, 0, 0], [GR.Raider() for _ in range(GR.MAX_RAIDERS)]
     for kind in (GR.BOMBER, GR.POD, GR.SWARMER):
         for f in g.foes:
             f[:] = [0] * GR.FOE_WORDS
@@ -420,10 +420,14 @@ def test_pods_burst_into_swarmers():
     assert colours == {GR.RED, GR.MAGENTA, GR.WHITE}
     for f in g.foes:                                    # the slots nearly full
         f[:] = [0] * GR.FOE_WORDS
-    for _ in range(GR.MAX_FOES - 2):
+    for _ in range(GR.EARLY_FOES - 2):
         GR.launch_foe(g, GR.BOMBER, w.ms_dirs[0])
     GR.kill_foe(g, GR.launch_foe(g, GR.POD, ahead_dir(s, 0.4)))
-    assert sum(f[0] == GR.SWARMER for f in g.foes) == 2 and all(f[0] for f in g.foes)
+    assert sum(f[0] == GR.SWARMER for f in g.foes) == 2
+    assert all(f[0] for f in g.foes[:GR.EARLY_FOES]) and not any(f[0] for f in g.foes[GR.EARLY_FOES:])
+    g.level = GR.BUSY_FROM                              # (every slot from BUSY_FROM)
+    assert GR.launch_foe(g, GR.BOMBER, w.ms_dirs[0]) == GR.EARLY_FOES
+    g.level = 4
     for f in g.foes:                                    # rammed
         f[:] = [0] * GR.FOE_WORDS
     GR.launch_foe(g, GR.POD, ahead_dir(s, 0.0), s.alt)
@@ -947,7 +951,7 @@ def scenario_restore(rad, w):
     g = GR.new_game(w)
     s = F.Ship.start(alt=1.2)
     GR.start_level(g, w, 4)
-    g.phase, g.left, g.present = GR.ATTACK, [0, 0, 0], [1, 1, 0]
+    g.phase, g.left, g.present = GR.ATTACK, [0, 0, 0, 0], [1, 1, 0, 0]
     for i in range(0, 20, 2):
         g.humans[i] = GR.LOST
     g.humans[1], g.hr[1], g.hdrop[1] = GR.FALLING, g.hr[1] + 500, g.hr[1] + 500
@@ -982,6 +986,58 @@ def scenario_planet_lost(rad, w):
 scenario_planet_lost.quick = True
 scenario_planet_lost.frames = 900
 scenario_planet_lost.seen = lambda f: [1] * GR.NSEEN
+
+
+def scenario_late(rad, w):
+    """Level 14, everything seen: four motherships, more than EARLY_RAIDERS raiders about and, a pod
+    on the beam shot, more than EARLY_FOES foes; the ship hovers, then flies the demo route."""
+    from phgame import flight_ref as F
+    from phgame.live import demo_keys
+    g = GR.new_game(w)
+    GR.start_level(g, w, 14)
+    s = F.Ship.start(alt=1.3)
+    g.invuln = 100000
+    GR.launch_foe(g, GR.POD, *on_beam(s, 0.3))
+    return g, s, lambda f: GR.KEY_FIRE if f < 20 else demo_keys(2 * f) if f > 300 else 0
+
+
+scenario_late.seen = lambda f: [1] * GR.NSEEN
+scenario_late.frames = 1200
+
+
+def test_late_levels_fill_the_slots():
+    """From BUSY_FROM up to MAX_RAIDERS raiders and MAX_FOES foes are about (scenario_late); before
+    it, at most EARLY_RAIDERS and EARLY_FOES, however many are left to launch."""
+    rad, w = world()
+    g, s, keys = scenario_late(rad, w)
+    raiders = foes = 0
+    for f in range(scenario_late.frames):
+        GR.game_frame(g, w, s, w.radius(s_dir(s)), keys(f) & GR.KEY_FIRE)
+        raiders, foes = max(raiders, GR.alive(g)), max(foes, sum(x[0] != 0 for x in g.foes))
+    assert GR.EARLY_RAIDERS < raiders <= GR.MAX_RAIDERS and foes > GR.EARLY_FOES, (raiders, foes)
+    assert g.level != 14 or sum(g.present) == 4
+    g = GR.new_game(w)
+    GR.start_level(g, w, 8)
+    for _ in range(1500):
+        GR.game_frame(g, w)
+        assert GR.alive(g) <= GR.EARLY_RAIDERS
+
+
+def s_dir(s):
+    from phgame import flight_ref as F
+    return F.hi(s.u)
+
+
+def scenario_four_lost(rad, w):
+    """scenario_planet_lost at level 9: four motherships' beams, stations and escorts."""
+    g, s, keys = scenario_planet_lost(rad, w)
+    GR.start_level(g, w, 9)
+    return g, s, keys
+
+
+scenario_four_lost.quick = True
+scenario_four_lost.frames = 700
+scenario_four_lost.seen = lambda f: [1] * GR.NSEEN
 
 
 def scenario_one_left(rad, w):
@@ -1032,7 +1088,7 @@ def battle_setup(w, left=(2, 1, 0)):
     for i in range(GR.NHUMANS):
         g.humans[i] = GR.LOST
     g.phase, g.phase_t, g.gone, g.debris = GR.SPACE, 0, 1, 200
-    g.present, g.hp, g.left, g.spawn = [1, 1, 0], [GR.SPACE_HP, GR.SPACE_HP, 0], list(left), [20, 60, 0]
+    g.present, g.hp, g.left, g.spawn = [1, 1, 0, 0], [GR.SPACE_HP, GR.SPACE_HP, 0, 0], [*left, 0], [20, 60, 0, 0]
     s = F.Ship.start(alt=1.818)
     s.space = 1
     u = [c / (1 << 28) for c in s.u]
@@ -1084,7 +1140,7 @@ def scenario_ram(rad, w):
     import math
     from phgame import flight_ref as F
     g, s = battle_setup(w, left=(0, 0, 0))
-    g.present = [1, 0, 0]
+    g.present = [1, 0, 0, 0]
     d = [c / (1 << 14) for c in g.ms_d[0]]
     n = math.sqrt(sum(c * c for c in d))
     d = [c / n for c in d]
@@ -1111,7 +1167,7 @@ def sweep_setup(w, up: float = 0.0):
     0.3 R beside its centre, ``up`` R above its height, vulnerable."""
     import math
     g, s = battle_setup(w, left=(0, 0, 0))
-    g.present, g.invuln = [1, 0, 0], 0
+    g.present, g.invuln = [1, 0, 0, 0], 0
     g.sweep[0][0] = 40
     c = [x / GR.S for x in g.ms_centre[0]]
     n = math.sqrt(sum(x * x for x in c))
@@ -1157,8 +1213,8 @@ scenario_battle.frames = 700
 
 
 def wrecks_setup(w):
-    """battle_setup with all three motherships on the ship's beam (0.20, 0.30 and 0.46 R along it),
-    one hit each from destruction, two escorts about: three wrecks at once as the laser is held."""
+    """battle_setup with all four motherships on the ship's beam (0.20, 0.30, 0.38 and 0.46 R along it),
+    one hit each from destruction, two escorts about: four wrecks at once as the laser is held."""
     import math
     from phgame import flight_ref as F
     g, s = battle_setup(w, left=(0, 0, 0))
@@ -1169,22 +1225,25 @@ def wrecks_setup(w):
     p = [a * uc + 0.2 * (cs * hc - sn * uc) for uc, hc in zip(u, h)]
     n = math.sqrt(sum(c * c for c in p))
     GR.place_ship(g, 2, tuple(round(c / n * (1 << 14)) for c in p))
-    g.present, g.hp = [1, 1, 1], [1, 1, 1]
+    p = [a * uc + 0.38 * (cs * hc - sn * uc) for uc, hc in zip(u, h)]
+    n = math.sqrt(sum(c * c for c in p))
+    GR.place_ship(g, 3, tuple(round(c / n * (1 << 14)) for c in p))
+    g.present, g.hp = [1] * 4, [1] * 4
     for k in (0, 3):
         r = g.raiders[k]
         r.state, r.d, r.alt, r.ground = GR.ESCORT, ahead_dir(s, 0.15, 0.1 * (k - 1)), s.alt, GR.GONE_GROUND * 16
-        r.wander, r.target = (k * 9000, 300, 1800), 0
+        r.wander, r.target = (0, 300, 1800), 0
     g.shots[0][:] = [16 * c for c in GR.ship_point(s)] + [0, 0, 0, 30]
     return g, s
 
 
 def scenario_wrecks(rad, w):
-    """Three motherships destroyed within a few frames (wrecks_setup): three wrecks breaking up at
+    """Four motherships destroyed within a few frames (wrecks_setup): four wrecks breaking up at
     once, the escorts blown up, their bullet gone; the wreck watched, then the tally (a clean slate)
     and level 3 on a new planetoid."""
     g, s = wrecks_setup(w)
     g.invuln = 1000
-    return g, s, lambda f: GR.KEY_FIRE if f < 12 else 0
+    return g, s, lambda f: GR.KEY_FIRE if f < 16 else 0
 
 
 scenario_wrecks.frames = 160
@@ -1199,7 +1258,7 @@ def clean_setup(rad, w):
     g = GR.new_game(w)
     GR.start_level(g, w, 2)
     s = F.Ship.start(alt=1.25)
-    g.phase, g.phase_t, g.left, g.present = GR.DEPART, GR.WARP_FRAMES - 3, [0, 0, 0], [0, 0, 0]
+    g.phase, g.phase_t, g.left, g.present = GR.DEPART, GR.WARP_FRAMES - 3, [0, 0, 0, 0], [0, 0, 0, 0]
     g.humans[0], g.hdrop[0], g.hv[0] = GR.FALLING, g.hr[0] + round(0.5 * GR.A16), 40
     g.hr[0] = g.hdrop[0]
     g.humans[1], g.cargo = GR.CARGO, 1
@@ -1237,7 +1296,7 @@ def respawn_setup(rad, w):
     GR.start_level(g, w, 4)
     s = F.Ship.start(alt=1.25)
     s.speed, s.bank, s.climb = 20000, 3000, 400
-    g.phase, g.present, g.left = GR.ATTACK, [1, 1, 0], [3, 3, 0]
+    g.phase, g.present, g.left = GR.ATTACK, [1, 1, 0, 0], [3, 3, 0, 0]
     g.dead, g.invuln = 1, 0
     g.humans[0], g.hdrop[0], g.hv[0] = GR.FALLING, g.hr[0] + round(0.3 * GR.A16), 20
     g.hr[0] = g.hdrop[0]
@@ -1272,18 +1331,18 @@ def test_motherships_drift():
     where it is (its dock, centre and octahedron with it); back at their stations next level."""
     from phgame import flight_ref as F
     from phgame import motherships_ref as MS
-    rad, w, g, s = foe_setup(5)
+    rad, w, g, s = foe_setup(9)
     frames = 600
     for _ in range(frames):
         GR.game_frame(g, w, s, w.radius(F.hi(s.u)), 0)
     assert g.phase == GR.ATTACK
-    for m in range(3):
+    for m in range(GR.NSHIPS):
         moved = angle(g.ms_d[m], w.ms_dirs[m])
         assert abs(moved - 0.015 * frames * GR.FRAME_DT) < 0.03, (m, moved)   # (rounding: 2% short)
         assert g.ms_d[m][2] > w.ms_dirs[m][2]                       # (north)
         ms = MS.build_int(g.ms_d[m])
         assert g.ms_geom[m] == MS.geom_words(ms) and g.ms_dock[m] == tuple(ms.verts[1])
-    GR.start_level(g, w, 6)
+    GR.start_level(g, w, 10)
     assert g.ms_d == [tuple(d) for d in w.ms_dirs] and g.ms_h == [tuple(h) for h in w.ms_heads]
 
 
@@ -1457,9 +1516,9 @@ def test_a_clean_slate_between_levels():
         assert g.cargo == -1 and all(r.state == GR.FREE for r in g.raiders)
         assert not any(f[0] for f in g.foes) and not any(b[6] for b in g.shots) and not any(m[3] for m in g.mines)
         assert not any(b[9] for b in g.beams) and not any(p[6] for p in g.particles)
-        assert not any(p[4] for p in g.popups) and not g.debris and g.wreck == [0, 0, 0]
+        assert not any(p[4] for p in g.popups) and not g.debris and g.wreck == [0, 0, 0, 0]
         assert all(sg == [0] * GR.WRECK_WORDS for sg in g.wsegs) and g.seen == [0] * GR.NSEEN
-        assert g.hp == g.flash == g.white == [0, 0, 0] and g.cool == 0
+        assert g.hp == g.flash == g.white == [0, 0, 0, 0] and g.cool == 0
         assert not any(st in (GR.FALLING, GR.CARRIED, GR.TRACTOR, GR.CARGO) for st in g.humans)
 
     def play(g, s, frames, keys=lambda f: 0, until=None):
@@ -1493,7 +1552,7 @@ def test_a_clean_slate_between_levels():
     # a victory in space: escorts, a bullet, wrecks breaking up, the ship dying
     g, s = wrecks_setup(w)
     g.invuln = 1000
-    play(g, s, 12, keys=lambda f: GR.KEY_FIRE)
+    play(g, s, 16, keys=lambda f: GR.KEY_FIRE)
     assert g.phase == GR.WON and all(g.wreck) and g.debris
     g.dead = 20
     play(g, s, 60, until=lambda before, g: g.phase == GR.TALLY)
@@ -1571,7 +1630,7 @@ def test_scenarios(scenario):
         seen |= {("sweep", f[13] != 0) for f in g.foes if f[0] == GR.BAITER}
         if any(m0[3] > 1 and m1[3] == 0 for m0, m1 in zip(mines, g.mines)):
             seen.add(("mine hit",))
-        seen |= {("ms hit", m, g.hp[m]) for m in range(3) if g.hp[m] < hp[m]}
+        seen |= {("ms hit", m, g.hp[m]) for m in range(GR.NSHIPS) if g.hp[m] < hp[m]}
         seen |= {("escort", r.state == GR.ESCORT) for r in g.raiders if r.state != GR.FREE}
         seen |= {("white", any(g.white)), ("wrecks", sum(1 for k in g.wreck if k))}
         seen |= {("clunk", bool(g.sounds & 1 << GR.SND_CLUNK))}
@@ -1622,7 +1681,7 @@ def test_scenarios(scenario):
         assert not s.space and ("white", True) in seen
         assert dict(GR.palette(g))[GR.TERRAIN] == GR.GREEN_C
     elif scenario is scenario_wrecks:
-        assert {("level", 2, GR.WON), ("level", 2, GR.TALLY), ("level", 3, GR.ATTACK), ("wrecks", 3),
+        assert {("level", 2, GR.WON), ("level", 2, GR.TALLY), ("level", 3, GR.ATTACK), ("wrecks", 4),
                 ("cleared",)} <= seen, seen
         assert g.shift == 1 and not g.gone
     elif scenario is scenario_sweep:
@@ -1656,7 +1715,7 @@ def test_scenarios(scenario):
 @pytest.mark.skipif(not os.environ.get("BEEBIUM_AES_SERVER"), reason="BEEBIUM_AES_SERVER not set")
 @pytest.mark.parametrize("scenario", [None, scenario_play, scenario_collide, scenario_rescue, scenario_shoot,
                                       scenario_levels, scenario_restore, scenario_fire, scenario_flak,
-                                      scenario_bombers, scenario_pods, scenario_baiters, scenario_planet_lost,
+                                      scenario_late, scenario_four_lost, scenario_bombers, scenario_pods, scenario_baiters, scenario_planet_lost,
                                       scenario_battle, scenario_wrecks, scenario_clean, scenario_hull,
                                       scenario_smart, scenario_crash, scenario_one_left, scenario_skip_level, scenario_ram, scenario_respawn, scenario_sweep])
 def test_arm_matches_the_reference(tmp_path, capsys, scenario):

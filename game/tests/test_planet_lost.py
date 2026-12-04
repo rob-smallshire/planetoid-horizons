@@ -47,7 +47,7 @@ def lost_at_attack(level: int = 2, quick: bool = True, alt: float = 1.25):
     GR.start_level(g, w, level)
     s = F.Ship.start(alt=alt)
     g.phase = GR.ATTACK
-    g.present = [1 if m < GR.plan_of(w, level).ships else 0 for m in range(3)]
+    g.present = [1 if m < GR.plan_of(w, level).ships else 0 for m in range(GR.NSHIPS)]
     g.foes[3][:] = [GR.BOMBER, *F.hi(s.u), *F.hi(s.h), s.alt, s.alt] + [0] * (GR.FOE_WORDS - 9)
     g.mines[0][:] = [*GR.ship_point(s), 9]
     g.shots[1][:] = [16 * c for c in GR.ship_point(s)] + [0, 0, 0, 9]
@@ -139,7 +139,7 @@ def test_the_beams():
     assert g.phase == GR.SHATTER and g.gone and g.debris == 1 and s.space and g.sounds & 1 << GR.SND_SHIP
     assert GR.terrain_at(g, w, F.hi(s.u)) == GR.GONE_GROUND and not GR.inside(g, w, (0, 0, 0))
     run(rad, w, g, s, GR.SHATTER_FRAMES)
-    assert g.phase == GR.SPACE and g.hp == [GR.SPACE_HP, GR.SPACE_HP, 0] and g.debris == GR.SHATTER_FRAMES + 1
+    assert g.phase == GR.SPACE and g.hp == [GR.SPACE_HP, GR.SPACE_HP, 0, 0] and g.debris == GR.SHATTER_FRAMES + 1
     assert g.spawn[:2] == [150, 194]
 
 
@@ -159,7 +159,8 @@ def prototype_vantage(s, ms):
     return eye, unit([m * F.VANTAGE_LOOK / GR.S - e for m, e in zip(M, eye)]), ed
 
 
-def test_the_vantage():
+@pytest.mark.parametrize("level", [5, 9])
+def test_the_vantage(level):
     """The planetoid's destruction watched from a vantage (the prototype's, replacing the tilt up):
     through the beams and the break-up the camera eases out (its weight towards 1, time constant
     0.6 s, through a smoothstep) to a point above the motherships' height, back past the ship from
@@ -167,16 +168,16 @@ def test_the_vantage():
     hundredth of an R; every mothership drawn there, unhidden (the eye above them), the surface in
     view, no HUD, the frame within its 254 lines; then back to the ship's camera exactly, in the
     battle."""
-    rad, w, g, s = lost_at_attack(level=5)
+    rad, w, g, s = lost_at_attack(level=level)
     for i in range(GR.NHUMANS):
         g.humans[i] = GR.LOST
     run(rad, w, g, s, 1)
-    assert sum(g.present) == 3
+    assert sum(g.present) == GR.plan_of(w, level).ships
     g2 = geometry()
     ks = []
     run(rad, w, g, s, GR.BEAM_FRAMES - 4, each=lambda f, ground: ks.append(F.vantage_k(s)))
     assert ks == sorted(ks) and ks[-1] > (1 << 14) - 4 and ks[0] < 2500    # (two frames in)
-    ms = [[c / (1 << 14) for c in g.ms_d[m]] for m in range(3) if g.present[m]]
+    ms = [[c / (1 << 14) for c in g.ms_d[m]] for m in range(GR.NSHIPS) if g.present[m]]
     pose = F.camera_pose(s)
     eye, fwd, ed = prototype_vantage(s, ms)
     assert math.dist([c / GR.S for c in pose["eye"]], eye) < 0.01
@@ -187,14 +188,15 @@ def test_the_vantage():
     assert abs(math.hypot(*pose["eye"]) / GR.S - 2.4) < 0.01 and MS.above(pose["eye"])
     ground = radius(rad, F.hi(s.u))
     ships = [MS.from_geom(x) for x in g.ms_geom]
-    for m in range(3):                                                 # every mothership in view
-        y, gr, _ = MS.frame_lines(g2, pose, ships, [0] * 160, [int(k == m) for k in range(3)])
+    for m in GR.present_ships(g):                                      # every mothership in view
+        y, gr, _ = MS.frame_lines(g2, pose, ships, [0] * 160, [int(k == m) for k in range(GR.NSHIPS)])
         assert len(y) + len(gr) >= 8, m
     lines = OR.frame_lines(g2, rad, pose, ships, g, s, ground, cap=None, segs=segments())
     from phgame.render_ref import render_frame
     assert len(render_frame(g2, pose)) > 80 and F.vantage_hides_hud(s)
     assert len(lines) <= 254 and lines[-len(OR.tail_lines(g)):] == OR.tail_lines(g)
-    assert (255, HUD.BLUE, 0, 0) not in lines                          # (no HUD)
+    if level == 5:                                                     # (level 9's beams are blue)
+        assert (255, HUD.BLUE, 0, 0) not in lines                      # (no HUD)
     run(rad, w, g, s, 4 + GR.SHATTER_FRAMES)                           # the battle: back
     assert g.phase == GR.SPACE
     run(rad, w, g, s, 100)
@@ -324,7 +326,7 @@ def test_escorts_swarm():
     rad, w, g, s = lost_at_attack(level=1)
     for i in range(GR.NHUMANS):
         g.humans[i] = GR.LOST
-    g.left = [6, 0, 0]
+    g.left = [6, 0, 0, 0]
     run(rad, w, g, s, 1 + GR.BEAM_FRAMES + GR.SHATTER_FRAMES + 1)
     assert g.phase == GR.SPACE and GR.alive(g) == 0
     launches, offs, shots = [], [], 0
@@ -361,7 +363,7 @@ def test_hit_flashes():
         if g.phase == GR.SPACE:
             frames.append((g.frame, list(g.white), list(g.hp)))
         else:
-            assert g.white == [0, 0, 0]
+            assert g.white == [0, 0, 0, 0]
     run(rad, w, g, s, 120, keys=lambda f: GR.KEY_FIRE, each=each)
     hit = {(m, f) for (f, _, hp), (_, _, hp0) in zip(frames[1:], frames) for m in (0, 1) if hp[m] < hp0[m]}
     seen = set()
@@ -381,11 +383,11 @@ def test_hit_flashes():
     ships = [MS.from_geom(wd) for wd in g.ms_geom]
     sky = [4095] * 160
     y0, gr0, w0 = MS.frame_lines(g2, pose, ships, sky, g.present)
-    y1, gr1, w1 = MS.frame_lines(g2, pose, ships, sky, g.present, [1, 0, 0])
-    alone_y, alone_g, _ = MS.frame_lines(g2, pose, ships, sky, [1, 0, 0])
+    y1, gr1, w1 = MS.frame_lines(g2, pose, ships, sky, g.present, [1, 0, 0, 0])
+    alone_y, alone_g, _ = MS.frame_lines(g2, pose, ships, sky, [1, 0, 0, 0])
     assert not w0 and w1 and len(w1) == len(alone_y) + len(alone_g)
     assert len(y1) + len(gr1) + len(w1) == len(y0) + len(gr0)
-    g.white = [1, 0, 0]
+    g.white = [1, 0, 0, 0]
     lines = OR.frame_lines(g2, rad, pose, ships, g, s, F.GONE_GROUND, cap=None)
     k = lines.index((MS.MARKER, MS.WHITE, 0, 0))
     assert lines[k + 1:k + 1 + len(w1)] == w1 and lines.index((MS.MARKER, MS.GREEN, 0, 0)) < k
@@ -402,7 +404,7 @@ def test_weak_spots_found_by_ear():
     for kind in ("weak", "hull"):
         if kind == "weak":
             g, s = battle_setup(w, left=(0, 0, 0))
-            g.present = [1, 0, 0]
+            g.present = [1, 0, 0, 0]
         else:
             g, s = hull_setup(w)
         g.invuln = 1000
@@ -423,13 +425,13 @@ def test_weak_spots_found_by_ear():
         else:
             assert sounds & 1 << GR.SND_CLUNK and not sounds & (1 << GR.SND_HIT | 1 << GR.SND_EXPLODE)
             assert n == 4 and colours == {GR.BLUE, GR.WHITE}
-            assert hp1 == hp and flash == [0, 0, 0] and g.hp == hp and g.white == [0, 0, 0]
+            assert hp1 == hp and flash == [0, 0, 0, 0] and g.hp == hp and g.white == [0, 0, 0, 0]
             assert abs(beam[6] - 0.30 * GR.S) < 0.02 * GR.S        # (stopped at the hull)
             assert sum(1 for e in events if e[0] & 1 << GR.SND_CLUNK) == 1
             assert (OR.SOUND, GR.SND_CLUNK, 0, 0) in OR.sound_lines(GR.Game(rng=1, sounds=sounds))
     # beside it: the beam runs its full length, nothing hit
     g, s = hull_setup(w)
-    g.present = [0, 1, 0]
+    g.present = [0, 1, 0, 0]
     g.invuln = 1000
     beams = []
     run(rad, w, g, s, 6, keys=lambda f: GR.KEY_FIRE if f == 0 else 0,
@@ -446,8 +448,8 @@ def test_victory_hyperspaces_home():
     the debris gone."""
     rad, w = world()
     g, s = battle_setup(w)
-    g.hp = [1, 1, 0]
-    g.left = [0, 0, 0]
+    g.hp = [1, 1, 0, 0]
+    g.left = [0, 0, 0, 0]
     s.speed, s.bank, s.climb, s.cam_climb, s.aim, s.vantage = 9000, 3000, 200, 50, 4000, 7
     events, arrived, won = [], [], []
 
@@ -466,7 +468,7 @@ def test_victory_hyperspaces_home():
     assert g.level == 3 and g.shift == 1 and not g.gone and not g.debris
     assert g.score == 2 * GR.SCORE_MOTHERSHIP and g.men == 0
     assert g.humans == [GR.GROUND] * GR.NHUMANS and g.ms_d == [tuple(d) for d in w.ms_dirs]
-    assert g.invuln == GR.INVULN_FRAMES and g.flash == [0, 0, 0] and g.white == [0, 0, 0]
+    assert g.invuln == GR.INVULN_FRAMES and g.flash == [0, 0, 0, 0] and g.white == [0, 0, 0, 0]
     assert dict(GR.palette(g))[GR.TERRAIN] == GR.GREEN_C
     assert GR.land_colour(5, g.shift) == GR.YELLOW
     tally = [e for e in events if e[0] == GR.TALLY]
@@ -488,16 +490,16 @@ def test_the_wreck_and_won():
     first, at_won = {}, []
 
     def each(f, ground):
-        for m in range(3):
+        for m in range(GR.NSHIPS):
             if g.wreck[m] and m not in first:
                 first[m] = (f, [list(sg) for sg in g.wsegs[12 * m:12 * m + 12]])
         if g.phase == GR.WON and not at_won:
             at_won.append((f, [list(p) for p in g.particles], g.score))
     score0 = g.score
-    run(rad, w, g, s, 12, keys=lambda f: GR.KEY_FIRE, each=each)
-    assert sorted(first) == [0, 1, 2] and g.phase == GR.WON and all(g.wreck)
+    run(rad, w, g, s, 16, keys=lambda f: GR.KEY_FIRE, each=each)
+    assert sorted(first) == [0, 1, 2, 3] and g.phase == GR.WON and all(g.wreck)
     won_f, particles, score = at_won[0]
-    assert score == score0 + 3 * GR.SCORE_MOTHERSHIP                 # (the escorts: none)
+    assert score == score0 + 4 * GR.SCORE_MOTHERSHIP                 # (the escorts: none)
     assert any(p[6] and p[7] == GR.GREEN_C for p in particles)       # (their bursts)
     for m, (f, segs) in first.items():
         assert g.wreck[m] >= 2
@@ -536,16 +538,16 @@ def test_the_wreck_and_won():
         ages.append(list(g.wreck))
         if g.phase == GR.WON:
             assert s.space and g.gone and g.debris and F.SPACE_FLOOR <= s.alt <= F.SPACE_TOP
-            assert OR.text_sprites(g, s, 0) == [] and g.white == [0, 0, 0]
+            assert OR.text_sprites(g, s, 0) == [] and g.white == [0, 0, 0, 0]
             assert not any(c == HUD.RED for c, _ in HUD.hud_items(g, s, GR.GONE_GROUND))   # (no PLANET LOST)
     run(rad, w, g, s, 60, keys=lambda f: F.KEY_UP if f % 20 < 5 else 0, each=watch)
-    assert phases.count(GR.WON) + 12 - won_f == GR.WON_FRAMES and phases[phases.count(GR.WON)] == GR.TALLY
-    assert all(a[m] <= GR.WRECK_FRAMES for a in ages for m in range(3))
+    assert phases.count(GR.WON) + 16 - won_f == GR.WON_FRAMES and phases[phases.count(GR.WON)] == GR.TALLY
+    assert all(a[m] <= GR.WRECK_FRAMES for a in ages for m in range(GR.NSHIPS))
     k = phases.index(GR.TALLY)
-    assert all(a == [0, 0, 0] for a in ages[k:])
+    assert all(a == [0, 0, 0, 0] for a in ages[k:])
     # a wreck alone: drawn for 3.5 s (43 frames: its age 1 to 43), its middles flying out
     g, s = wrecks_setup(w)
-    g.present = [1, 1, 0]
+    g.present = [1, 1, 0, 0]
     GR.wreck_mothership(g, 2)
     ages, dists = [], []
     c = g.ms_geom[2][50:53]
@@ -564,10 +566,10 @@ def test_the_quick_key():
     hides the HUD, as ever."""
     for quick in (True, False):
         rad, w, g, s = lost_at_attack(quick=quick)
-        g.left = [1, 0, 0]
+        g.left = [1, 0, 0, 0]
         run(rad, w, g, s, 3, keys=lambda f: GR.KEY_BOTH | GR.KEY_HUD if f else 0)
         if quick:
-            assert g.phase == GR.BEAMS and g.hud == 1 and g.left == [4, 4, 0]
+            assert g.phase == GR.BEAMS and g.hud == 1 and g.left == [4, 4, 0, 0]
         else:
             assert g.phase == GR.ATTACK and g.hud == 0
 
@@ -600,14 +602,14 @@ def phases(every: int = 4):
         if f % every == 0 and g.phase != GR.TALLY:      # (the tally's frame: test_live's)
             out.append((pose, F.ship_from_words(F.block_words(s)), ground, GR.game_from_words(GR.block_words(g))))
     from test_game import wrecks_setup
-    g, s = wrecks_setup(w)                              # three wrecks at once, every frame of them
+    g, s = wrecks_setup(w)                              # four wrecks at once, every frame of them
     g.invuln = 1000
     for f in range(56):
         if GR.ship_flies(g):
             for _ in range(2):
-                ground = F.tick(s, GR.KEY_FIRE if f < 12 else F.KEY_UP, lambda d: radius(rad, d))
+                ground = F.tick(s, GR.KEY_FIRE if f < 16 else F.KEY_UP, lambda d: radius(rad, d))
         pose = F.camera_pose(s)
-        GR.game_frame(g, w, s, ground, GR.KEY_FIRE if f < 12 else 0)
+        GR.game_frame(g, w, s, ground, GR.KEY_FIRE if f < 16 else 0)
         if g.phase != GR.TALLY:
             out.append((pose, F.ship_from_words(F.block_words(s)), ground, GR.game_from_words(GR.block_words(g))))
     return rad, w, out
@@ -730,11 +732,11 @@ def test_arm_matches_the_reference(tmp_path, capsys):
             seen["debris"] = seen.get("debris", 0) + debris
             seen["beams"] = seen.get("beams", 0) + len(DR.beam_lines(g, pose, game)[1])
             seen["texts"] = seen.get("texts", 0) + len(OR.text_sprites(game, s, 0))
-            seen["white"] = seen.get("white", 0) + any(game.white[m] and game.present[m] for m in range(3))
+            seen["white"] = seen.get("white", 0) + any(game.white[m] and game.present[m] for m in range(GR.NSHIPS))
             wy, wg = DR.wreck_lines(g, pose, game)
             seen["wreck"] = seen.get("wreck", 0) + len(wy) + len(wg)
             if all(game.wreck):
-                seen["wrecks3"] = seen.get("wrecks3", 0) + 1
+                seen["wrecks4"] = seen.get("wrecks4", 0) + 1
                 worst_wreck = max(worst_wreck, tm.ticks)
             worst_debris = max(worst_debris, td.ticks)
             if os.environ.get("PH_TIMES"):
@@ -744,9 +746,9 @@ def test_arm_matches_the_reference(tmp_path, capsys):
     with capsys.disabled():
         print(f"\nthe planet lost on the ARM: {len(frames)} frames {seen}; the debris and palette at most "
               f"{worst_debris * 50e-6:.2f} ms, the objects {worst * 50e-6:.2f} ms, the motherships, "
-              f"their wrecks and beams with three wrecks {worst_wreck * 50e-6:.2f} ms; the terrain from the "
+              f"their wrecks and beams with four wrecks {worst_wreck * 50e-6:.2f} ms; the terrain from the "
               f"vantage {worst_vantage * 50e-6:.2f} ms, its frames' lines at most {most_lines}")
     assert worst_vantage and most_lines <= 254
-    assert seen["wreck"] > 100 and seen["wrecks3"] > 10
+    assert seen["wreck"] > 100 and seen["wrecks4"] > 10
     assert seen["debris"] > 100 and seen["beams"] > 20 and seen["texts"] > 5 and seen["white"] > 5
     assert all(seen.get((p, gone), 0) for p, gone in ((GR.BEAMS, 0), (GR.SHATTER, 1), (GR.SPACE, 1)))

@@ -2,6 +2,21 @@
 
 A log of decisions taken, newest first, with the evidence behind them.
 
+## 2026-12-04: the levels keep getting harder past 9
+
+* **The user's direction**: a fourth mothership, the ramp of raiders continued, more bombers;
+  frame time matters little this far in, and a mothership's break-up is transient. Level 9 was the
+  last with its own plan; now level 16 is (NPLANS).
+* **From level 9**: four motherships; raiders 2 more a level (24 to 38); bullets 0.03 R/s faster a
+  level (0.33 to 0.54); a bomber more a level (6, to 10 from level 13). Levels 1-8 are as they were.
+* **More at once** (BUSY_FROM): simulated undefended with six raiders about at most, 36 raiders
+  were at that limit 81% of the time, so more would only make a level longer. From level 9 up to 8
+  are about, and 24 foes rather than 16, so that the bombers don't crowd out the pods' swarmers.
+  Mines stay at most 3.
+* **The fourth station** is opposite the sum of the prototype's three, which are all to one side of
+  the planetoid. In the geometry's data, not the prototype's (labs cli._game_starts).
+* **Frame time**: the game frame at most 17.0 ms (level 14); four wrecks at once 14.8 ms.
+
 ## 2026-11-28: a third attract screen, the enemies
 
 * **Issue #13** (phgame.enemies, host/session.asm show_enemies): between the Hall of Fame and the

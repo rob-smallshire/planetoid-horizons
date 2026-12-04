@@ -2711,7 +2711,11 @@ lf_attack:
         str     r0, [r1, r9, lsl #2]
         bgt     3f
         bl      alive
-        cmp     r0, #MAX_RAIDERS
+        ldr     r1, [r12, #G_LEVEL]     @ (fewer about before BUSY_FROM)
+        cmp     r1, #BUSY_FROM
+        movlt   r1, #EARLY_RAIDERS
+        movge   r1, #MAX_RAIDERS
+        cmp     r0, r1
         bhs     3f
         mov     r0, r9
         bl      spawn
@@ -4042,13 +4046,17 @@ random_tangent:
 launch_foe:
         stmfd   r13!, {r9, r10, r14}
         add     r9, r12, #G_FOES
+        ldr     r5, [r12, #G_LEVEL]     @ (fewer slots before BUSY_FROM)
+        cmp     r5, #BUSY_FROM
+        movlt   r5, #EARLY_FOES
+        movge   r5, #MAX_FOES
         mov     r3, #0
 1:      ldr     r4, [r9, #F_KIND]
         cmp     r4, #0
         beq     2f
         add     r9, r9, #FOE_BYTES
         add     r3, r3, #1
-        cmp     r3, #MAX_FOES
+        cmp     r3, r5
         blo     1b
         mvn     r0, #0
         ldmfd   r13!, {r9, r10, pc}
@@ -4577,9 +4585,8 @@ plm_loop:
         bl      ship_axes               @ tv: h, side, u
         ldr     r1, =pl                 @ the spread: g_spread[n][i]
         ldr     r0, [r1, #PL_N]
-        add     r0, r0, r0, lsl #1
         ldr     r2, [r1, #PL_I]
-        add     r0, r0, r2
+        add     r0, r2, r0, lsl #2
         ldr     r2, =g_spread
         ldr     r8, [r2, r0, lsl #2]
         ldr     r10, =tv
@@ -4940,18 +4947,23 @@ twist_geom:
         ldmfd   r13!, {pc}
         .ltorg
 
-@ The mothership G_FRAME3 (if there is one, and present) a drift's step along
+@ Each mothership m, m modulo GROUND_EVERY = G_FRAME3, present: a drift's step along
 @ its great circle (g_drift; as a foe, along_foe), rebuilt there (ms_build):
 @ game_ref.drift (issue #11). Corrupts R0-R10.
 ms_drift:
         stmfd   r13!, {r14}
         ldr     r0, [r12, #G_FRAME3]
-        cmp     r0, #NSHIPS
+1:      cmp     r0, #NSHIPS
         ldmhsfd r13!, {pc}
+        bl      ms_drift_one
+        add     r0, r0, #GROUND_EVERY
+        b       1b
+ms_drift_one:                           @ R0 = the mothership (kept)
+        stmfd   r13!, {r0, r14}
         add     r1, r12, #G_PRESENT
         ldr     r1, [r1, r0, lsl #2]
         cmp     r1, #0
-        ldmeqfd r13!, {pc}
+        ldmeqfd r13!, {r0, pc}
         ldr     r9, =dv                 @ as a foe: its direction, then its heading
         mov     r1, #SHIP_BYTES
         qmul    r1, r1, r0, r2, r3
@@ -4968,17 +4980,17 @@ ms_drift:
         stmia   r5, {r2, r3, r4}
         ldr     r0, =g_drift
         bl      along_foe
-        ldr     r0, [r12, #G_FRAME3]    @ its heading kept
+        ldr     r0, [r13]               @ its heading kept
         add     r1, r12, #G_MSH
         add     r1, r1, r0, lsl #3
         add     r1, r1, r0, lsl #2
         add     r5, r9, #F_H
         ldmia   r5, {r2, r3, r4}
         stmia   r1, {r2, r3, r4}
-        ldr     r0, [r12, #G_FRAME3]    @ rebuilt there
+        ldr     r0, [r13]               @ rebuilt there
         add     r1, r9, #F_D
         bl      ms_build
-        ldmfd   r13!, {pc}
+        ldmfd   r13!, {r0, pc}
         .ltorg
 
 @ R0 = a mothership, R1 -> a direction (1.14, unit): its station there and
@@ -5402,9 +5414,8 @@ plf_shatter:
         mov     r0, #0
         str     r0, [r12, #G_PHASE_T]
         bl      present_count
-        add     r0, r0, r0, lsl #1
         ldr     r4, =g_esc_first
-        add     r4, r4, r0, lsl #2
+        add     r4, r4, r0, lsl #4
         mov     r5, #SWEEP_FIRST
         mov     r2, #0
 1:      add     r1, r12, #G_PRESENT

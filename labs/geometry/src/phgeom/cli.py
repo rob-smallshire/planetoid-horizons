@@ -128,11 +128,15 @@ def gallery(rays: int, do_refine: bool = True) -> int:
 
 
 def _game_starts(brep) -> dict:
-    """The prototype's starting positions (proto.starting_positions), unit directions."""
+    """The prototype's starting positions (proto.starting_positions), unit directions, and the
+    game's fourth mothership (from level 9), opposite the prototype's three."""
+    import math
     from .proto import starting_positions
     from .radial_index import RadialIndex
     humans, motherships = starting_positions(RadialIndex(brep, 32), float(brep.raw["scene"]["reference_radius"]))
-    return {"humans": humans, "motherships": motherships}
+    v = [-sum(m[k] for m in motherships) for k in range(3)]
+    n = math.sqrt(sum(c * c for c in v))
+    return {"humans": humans, "motherships": motherships + [[c / n for c in v]]}
 
 
 def _game_radial(brep, U: int, cells_per_face: int = 32, margin: float = 2e-3, samples: int = 500) -> dict:

@@ -159,6 +159,7 @@ def test_arm_matches_the_reference(tmp_path, capsys):
     from phgame.emu import Machine
     g, rad, w, frames = played(1000, 2, dive_every=700, rescue_at=100, fire=True)
     frames += staged_brackets(frames)
+    frames += played(900, 30, level=14)[3]               # (more raiders and foes)
     sprites = game_sprites()
     hz = HR.horizon(rad, w.humans)
     from phgame import motherships_ref as MS

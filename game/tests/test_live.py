@@ -239,7 +239,7 @@ def test_tally_screen(tmp_path):
     world = GR.world_from(doc, g, rad)
     game = GR.new_game(world)
     GR.start_level(game, world, 12)
-    game.phase, game.phase_t, game.left, game.present = GR.DEPART, -200, [0, 0, 0], [0, 0, 0]
+    game.phase, game.phase_t, game.left, game.present = GR.DEPART, -200, [0, 0, 0, 0], [0, 0, 0, 0]
     for i in range(0, 24, 3):
         game.humans[i] = GR.LOST                        # 16 humans left
     start = GR.game_from_words(GR.block_words(game))
@@ -534,7 +534,7 @@ def test_the_beams_drawn(tmp_path):
     GR.start_level(start, w, 2)
     for i in range(GR.NHUMANS):
         start.humans[i] = GR.LOST
-    start.phase, start.phase_t, start.present = GR.BEAMS, 40 - 250, [1, 1, 0]
+    start.phase, start.phase_t, start.present = GR.BEAMS, 40 - 250, [1, 1, 0, 0]
     h, side, u = GR.ship_axes(s)
     for m, b in ((0, -0.175), (1, 0.175)):
         v = [uc * math.cos(0.5) + hc * math.sin(0.5) + sc * b for uc, hc, sc in zip(u, h, side)]
@@ -561,8 +561,8 @@ def test_the_ring_drawn(tmp_path):
     for i in range(GR.NHUMANS):
         start.humans[i] = GR.LOST
     start.phase, start.phase_t, start.gone, start.debris = GR.SPACE, 20 - 250, 1, 1
-    start.present, start.hp = [1, 0, 0], [GR.SPACE_HP, 0, 0]
-    start.left = [0, 0, 0]        # (no escorts: seen on the ARM they shoot; the reference here sees none)
+    start.present, start.hp = [1, 0, 0, 0], [GR.SPACE_HP, 0, 0, 0]
+    start.left = [0, 0, 0, 0]        # (no escorts: seen on the ARM they shoot; the reference here sees none)
     ship = F.Ship.start(alt=2.2)
     ship.space, ship.cam_clear = 1, ship.alt - GR.A16
     game, lines, sprites = planet_lost_frame(tmp_path, start, ship, {12, GR.TERRAIN})
