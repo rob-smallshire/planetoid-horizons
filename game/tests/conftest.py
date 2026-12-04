@@ -152,6 +152,7 @@ class Play:
             assert self.until(lambda: self.mode() == 7, 17), f"Escape: MODE {self.mode()}"
         prompt = lambda: b"SPACE BAR" in self.screen()[23 * 40:24 * 40]   # noqa: E731
         assert self.until(prompt, 5), "no prompt"       # (the host waiting for SPACE)
+        self.run(0.1)                                   # (the rest of its line printed)
 
     def new_game(self, frames: int = 1) -> None:
         """A fresh game, its first ``frames`` frames drawn: Escape from any game, then SPACE."""
