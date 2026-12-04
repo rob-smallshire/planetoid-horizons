@@ -8,7 +8,6 @@ The tests on that machine are marked ``xdist_group("quick")``: under pytest-xdis
 (``--dist loadgroup``, the default here) they share one worker, so it is loaded once.
 """
 
-import os
 import struct
 from dataclasses import dataclass
 from pathlib import Path
@@ -18,8 +17,7 @@ import pytest
 VDU_MODE = 0x355                # the MOS's current MODE
 FRAMES = 0x71                   # HFRAME's frames drawn (2 bytes; from 0 each game)
 
-needs_emulator = [pytest.mark.emulator,
-                  pytest.mark.skipif(not os.environ.get("BEEBIUM_AES_SERVER"), reason="BEEBIUM_AES_SERVER not set")]
+needs_emulator = [pytest.mark.emulator]
 
 
 @dataclass

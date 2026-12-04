@@ -4,13 +4,11 @@ S = 3 ticks (150 ns), N = 6, I = 3; a taken branch 2S+1N; refresh 9 ticks
 in every 192; a Tube access waits 6 ticks more than a RAM one.
 """
 
-import os
 from pathlib import Path
 
 import pytest
 
-pytestmark = [pytest.mark.emulator,
-              pytest.mark.skipif(not os.environ.get("BEEBIUM_AES_SERVER"), reason="BEEBIUM_AES_SERVER not set")]
+pytestmark = [pytest.mark.emulator]
 GAME_DIRPATH = Path(__file__).resolve().parents[1]
 REFRESH = 1 + 9 / 192
 

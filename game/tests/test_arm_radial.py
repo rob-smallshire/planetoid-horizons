@@ -2,7 +2,6 @@
 reference against the exact radii labs exported."""
 
 import json
-import os
 import random
 import struct
 from pathlib import Path
@@ -33,7 +32,6 @@ def directions(n, seed):
 
 
 @pytest.mark.emulator
-@pytest.mark.skipif(not os.environ.get("BEEBIUM_AES_SERVER"), reason="BEEBIUM_AES_SERVER not set")
 def test_arm_matches_the_reference(tmp_path, capsys):
     from phgame.armbuild import build
     from phgame.armtime import ArmBench

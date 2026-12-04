@@ -4,7 +4,6 @@ The last odd frame (249) is left in main RAM; it must match line2 drawing that
 frame's lines in py65, pixel for pixel. And the orbit must run at 12 fps or more.
 """
 
-import os
 from pathlib import Path
 
 import pytest
@@ -12,8 +11,7 @@ import pytest
 from phgame import hostbuild
 from phgame.m6502 import Host6502, mode2_pixels
 
-pytestmark = [pytest.mark.emulator,
-              pytest.mark.skipif(not os.environ.get("BEEBIUM_AES_SERVER"), reason="BEEBIUM_AES_SERVER not set")]
+pytestmark = [pytest.mark.emulator]
 GAME_DIRPATH = Path(__file__).resolve().parents[1]
 TEXT_ROWS = 32  # the report's text, at the top
 

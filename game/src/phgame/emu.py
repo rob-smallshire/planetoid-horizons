@@ -1,7 +1,7 @@
 """Test harness: a BBC Master 128 with the ARM Evaluation System, in Beebium.
 
-The server must have AESulator's plugin (``BEEBIUM_AES_SERVER``: the path of
-a ``beebium-server`` built with it, see docs/runtime/toolchain.md). The
+The server is the beebium-server package's, which has the AES and its ROM; or
+``BEEBIUM_AES_SERVER``, the path of another (see docs/runtime/toolchain.md). The
 machine is described by ``presets/planetoid-master-128-aes.json``.
 
 Two ways in:
@@ -31,11 +31,9 @@ PROMPT = "A*"
 os.environ.setdefault("BEEBIUM_NO_PACING", "1")  # run as fast as the host allows; emulated time is what counts
 
 
-def server_filepath() -> str:
-    path = os.environ.get("BEEBIUM_AES_SERVER", "")
-    if not path or not Path(path).exists():
-        raise RuntimeError("set BEEBIUM_AES_SERVER to a beebium-server built with the AES plugin")
-    return path
+def server_filepath() -> str | None:
+    """The server to run: None, the beebium-server package's, unless BEEBIUM_AES_SERVER names another."""
+    return os.environ.get("BEEBIUM_AES_SERVER") or None
 
 
 class Machine:

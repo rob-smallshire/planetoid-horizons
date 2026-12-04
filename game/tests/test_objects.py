@@ -4,7 +4,6 @@ ARM's (humans.s object_sprites) against the reference, bit for bit."""
 
 import json
 import math
-import os
 import struct
 from pathlib import Path
 
@@ -150,7 +149,6 @@ def far_side(pose: dict, s, ahead: float = 0.0) -> tuple:
 
 
 @pytest.mark.emulator
-@pytest.mark.skipif(not os.environ.get("BEEBIUM_AES_SERVER"), reason="BEEBIUM_AES_SERVER not set")
 def test_arm_matches_the_reference(tmp_path, capsys):
     from phgame import sprites as SP
     from phgame.armbuild import build

@@ -3,7 +3,6 @@ and the ARM's lines (arm/motherships.s) against the reference, bit for bit."""
 
 import json
 import math
-import os
 import struct
 from functools import lru_cache
 from pathlib import Path
@@ -67,7 +66,6 @@ def arm_poses():
 
 
 @pytest.mark.emulator
-@pytest.mark.skipif(not os.environ.get("BEEBIUM_AES_SERVER"), reason="BEEBIUM_AES_SERVER not set")
 def test_arm_matches_the_reference(tmp_path, capsys):
     from phgame.armbuild import build
     from phgame.armgeom import CTX, Layout, context, geometry_blob

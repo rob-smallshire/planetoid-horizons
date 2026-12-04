@@ -6,7 +6,6 @@ to its place, the last *RUN at the program's entry. In Beebium: booting shows th
 emptying, and is full before the keys screen (MODE 7); then SPACE, and the game runs.
 """
 
-import os
 
 import pytest
 from oaknut.adfs import ADFS
@@ -128,7 +127,6 @@ def outside_the_bar(screen: bytes) -> bytes:
 
 
 @pytest.mark.emulator
-@pytest.mark.skipif(not os.environ.get("BEEBIUM_AES_SERVER"), reason="BEEBIUM_AES_SERVER not set")
 def test_the_title_while_the_game_loads(play_disc, capsys):
     """Shift-Break: the title, the bar filling, still there while the ARM unpacks; then the
     session's keys screen (MODE 7), and on SPACE the game's frames. Prints the load time, boot
@@ -188,7 +186,6 @@ def test_the_title_while_the_game_loads(play_disc, capsys):
 
 
 @pytest.mark.emulator
-@pytest.mark.skipif(not os.environ.get("BEEBIUM_AES_SERVER"), reason="BEEBIUM_AES_SERVER not set")
 def test_the_title_music_while_the_game_loads(play_disc):
     """The music bank loaded first (in chunks), the loader starts the title piece on the Music
     5000 (the preset fits one) within MUSIC_SOON seconds of the title shown, ticking it; HFRAME's

@@ -1,13 +1,11 @@
 """ARM1 maths on the emulated AES: quarter-squares multiply, exact and timed."""
 
-import os
 import random
 from pathlib import Path
 
 import pytest
 
-pytestmark = [pytest.mark.emulator,
-              pytest.mark.skipif(not os.environ.get("BEEBIUM_AES_SERVER"), reason="BEEBIUM_AES_SERVER not set")]
+pytestmark = [pytest.mark.emulator]
 GAME_DIRPATH = Path(__file__).resolve().parents[1]
 TABLE_CENTRE = 0x200000
 

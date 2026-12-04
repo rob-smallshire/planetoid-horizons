@@ -8,7 +8,6 @@
     {
       "name": "acorn-aes-coprocessor",
       "config": {
-        "rom": "~/Code/b-em/roms/tube/ARMeval_100.rom",
         "ram": "4"
       }
     },

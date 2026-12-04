@@ -167,6 +167,7 @@ def play_aes(out_dirpath: Path = HW_DIRPATH, loops: int = 0, quick: bool = False
     the keys and the Hall of Fame in turn until SPACE, the game (MODE 2), and at its end the
     Hall of Fame (a name entered for a score in it), and SPACE plays again."""
     from .live import build_live
+    from .release import text_files
     h = hostbuild.build(GAME_DIRPATH / "host" / "hframe.asm", out_dirpath / "host", "hframe.bin")
     a = build_live(out_dirpath / ("arm-play-quick" if quick else "arm-play"), loops=loops, name="play", fly=True,
                    demo=False, quick=quick, session=loops == 0)
@@ -190,7 +191,7 @@ def play_aes(out_dirpath: Path = HW_DIRPATH, loops: int = 0, quick: bool = False
              + [(step_command(f"RUN {parts[-1].name}"), len(parts[-1].data))])
     return make_adl(out_dirpath / filename,
                     [boot_file("*RUN LOADER"), title_loader(out_dirpath, h, steps), title_file(),
-                     hframe, *music_chunks, *sprite_chunks, *flight_chunks, *parts],
+                     hframe, *music_chunks, *sprite_chunks, *flight_chunks, *parts, *text_files()],
                     title="PLAY AES", boot_option=BOOT_EXEC)
 
 

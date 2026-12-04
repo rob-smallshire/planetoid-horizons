@@ -5,7 +5,6 @@ The last frame (249) is left in main RAM; it must match line2 drawing the refere
 renderer's lines for that pose in py65, pixel for pixel.
 """
 
-import os
 from pathlib import Path
 
 import pytest
@@ -15,8 +14,7 @@ from phgame.m6502 import mode2_pixels
 from phgame.render_ref import Geometry, render_frame
 from test_frames import TEXT_ROWS, expected_pixels
 
-pytestmark = [pytest.mark.emulator,
-              pytest.mark.skipif(not os.environ.get("BEEBIUM_AES_SERVER"), reason="BEEBIUM_AES_SERVER not set")]
+pytestmark = [pytest.mark.emulator]
 GAME_DIRPATH = Path(__file__).resolve().parents[1]
 
 

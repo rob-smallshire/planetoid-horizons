@@ -616,7 +616,6 @@ def phases(every: int = 4):
 
 
 @pytest.mark.emulator
-@pytest.mark.skipif(not os.environ.get("BEEBIUM_AES_SERVER"), reason="BEEBIUM_AES_SERVER not set")
 def test_arm_matches_the_reference(tmp_path, capsys):
     """The frame's lines and sprites in the planet lost's phases, the ARM's (debris.s, motherships.s
     from the game's octahedra, humans.s, hud.s) against the reference's (objects_ref.frame_lines,

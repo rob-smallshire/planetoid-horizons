@@ -1712,7 +1712,6 @@ def test_scenarios(scenario):
 
 
 @pytest.mark.emulator
-@pytest.mark.skipif(not os.environ.get("BEEBIUM_AES_SERVER"), reason="BEEBIUM_AES_SERVER not set")
 @pytest.mark.parametrize("scenario", [None, scenario_play, scenario_collide, scenario_rescue, scenario_shoot,
                                       scenario_levels, scenario_restore, scenario_fire, scenario_flak,
                                       scenario_late, scenario_four_lost, scenario_bombers, scenario_pods, scenario_baiters, scenario_planet_lost,

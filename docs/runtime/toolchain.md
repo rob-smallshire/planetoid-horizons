@@ -95,7 +95,7 @@ need confirming on the real board.
 Run the tests with:
 
     cd game
-    BEEBIUM_AES_SERVER=~/Code/beebium-aes/build/src/server/beebium-server uv run pytest
+    uv run pytest
 
 The suite runs in parallel (pytest-xdist, `-n auto --dist loadgroup` in pyproject.toml;
 `-n0` for serial): each emulator test launches its own Beebium server. The play discs are
@@ -105,8 +105,8 @@ a fresh game from Escape and SPACE (the game's quit and start) rather than a col
 `quick_play` (the machine at its MODE 7 screens) or `new_game` (a fresh game running) for a
 new test of the game, and cold-boot only to test booting or loading itself.
 
-Without `BEEBIUM_AES_SERVER` the emulator tests skip, and the linter and
-build tests still run. Beebium resolves a relative path given alongside
+They run the `beebium-server` package's Beebium, or another that `BEEBIUM_AES_SERVER`
+names. Beebium resolves a relative path given alongside
 `--preset` (such as `--floppy`) against the preset's directory, so the
 harness always passes absolute paths.
 

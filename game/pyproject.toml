@@ -4,18 +4,24 @@ version = "2026.1"
 description = "Planetoid Horizons for the BBC Master 128 and the Acorn ARM Evaluation System: build tools, ARM1 linter, disc builder and the emulator test harness"
 requires-python = ">=3.12"
 dependencies = [
-    "beebium==0.22.1",
+    "beebium==0.24.1",
     "oaknut-adfs>=13.6",
     "py65>=1.2",
 ]
 
 [dependency-groups]
 dev = [
+    "beebium-server==0.24.1",
     "numpy>=2.5.5",
     "pillow>=13.0.0",
     "pytest>=8",
     "pytest-xdist>=3.8.0",
 ]
+
+# The public index, so that the lock file works anywhere (CI included)
+[[tool.uv.index]]
+url = "https://pypi.org/simple"
+default = true
 
 [build-system]
 requires = ["hatchling"]

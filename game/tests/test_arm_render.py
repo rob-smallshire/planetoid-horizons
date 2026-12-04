@@ -1,6 +1,5 @@
 """The ARM renderer against the reference (phgame.render_ref), bit for bit, on the emulated AES."""
 
-import os
 import struct
 from pathlib import Path
 
@@ -9,8 +8,7 @@ import pytest
 from phgame.armgeom import CTX, SCREEN_WORDS, Layout, context, geometry_blob
 from phgame.render_ref import FrameStats, Geometry, project_edges, render_frame
 
-pytestmark = [pytest.mark.emulator,
-              pytest.mark.skipif(not os.environ.get("BEEBIUM_AES_SERVER"), reason="BEEBIUM_AES_SERVER not set")]
+pytestmark = [pytest.mark.emulator]
 GAME_DIRPATH = Path(__file__).resolve().parents[1]
 FRAMES = [0, 37, 100, 163, 249]
 _stamps = iter(range(1, 1 << 30))  # each run a new frame stamp: the per-frame caches are stamped

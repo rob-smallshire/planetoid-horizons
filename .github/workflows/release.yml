@@ -1,0 +1,81 @@
+name: Release
+
+# A version tag (v2026.2, ...), made by bump-my-version (.bumpversion.toml), runs the tests and
+# then publishes a GitHub release with the game's disc image.
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    name: Publish the release
+    needs: test
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    env:
+      BEEBASM_VERSION: v1.10
+    defaults:
+      run:
+        working-directory: game
+    steps:
+      - uses: actions/checkout@v6
+
+      # beebasm is not packaged; build it from source once and cache it.
+      - name: Cache beebasm
+        id: beebasm-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/beebasm/bin
+          key: beebasm-${{ env.BEEBASM_VERSION }}-ubuntu-26.04
+
+      - name: Build beebasm
+        if: steps.beebasm-cache.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 --branch "$BEEBASM_VERSION" https://github.com/stardot/beebasm.git ~/beebasm/src
+          make -C ~/beebasm/src/src code
+          mkdir -p ~/beebasm/bin
+          cp "$(find ~/beebasm/src -maxdepth 2 -type f -name beebasm -perm -u+x | head -1)" ~/beebasm/bin/
+
+      - name: Put beebasm on the PATH
+        run: echo "$HOME/beebasm/bin" >> "$GITHUB_PATH"
+
+      - name: Install the ARM assembler
+        run: sudo apt-get update && sudo apt-get install -y binutils-arm-none-eabi
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v8.0.0
+        with:
+          python-version: "3.13"
+
+      - name: Install
+        run: uv sync --locked
+
+      - name: Check the tag matches the version
+        run: |
+          version="$(uv run python -c 'from phgame._version import __version__; print(__version__)')"
+          test "v${version}" = "${GITHUB_REF_NAME}"
+
+      - name: Build the disc
+        run: uv run python -m phgame.release
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" "build/planetoid-horizons-${GITHUB_REF_NAME}.adl" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --title "Planetoid Horizons ${GITHUB_REF_NAME}" \
+            --notes "For a BBC Master 128 with an ARM Evaluation System, or the Beebium emulator. Put the disc in drive 0 and press Shift-Break. The README says how to set up Beebium: https://github.com/rob-smallshire/planetoid-horizons#playing"

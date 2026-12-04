@@ -1,6 +1,5 @@
 """The ARM's flight model and chase camera (arm/flight.s) against phgame.flight_ref, bit for bit."""
 
-import os
 import random
 import struct
 from pathlib import Path
@@ -9,8 +8,7 @@ import pytest
 
 from phgame import flight_ref as F
 
-pytestmark = [pytest.mark.emulator,
-              pytest.mark.skipif(not os.environ.get("BEEBIUM_AES_SERVER"), reason="BEEBIUM_AES_SERVER not set")]
+pytestmark = [pytest.mark.emulator]
 GAME_DIRPATH = Path(__file__).resolve().parents[1]
 BLOCK, CTX, STACK, SQUARES = 0x30000, 0x31000, 0x2FF00, 0x200000
 T, Z, X, K, M, C = F.KEY_THRUST, F.KEY_LEFT, F.KEY_RIGHT, F.KEY_UP, F.KEY_DOWN, F.KEY_REVERSE

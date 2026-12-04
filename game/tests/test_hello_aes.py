@@ -1,6 +1,5 @@
 """Hello AES: build an ARM1 program, put it on an ADFS disc, *RUN it on the emulated Master 128 + AES."""
 
-import os
 from pathlib import Path
 
 import pytest
@@ -11,8 +10,6 @@ from phgame.disc import DiscFile, make_adl
 pytestmark = pytest.mark.emulator
 GAME_DIRPATH = Path(__file__).resolve().parents[1]
 
-needs_server = pytest.mark.skipif(not os.environ.get("BEEBIUM_AES_SERVER"),
-                                  reason="BEEBIUM_AES_SERVER not set (a beebium-server with the AES plugin)")
 
 
 @pytest.fixture(scope="module")
@@ -22,15 +19,13 @@ def hello_disc(tmp_path_factory):
     return b, make_adl(out_dirpath / "hello.adl", [DiscFile("HELLO", b.data, 0x8000, b.entry)])
 
 
-@needs_server
 def test_boots_to_the_executive():
     from phgame.emu import Machine
     with Machine() as m:
         m.boot()
-        assert "Acorn ARM Second Processor 4096K" in m.screen()
+        assert "ARM Second Processor 4096K" in m.screen()
 
 
-@needs_server
 def test_hello_runs_and_exits(hello_disc):
     from phgame.emu import Machine
     _, disc_filepath = hello_disc
@@ -44,7 +39,6 @@ def test_hello_runs_and_exits(hello_disc):
         assert lines[-1].endswith("A*")
 
 
-@needs_server
 def test_debugger_breaks_at_entry(hello_disc):
     from phgame.emu import Machine
     b, disc_filepath = hello_disc
@@ -58,7 +52,6 @@ def test_debugger_breaks_at_entry(hello_disc):
             assert aes.memory.region("ram").peek.read(0x8000, len(b.data)) == b.data
 
 
-@needs_server
 def test_hardware_disc_boots_with_shift_break(tmp_path):
     """The disc sent to the real machine: Shift-Break alone runs it to completion."""
     from phgame.emu import Machine

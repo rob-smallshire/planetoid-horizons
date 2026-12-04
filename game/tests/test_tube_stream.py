@@ -1,13 +1,11 @@
 """Raw-Tube stream, ARM to host through R1: correct, and about 22 host cycles a byte."""
 
-import os
 import re
 from pathlib import Path
 
 import pytest
 
-pytestmark = [pytest.mark.emulator,
-              pytest.mark.skipif(not os.environ.get("BEEBIUM_AES_SERVER"), reason="BEEBIUM_AES_SERVER not set")]
+pytestmark = [pytest.mark.emulator]
 GAME_DIRPATH = Path(__file__).resolve().parents[1]
 PAGES = 64
 
