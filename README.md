@@ -16,16 +16,15 @@ coprocessor is rare and expensive. I'm fortunate to have access to one – thoug
 not fortunate enough to own one – so rest assured that Planetoid Horizons works
 on the real thing. 
 
-The rest of us must make do with emulation of one sort or another. The  
-[Beebium](https://github.com/rob-smallshire/beebium) emulator I maintain
-provides what is necessary, and indeed was pivotal in the development of
-Planetoid Horizons. The pivotal component of Beebium which made this game
-possible was James Sargent's AESulator coprocessor plug-in. As well as being a
-tribute to one of my favourite Beeb games, Planetoid Horizons is an exercise in
-finding out what this machine is capable of.
+The rest of us must make do with emulation of one sort or another. The [Beebium](https://github.com/rob-smallshire/beebium)
+emulator I maintain provides what is necessary, and indeed was pivotal in the
+development of Planetoid Horizons. The most important component of Beebium which
+made this game possible was James Sargent's AESulator coprocessor plug-in. As
+well as being a tribute to one of my favourite Beeb games, Planetoid Horizons is
+an exercise in finding out what this machine is capable of.
 
-Planetoid Horizons probably works with other emulators, but has not been tested
-with them by me.
+Planetoid Horizons probably works with other emulators too, but has not been
+tested with them by me.
 
 # Downloads
 
@@ -78,7 +77,8 @@ indicate elevation above planetoid datum.
 
 Outright defects are best reported in GitHub issues in this repository.
 Discussion of gameplay, high scores, or ideas for improvement are welcome in the
-corresponding [Stardot forum thread for Planetoid Horizons](https://stardot.org.uk/forums/viewtopic.php?t=34045).
+corresponding [Stardot forum thread for Planetoid Horizons](https://stardot.org.uk/forums/viewtopic.php?t=34045). That's also a good place to mention execution
+environments – real or virtual – in which you've made it work.
 
 
 ## Building
