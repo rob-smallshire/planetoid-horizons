@@ -193,8 +193,9 @@ def raider_image(turn: float) -> tuple[np.ndarray, tuple[float, float]]:
     clockwise): the colours (0 clear) and its anchor, the middle (x, y)."""
     tr = json.loads((DATA_DIRPATH / "sprites.json").read_text())["title_raiders"]
     rows = tr["rows"][round(-turn / tr["every_deg"]) % len(tr["rows"])]
-    cols = {".": 0, "R": RED, "G": GREEN, "Y": YELLOW}
-    a = np.array([[cols[c] for c in row] for row in rows], np.uint8)
+    cols = {".": 0, "8": 0, "1": RED, "5": RED, "2": GREEN, "4": GREEN, "6": GREEN}   # (MODE 1's
+                                                                                  # nearest; else yellow)
+    a = np.array([[cols.get(c, YELLOW) for c in row] for row in rows], np.uint8)
     return a, (a.shape[1] / 2, a.shape[0] / 2)
 
 

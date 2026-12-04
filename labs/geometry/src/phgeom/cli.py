@@ -466,11 +466,11 @@ def main(argv: list[str] | None = None) -> int:
         import json
 
         from .proto import sprite_set
-        from .sim import ROTATIONS_DEG, SIZE_STEPS, foe_set, title_raiders
+        from .sim import ROTATIONS_DEG, SIZE_STEPS, foe_set, game_art, title_raiders
         doc = {"format": "planetoid-horizons/sprites", "palette": "0 none, 1 red, 2 green, 3 yellow, 4 blue, "
                "5 magenta, 6 cyan, 7 white, 8 opaque black", "rotations_deg": list(ROTATIONS_DEG),
                "steps": SIZE_STEPS, "sprites": sprite_set(), "foes": foe_set(),
-               "title_raiders": title_raiders()}
+               "title_raiders": title_raiders(), "art": {k: list(game_art(k)) for k in ("raider", "bomber")}}
         a.output.parent.mkdir(parents=True, exist_ok=True)
         a.output.write_text(json.dumps(doc, separators=(",", ":")))
         print(f"{a.output}: {', '.join(doc['sprites'])}")

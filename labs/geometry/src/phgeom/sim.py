@@ -95,19 +95,13 @@ C = {k: np.array(v, np.uint8) for k, v in BBC.items()}
 # Keys: G green, Y yellow, M magenta, B blue, C cyan, W white, R light
 # (a logical colour whose palette entry pulses: free on the BBC via VDU 19).
 
-# Acornsoft Planetoid's lander (e00.asm imgLander, MODE 2 pixels, column-major there; its
-# logical colours 10 and 11, green and yellow; 7 of its 8 columns drawn, so 7 here, centred):
-# the raider, scaled and rotated by rotsprite.
-LANDER_ART = [
-    "..YYY..",
-    ".YYYYY.",
-    "GG.G.GG",
-    "GG.G.GG",
-    ".GGGGG.",
-    "..YGY..",
-    ".G.G.G.",
-    "G..G..G",
-]
+# The raider and the bomber are the game's hand-drawn art (game/data/art: its README), scaled and
+# rotated by rotsprite: rows of hex digits, a MODE 2 pixel each, '.' none.
+ART_DIRPATH = Path(__file__).resolve().parents[4] / "game" / "data" / "art"
+
+
+def game_art(name: str) -> tuple:
+    return tuple(r.upper().replace("0", ".") for r in (ART_DIRPATH / f"{name}.txt").read_text().split())
 
 
 MOTHERSHIP_ART = [
@@ -132,7 +126,8 @@ MOTHERSHIP_ART = [
     ".......................CC.......................",
 ]
 
-_ART_COLOURS = {"G": "green", "Y": "yellow", "M": "magenta", "B": "blue", "C": "cyan", "W": "white", "R": "light"}
+_ART_COLOURS = {"G": "green", "Y": "yellow", "M": "magenta", "B": "blue", "C": "cyan", "W": "white", "R": "light",
+                "1": "red", "2": "green", "3": "yellow", "4": "blue", "5": "magenta", "6": "cyan", "7": "white"}
 
 
 def _art(rows):
@@ -259,11 +254,8 @@ def rotsprite(art: tuple, height: int, theta_deg: float, pixel_aspect: float,
     return out
 
 
-# Acornsoft Planetoid's bomber (e00.asm imgBomber, MODE 2 pixels in its logical colours: 1-3
-# its rotating ones, d magenta), in its three size steps (half, its own, double: the
-# prototype's PSTEPS), leaning by rotsprite; the keys kept, for the game to colour as
-# Planetoid's. Upright it is the game's own plain scaling (sprites.foe_step_image): none here.
-BOMBER_ART = (".ddddd", "11111d", "12221d", "12321d", "12321d", "12221d", "11111.", "11111.")
+# The bomber in its three size steps (half, its own, double), leaning by rotsprite. Upright it
+# is the game's own plain scaling (sprites.foe_step_image): none here.
 FOE_STEPS = (0.5, 1, 2)
 
 
@@ -271,7 +263,7 @@ def foe_set() -> dict:
     """The leaning foes: per kind, per size step, per rotation (ROTATIONS_DEG) its rows of
     logical colour keys, the upright None."""
     a = MODES["mode2"].pixel_aspect
-    return {"bomber": [[None if d == 0 else rotsprite(BOMBER_ART, round(len(BOMBER_ART) * k), d, a)
+    return {"bomber": [[None if d == 0 else rotsprite(game_art("bomber"), round(len(game_art("bomber")) * k), d, a)
                         for d in ROTATIONS_DEG] for k in FOE_STEPS]}
 
 
@@ -284,7 +276,7 @@ def title_raiders() -> dict:
     rotsprite from its MODE 2 pixels onto MODE 1's (the title's: twice as fine across)."""
     a, o = MODES["mode2"].pixel_aspect, MODES["mode1-rgbk"].pixel_aspect
     return {"height": TITLE_RAIDER_HEIGHT, "every_deg": TITLE_RAIDER_EVERY,
-            "rows": [rotsprite(tuple(LANDER_ART), TITLE_RAIDER_HEIGHT, float(d), a, o)
+            "rows": [rotsprite(game_art("raider"), TITLE_RAIDER_HEIGHT, float(d), a, o)
                      for d in range(0, 360, TITLE_RAIDER_EVERY)]}
 
 
@@ -300,14 +292,14 @@ def sprite(kind: str, height: int, rot_index: int, mode_key: str = "mode2",
     mode = MODES[mode_key]
     PIXEL_ASPECT = mode.pixel_aspect
     if kind == "raider":
-        px = rotsprite(tuple(LANDER_ART), height, ROTATIONS_DEG[rot_index], MODES["mode2"].pixel_aspect)
+        px = rotsprite(game_art("raider"), height, ROTATIONS_DEG[rot_index], MODES["mode2"].pixel_aspect)
         rows, cols = len(px), len(px[0])
         img = np.zeros((rows, cols, 3), np.uint8)
         mask = np.zeros((rows, cols), bool)
         for j in range(rows):
             for i in range(cols):
                 if px[j][i] != ".":
-                    img[j, i], mask[j, i] = mode.rgb(_ART_COLOURS[px[j][i]], i, j, light_on), True
+                    img[j, i], mask[j, i] = mode.rgb(_ART_COLOURS.get(px[j][i], "white"), i, j, light_on), True
         return img, mask, cols // 2, rows // 2
     fn, width_in_heights = DESIGNS[kind]
     theta = math.radians(ROTATIONS_DEG[rot_index])

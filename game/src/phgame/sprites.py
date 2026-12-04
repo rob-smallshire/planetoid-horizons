@@ -26,6 +26,7 @@ ship (arm/sprite.s does exactly it).
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -42,6 +43,22 @@ SHIP_COUNT = VIEWS * PITCHES * ROTATIONS
 PLAYFIELD_TOP, W, H = 32, 160, 256
 
 
+ART_DIRPATH = SPRITES_FILEPATH.parent / "art"
+
+
+def art(name: str) -> list[str]:
+    """A hand-drawn sprite (data/art/NAME.txt; its README): rows of hex digits, a pixel each, its
+    logical colour, ``.`` (or 0) none."""
+    rows = (ART_DIRPATH / f"{name}.txt").read_text().split()
+    if not rows or len({len(r) for r in rows}) != 1 or re.search(r"[^.0-9A-Fa-f]", "".join(rows)):
+        raise ValueError(f"{name}.txt: rows of one length, of the digits 0-9 A-F and '.', please")
+    return [r.upper().replace("0", ".") for r in rows]
+
+
+def art_pixels(rows: list[str]) -> list[list[int]]:
+    return [[0 if c == "." else int(c, 16) for c in row] for row in rows]
+
+
 @dataclass
 class Sprite:
     w: int        # pixels
@@ -52,17 +69,21 @@ class Sprite:
 
 
 def load(filepath: Path = SPRITES_FILEPATH) -> dict:
-    return json.loads(Path(filepath).read_text())["sprites"]
+    doc = json.loads(Path(filepath).read_text())
+    if any(doc["art"][name] != art(name) for name in doc["art"]):
+        raise ValueError("data/art's raider or bomber has changed since sprites.json was made: in labs/geometry, "
+                         "uv run phgeom game-sprites -o ../../game/data/sprites.json")
+    return doc["sprites"]
 
 
 def load_foes(filepath: Path = SPRITES_FILEPATH) -> dict:
     """The leaning foes labs makes by RotSprite (sim.foe_set): per kind, per size step, per
-    rotation its rows of Planetoid's colour keys, the upright None."""
+    rotation its rows of colour digits, the upright None."""
     return json.loads(Path(filepath).read_text())["foes"]
 
 
 def trimmed(entry: dict) -> Sprite:
-    rows = [[c if isinstance(c, int) else int(c) for c in row] for row in entry["px"]]
+    rows = [[c if isinstance(c, int) else int(c, 16) for c in row] for row in entry["px"]]
     ys = [j for j, row in enumerate(rows) if any(row)]
     xs = [i for i in range(entry["w"]) if any(row[i] for row in rows)]
     x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
@@ -85,25 +106,14 @@ def ship_sprites(data: dict | None = None) -> list[Sprite]:
     return out
 
 
-# Acornsoft Planetoid's floating scores, img250 and img500 (e00.asm &10BE, &10CE: 10 x 8 MODE 2
-# pixels; docs/planetoid-score-popups.md), unaltered but for their colours: each digit's
-# logical colour 1, 2 or 3 is here 9, 10 or 11 (A, B), which the host rotates through
-# red, yellow and blue as Planetoid did 1-3 (the game's 0-7 are fixed: the terrain is 1).
-POPUP_IMAGES = {
-    "250": ["..........", "..........", ".BBBAAA999", "...BA..9.9", ".BBBAAA9.9", ".B....A9.9",
-            ".BBBAAA999", ".........."],
-    "500": ["..........", "..........", "AAA999BBB.", "A..9.9B.B.", "AAA9.9B.B.", "..A9.9B.B.",
-            "AAA999BBB.", ".........."],
-}
-POPUP_COLOURS = (9, 10, 11)
-
-
+# The floating scores, data/art's score-250 and score-500: each digit in logical colour 9, 10 or
+# 11, which the host rotates through red, yellow and blue (the game's 0-7 are fixed).
 def popup_sprites() -> list[Sprite]:
     """The 250 and the 500 (game_ref.P250, P500), anchored at their middle."""
     out = []
     for name in ("250", "500"):
-        sp = trimmed({"w": 10, "h": 8, "ax": 0, "ay": 0,
-                      "px": [[int(c, 16) for c in row.replace(".", "0")] for row in POPUP_IMAGES[name]]})
+        px = art_pixels(art(f"score-{name}"))
+        sp = trimmed({"w": len(px[0]), "h": len(px), "ax": 0, "ay": 0, "px": px})
         sp.ax, sp.ay = sp.w // 2, sp.h // 2
         out.append(sp)
     return out
@@ -154,22 +164,7 @@ def text_sprites() -> list[Sprite]:
     return out
 
 
-# Acornsoft Planetoid's other enemies, at its size (e00.asm imgBomber, imgPod, imgSwarmer, imgBaiter,
-# column-major; the prototype's PSPRITES, its swarmer and baiter as decoded again), in its
-# logical colours: 1-3 its rotating colours, 4 its flashing one, 8 opaque black, 9-f red, green,
-# yellow, blue, magenta, cyan, white
-FOE_IMAGES = {
-    "bomber": [".ddddd", "11111d", "12221d", "12321d", "12321d", "12221d", "11111.", "11111."],
-    "pod": ["..9...", ".494..", ".494..", "99999.", "99999.", ".494..", ".494..", "..9..."],
-    "swarmer": ["..9...", ".999..", "9b9b9.", ".999.."],
-    "baiter": ["..aaaaaa..", ".a888888a.", "abb8bb8bba", ".aaaaaaaa."],
-}
-# Planetoid's to ours (the prototype's pSpriteColour): its rotating 1-3 our 9-11 (which the host
-# cycles red, yellow, blue, as the popups'), its flashing 4 our 12 (FLASH), 8 opaque black, its
-# fixed 9-15 our 1-7
-FOE_COLOURS = {1: 9, 2: 10, 3: 11, 4: 12, 8: 8, **{c: c - 8 for c in range(9, 16)}}
-
-
+# The other enemies: data/art's bomber, pod, swarmer and baiter
 FOE_STEPS = 3                   # half, Planetoid's own size, double (the prototype's PSTEPS)
 
 
@@ -197,15 +192,15 @@ def foe_sprites() -> list[Sprite]:
     ((kind - 2) * 3 + step: half, Planetoid's, double), upright, trimmed, each anchored where
     the prototype centres it (its untrimmed middle: x0 = round(x - w / 2)). The bomber's are
     bomber_sprites."""
-    return [foe_sprite(foe_step_image(FOE_IMAGES[name], step))
+    return [foe_sprite(foe_step_image(art(name), step))
             for name in ("pod", "swarmer", "baiter") for step in range(FOE_STEPS)]
 
 
 def foe_sprite(rows: list[str]) -> Sprite:
-    """A foe's image (Planetoid's colour keys), trimmed, anchored at its untrimmed middle."""
+    """A foe's image, trimmed, anchored at its untrimmed middle."""
     w, h = len(rows[0]), len(rows)
     return trimmed({"w": w, "h": h, "ax": w // 2, "ay": h // 2,
-                    "px": [[FOE_COLOURS[int(c, 16)] if c != "." else 0 for c in row] for row in rows]})
+                    "px": art_pixels(rows)})
 
 
 def bomber_sprites(foes: dict | None = None) -> list[Sprite]:
@@ -214,8 +209,8 @@ def bomber_sprites(foes: dict | None = None) -> list[Sprite]:
     (foe_step_image, as foe_sprites'), leaning RotSprite's (labs sim.foe_set, from
     data/sprites.json). The half size does not lean: 3 x 4 pixels, its leans are one blob."""
     leans = (foes or load_foes())["bomber"]
-    return [foe_sprite(foe_step_image(FOE_IMAGES["bomber"], 0))] + [
-        foe_sprite(foe_step_image(FOE_IMAGES["bomber"], step) if rows is None else rows)
+    return [foe_sprite(foe_step_image(art("bomber"), 0))] + [
+        foe_sprite(foe_step_image(art("bomber"), step) if rows is None else rows)
         for step in range(1, FOE_STEPS) for rows in leans[step]]
 
 
@@ -237,37 +232,21 @@ def bullet() -> Sprite:
     return Sprite(2, 2, 0, 0, [[BULLET_WHITE] * 2] * 2)
 
 
-# Acornsoft Planetoid's tally screen (done_level; docs/progression.md): its words in its custom
-# characters 224-238 (the loader's DATA: 8 x 8 pixels, two 4-pixel letters to a character), its
-# score digits (e00.asm: 4 x 7), its humanoid (imgMan, 2 x 8, its logical colours); as the
-# prototype's PCHARS, PDIGITS, PMAN
-PCHARS = {224: "EEA4A4E4A4A4A400", 225: "EE4A4A4E4A4A4A00", 226: "EA8A8A8C8A8AEA00",
-          227: "0A0A0A0A0E0E0A00", 228: "EAAAAAEAAAA4A400", 229: "E08080E08080E000", 230: "0E08080808080E00",
-          231: "EAAEAEAAAAAAEA00", 232: "E8A8A8E888888E00", 233: "EE8484E48484E400", 234: "EC8A8AEA8A8AEC00",
-          235: "CEAAAACAAAAACE00", 236: "AAAAEAEAEAAAAE00", 237: "E08080E02020E000", 238: "A0A0A040A0A0A000"}
-PDIGITS = ["1110101010101010101011100000", "0100110001000100010001001110", "1110001000101110100010001110",
-           "1110001000101110001000101110", "1010101010101110001000100010", "1110100010001110001000101110",
-           "1110100010001110101010101110", "1110001000100010001000100010", "1110101010101110101010101110",
-           "1110101010101110001000101110"]
-PMAN = [[10, 10], [10, 11], [10, 11], [10, 10], [13, 13], [4, 13], [4, 13], [4, 13]]
-PMAN_COLOURS = {10: 2, 11: 3, 13: 5, 4: 12}     # Planetoid's to ours: green, yellow, magenta, the flash
-TALLY_WORDS = ((224, 230), (230, 235), (235, 239))  # ATTACK WAVE, COMPLETED, BONUS X: their characters
-TALLY_COLOUR = 12               # the text's: the flashing colour (game_ref.FLASH)
+# The tally screen's words, digits and humanoid (docs/progression.md): data/art's tally-*
+TALLY_WORDS = ("attack-wave", "completed", "bonus-x")
 
 
 def tally_sprites() -> list[Sprite]:
     """The tally's: its three words (each its characters side by side), the digits 0-9, the
     humanoid; each trimmed, its anchor where its untrimmed top-left was (so placed at a
     character cell's corner, or a digit's)."""
+    names = TALLY_WORDS + tuple(f"digit-{d}" for d in range(10))
     out = []
-    for a, b in TALLY_WORDS:
-        rows = [[TALLY_COLOUR if int(PCHARS[c][2 * j:2 * j + 2], 16) & 0x80 >> i else 0
-                 for c in range(a, b) for i in range(8)] for j in range(8)]
-        out.append(trimmed({"w": 8 * (b - a), "h": 8, "ax": 0, "ay": 0, "px": rows}))
-    for d in PDIGITS:
-        rows = [[TALLY_COLOUR if d[4 * j + i] == "1" else 0 for i in range(4)] for j in range(7)]
-        out.append(trimmed({"w": 4, "h": 7, "ax": 0, "ay": 0, "px": rows}))
-    out.append(Sprite(2, 8, 0, 0, [[PMAN_COLOURS[c] for c in row] for row in PMAN]))
+    for name in names:
+        px = art_pixels(art(f"tally-{name}"))
+        out.append(trimmed({"w": len(px[0]), "h": len(px), "ax": 0, "ay": 0, "px": px}))
+    px = art_pixels(art("tally-human"))
+    out.append(Sprite(len(px[0]), len(px), 0, 0, px))
     return out
 
 

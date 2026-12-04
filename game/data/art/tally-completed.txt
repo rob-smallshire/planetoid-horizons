@@ -1,0 +1,8 @@
+....CCC.CCC.C.C.CCC.C...CCC.CCC.CCC.CC..
+....C...C.C.CCC.C.C.C...C....C..C...C.C.
+....C...C.C.CCC.C.C.C...C....C..C...C.C.
+....C...C.C.C.C.CCC.C...CCC..C..CCC.C.C.
+....C...C.C.C.C.C...C...C....C..C...C.C.
+....C...C.C.C.C.C...C...C....C..C...C.C.
+....CCC.CCC.C.C.C...CCC.CCC..C..CCC.CC..
+........................................

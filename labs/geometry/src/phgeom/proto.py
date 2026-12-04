@@ -24,13 +24,17 @@ import numpy as np
 
 from .radial_index import FACES, RadialIndex
 from .rng import Rng
-from .sim import BBC, ROTATIONS_DEG, SIZE_STEPS, sprite
+from .sim import BBC, MODES, ROTATIONS_DEG, SIZE_STEPS, game_art, rotsprite, sprite
 from .validate import Brep
 
 PALETTE = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"]  # index 8: opaque black
 
 
 def _sprite_entry(kind, h, ri, light=True):
+    if kind == "raider":            # (the art's own colours, all sixteen)
+        px = rotsprite(game_art(kind), h, ROTATIONS_DEG[ri], MODES["mode2"].pixel_aspect)
+        return {"w": len(px[0]), "h": len(px), "ax": len(px[0]) // 2, "ay": len(px) // 2,
+                "px": [row.replace(".", "0") for row in px]}
     img, mask, ax, ay = sprite(kind, h, ri, "mode2", light)
     rgb_to_index = {tuple(BBC[c]): i for i, c in enumerate(PALETTE)}
     rows = []

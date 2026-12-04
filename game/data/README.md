@@ -5,12 +5,14 @@
   game's ship, ship3d, from labs shipmodel: 9 views by 5 banks), at every
   size step and 5 rotations, as palette-index rows with anchors; `foes`, the
   bombers' leans (RotSprite, by size step and rotation, the upright none); and
-  `title_raiders`, the title's raider (Planetoid's lander, 8 rows) every 15
-  degrees the whole way round, by RotSprite straight onto MODE 1's pixels (as
-  colour keys: `.` none, `G` green, `Y` yellow). To regenerate:
+  `title_raiders`, the title's raider (8 rows) every 15
+  degrees the whole way round, by RotSprite straight onto MODE 1's pixels. The
+  raider and bomber are drawn in `art/`. To regenerate:
 
       cd labs/geometry
       uv run phgeom game-sprites -o ../../game/data/sprites.json
+
+* `art/`: the hand-drawn sprites, as text: see `art/README.md`.
 
 * `planetoid-1.geometry.json`: planetoid-1 in fixed point for the game: vertices,
   faces, edges and pyramids (world units 8192 a radius; normals 1.14), 250 orbit
