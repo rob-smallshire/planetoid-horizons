@@ -3,6 +3,7 @@
 \ A Master's keyboard has no links: whether a reset boots the disc is in its CMOS, which a preset
 \ can't set. So at each reset, before the filing system starts, the ROM clears bit 3 of the MOS's
 \ start-up options, as *CONFIGURE BOOT does: BREAK boots the disc and SHIFT-BREAK does not.
+\ Not needed once a preset can set the CMOS: github.com/rob-smallshire/beebium/issues/332
 
 CPU 1
 OSBYTE = &FFF4
