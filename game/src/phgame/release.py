@@ -27,8 +27,7 @@ For a BBC Master 128 with an ARM
 Evaluation System. A Music 5000 is
 optional. SHIFT-BREAK starts the game.
 
-Save the humans from the raiders, and
-drive off the motherships.
+Save the humanoids from the raiders.
 
 Z X    bank left, right
 K M    climb, dive
