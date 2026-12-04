@@ -166,7 +166,7 @@ def test_the_game_plays_its_music(new_game):
     assert p.until_frames(5, 30)
     assert p.m.host_peek(hf["music_piece"], 1)[0] == 1 and p.m.host_peek(hf["music_playing"], 1)[0] == 1
     assert p.m.host_peek(hf["flight_bank"], 1)[0] == 7 and bank() == 7
-    rms = lambda xs: (sum(x * x for x in xs) / len(xs)) ** 0.5                # noqa: E731
+    rms = lambda xs: (sum(x * x for x in xs) / len(xs) - (sum(xs) / len(xs)) ** 2) ** 0.5                # noqa: E731
     heard = p.m.board_audio()
     assert rms([l for l, _ in heard]) > 30 and rms([r for _, r in heard]) > 30
     p.to_screens()
@@ -211,7 +211,7 @@ def test_p_pauses(new_game):
     heard = p.m.board_audio(1.5)[-12000:]   # (the newest 0.25 s: the stream starts with what it had
                                             # buffered, the music from before the pause)
     assert p.frames() == f0 and music() == 0
-    rms = lambda xs: (sum(x * x for x in xs) / len(xs)) ** 0.5                # noqa: E731
+    rms = lambda xs: (sum(x * x for x in xs) / len(xs) - (sum(xs) / len(xs)) ** 2) ** 0.5                # noqa: E731
     assert rms([l for l, _ in heard]) < 3 and rms([r for _, r in heard]) < 3
     assert p.press("p", lambda: music() == 1, 3)
     assert p.until_frames(5, 10)
@@ -365,6 +365,7 @@ def test_foes_drawn(tmp_path):
     import math
     from phgame import flight_ref as F
     from phgame import game_ref as GR
+    from phgame import humans_ref as HR
     from phgame import motherships_ref as MS
     from phgame import objects_ref as OR
     from phgame import sprites as SP
@@ -378,7 +379,10 @@ def test_foes_drawn(tmp_path):
     rad = Radial.from_geometry(doc)
     world = GR.world_from(doc, g, rad)
 
-    def fly(game):
+    sprites = game_sprites()
+    hz = HR.horizon(rad, world.humans)
+
+    def fly(game, see=False):
         s = F.Ship.start(alt=FLY_START_ALT)
         ground, tick = radius(rad, F.hi(s.u)), 0
         for frame in range(250):
@@ -387,6 +391,9 @@ def test_foes_drawn(tmp_path):
                     ground = F.tick(s, demo_keys(tick), lambda d: radius(rad, d))
                     tick += 1
             GR.game_frame(game, world, s, ground)
+            if see:                                     # (as the ARM: a bomber drawn lays mines)
+                pose = F.camera_pose(s)
+                OR.frame_sprites(g, rad, pose, world.humans, game, sprites, None, OR.ship_depth(pose, s), hz)
         return s, ground
     s, _ = fly(GR.new_game(world))                      # where the ship will be
     u, h = [c / (1 << 28) for c in s.u], [c / (1 << 28) for c in s.h]
@@ -404,12 +411,11 @@ def test_foes_drawn(tmp_path):
         start.foes[k][:] = [kind, *(round(c * (1 << 14)) for c in d), *(round(c * (1 << 14)) for c in hd),
                             alt, alt, 0, 0, 0, 0, 0, 0]
     game = GR.game_from_words(GR.block_words(start))
-    s, ground = fly(game)
+    s, ground = fly(game, see=True)
     assert GR.flying(game)
     pose = F.camera_pose(s)
     boxes = OR.Boxes(g, pose)
     want_lines = OR.frame_lines(g, rad, pose, MS.build(doc), game, s, ground, boxes)
-    sprites = game_sprites()
     ship = ship_sprite(g, s, pose, sprites) if game.shown else None
     on_screen = OR.frame_sprites(g, rad, pose, world.humans, game, sprites, ship, OR.ship_depth(pose, s), boxes=boxes)
     reticle = reticle_sprite(g, s, pose, sprites) if GR.flying(game) else None
@@ -597,7 +603,7 @@ def test_the_quick_key_loses_the_planet(new_game):
     assert piece() == GR.MUSIC_HUSH
     heard = p.m.board_audio(1.5)[-12000:]           # (the newest 0.25 s: the stream starts with what
     assert p.game().phase == GR.BEAMS and p.game().phase_t <= GR.CLOSE_IN, p.game().phase_t   # (held)
-    rms = lambda xs: (sum(x * x for x in xs) / len(xs)) ** 0.5                # noqa: E731   it had
+    rms = lambda xs: (sum(x * x for x in xs) / len(xs) - (sum(xs) / len(xs)) ** 2) ** 0.5                # noqa: E731   it had
     assert rms([l for l, _ in heard]) < 3 and rms([r for _, r in heard]) < 3, (rms([l for l, _ in heard]),)  # buffered)
     assert p.until(lambda: p.game().phase_t > GR.CLOSE_IN + 2, 30)
     assert piece() == GR.MUSIC_BATTLE

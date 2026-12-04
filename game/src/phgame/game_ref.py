@@ -28,7 +28,7 @@ rates doubled a step), with these differences:
   past the prototype's point test's reach.
 * Planetoid's other enemies (the prototype's FOE, MINE, BAITER, launchFoe, updateFoes,
   killFoe): from level 3 bombers (a great circle, a slow sine about their height, laying
-  mines while seen: at most MAX_MINES, each hanging MINE_LIFE frames, a touch scoring
+  mines while seen: at most MAX_MINES, each hanging longer each level (Plan.mine_life), a touch scoring
   SCORE_SHOT and killing the ship, the touch swept as the bullets'), from level 4 pods (a
   slow great circle; however they die, 5-12 swarmers), swarmers (rushing the ship,
   overshooting to SWARM_TURN and swinging back, shooting as they come), launched at the
@@ -242,10 +242,11 @@ SWARM_TURN28 = round(math.cos(0.25) * (1 << 28))   # then on to 0.25 rad before 
 POD_SWARM_MIN, POD_SWARM_MASK = 5, 7               # a pod's swarmers: 5 + 0-7 (Planetoid's)
 SWARM_CONE = round(math.radians(40) / (2 * math.pi) * 65536)   # sprayed away from the ship, within 40 degrees
                                                    # either way of straight away (issue #6)
-MAX_MINES = 3
+MAX_MINES = 64
 MINE_WORDS = 4                   # x, y, z (world units), frames left
-MINE_LIFE = round(8 / FRAME_DT)  # 100 frames
-MINE_ODDS = round(60 / 256 * 50 / 6 * FRAME_DT / 4 * (1 << 32))   # the prototype's shotOdds(60) / 4
+MINE_LIFE = round(12 / FRAME_DT)             # a mine's life at level 3 (its first), and
+MINE_LIFE_MORE = round(6 / FRAME_DT)         # this much longer each level after (Plan.mine_life)
+MINE_ODDS = round(60 / 256 * 50 / 6 * FRAME_DT * (1 << 32))   # Planetoid's: 60/256 a tick
 SWARM_ODDS = round(30 / 256 * 50 / 6 * FRAME_DT * (1 << 32))      # Planetoid's: 30/256 a tick
 BAIT_ODDS = round(15 / 256 * 50 / 6 * FRAME_DT * (1 << 32))       # on station
 SWEEP_ODDS = round(40 / 256 * 50 / 6 * FRAME_DT * (1 << 32))      # sweeping
@@ -553,6 +554,7 @@ class Plan:
     bomb_step: tuple = (1 << 14, 0)     # (cos, sin) 1.14 of a frame's step along: bombers',
     pod_step: tuple = (1 << 14, 0)      # pods',
     swarm_step: tuple = (1 << 14, 0)    # swarmers'
+    mine_life: int = MINE_LIFE          # frames a mine hangs
 
 
 QUICK_LAUNCHING = 30.0           # s: the quick levels' (a raider a mothership)
@@ -578,7 +580,8 @@ def level_plan(n: int, nships: int, quick: bool = False) -> Plan:
                 round(0.08 * speed * FRAME_DT * A16), round(0.035 * speed * FRAME_DT * A16),
                 int(n >= 2), round((0.12 + 0.03 * (n - 2)) * S * FRAME_DT * 16),
                 (min(5, n - 1) if n <= 8 else min(10, n - 3)) if n >= 3 else 0, min(3, n - 3) if n >= 4 else 0,
-                *(along_consts(FOE_SPEEDS[k] * speed * FRAME_DT) for k in (BOMBER, POD, SWARMER)))
+                *(along_consts(FOE_SPEEDS[k] * speed * FRAME_DT) for k in (BOMBER, POD, SWARMER)),
+                MINE_LIFE + MINE_LIFE_MORE * max(0, n - 3))
 
 
 def along_consts(step: float) -> tuple[int, int]:
@@ -1847,7 +1850,7 @@ def foe_moves(g: Game, world: World, j: int, f, ship) -> None:
         f[7] = f[8] + (m16(sin16(f[9]), BOMB_AMP) >> 14)
         p = foe_position(f)
         if g.seen[MAX_RAIDERS + j]:
-            lay_mine(g, p, ship)
+            lay_mine(g, world, p, ship)
     elif kind == POD:
         along(f, plan.pod_step)
     elif kind == SWARMER:
@@ -1985,15 +1988,15 @@ def towards_into(d: list, t, step) -> None:
     d[:] = towards(d, t, step)
 
 
-def lay_mine(g: Game, p, ship) -> None:
+def lay_mine(g: Game, world: World, p, ship) -> None:
     """A bomber seen at p (world units) lays a mine, perhaps: the ship flying within SHOT_RANGE,
-    a mine's slot free, then with odds MINE_ODDS: a mine there, MINE_LIFE frames."""
+    a mine's slot free, then with odds MINE_ODDS: a mine there, for the level's mine_life frames."""
     slot = next((m for m in g.mines if m[3] == 0), None)
     if slot is None or ship_gap(g, p, ship) is None:
         return
     if rand(g) >= MINE_ODDS:
         return
-    slot[:] = [*p, MINE_LIFE]
+    slot[:] = [*p, plan_of(world, g.level).mine_life]
 
 
 def mines_frame(g: Game, ship) -> None:
@@ -2390,13 +2393,13 @@ BLOCK["HK"] = BLOCK["HDROP"] + 4 * NHUMANS
 PLAN_AT = dict(SHIPS=0, INTERVAL=1, LEFT=2, FIRST=2 + NSHIPS, SEEK=2 + 2 * NSHIPS, CARRY=5 + 2 * NSHIPS,
                PATROL=8 + 2 * NSHIPS, CLIMB=11 + 2 * NSHIPS, CARRY_CLIMB=12 + 2 * NSHIPS, SHOOT=13 + 2 * NSHIPS,
                SHOT_SPEED=14 + 2 * NSHIPS, BOMBERS=15 + 2 * NSHIPS, PODS=16 + 2 * NSHIPS, BOMB_STEP=17 + 2 * NSHIPS,
-               POD_STEP=19 + 2 * NSHIPS, SWARM_STEP=21 + 2 * NSHIPS)
-PLAN_WORDS = 23 + 2 * NSHIPS
+               POD_STEP=19 + 2 * NSHIPS, SWARM_STEP=21 + 2 * NSHIPS, MINE_LIFE=23 + 2 * NSHIPS)
+PLAN_WORDS = 24 + 2 * NSHIPS
 
 
 def plan_words(p: Plan) -> list[int]:
     return [p.ships, p.interval, *p.left, *p.first, *p.seek, *p.carry, *p.patrol, p.climb, p.carry_climb,
-            p.shoot, p.shot_speed, p.bombers, p.pods, *p.bomb_step, *p.pod_step, *p.swarm_step]
+            p.shoot, p.shot_speed, p.bombers, p.pods, *p.bomb_step, *p.pod_step, *p.swarm_step, p.mine_life]
 
 
 def arm_immediate(v: int) -> bool:
@@ -2634,7 +2637,7 @@ def write_asm_tables(dirpath, world: World) -> None:
                   BOMB_PH=BOMB_PH, SWARM_AMP=SWARM_AMP, SWARM_PH=SWARM_PH, SWARM_CLIMB=SWARM_CLIMB,
                   SWARM_NEAR28=SWARM_NEAR28, SWARM_TURN28=SWARM_TURN28, POD_SWARM_MIN=POD_SWARM_MIN, SWARM_CONE=SWARM_CONE,
                   POD_SWARM_MASK=POD_SWARM_MASK, MAX_MINES=MAX_MINES, MINE_BYTES=4 * MINE_WORDS,
-                  MINE_LIFE=MINE_LIFE, MINE_ODDS=MINE_ODDS, SWARM_ODDS=SWARM_ODDS, BAIT_ODDS=BAIT_ODDS,
+                  MINE_ODDS=MINE_ODDS, SWARM_ODDS=SWARM_ODDS, BAIT_ODDS=BAIT_ODDS,
                   SWEEP_ODDS=SWEEP_ODDS, SWARM_SND_ODDS=SWARM_SND_ODDS, MAX_BAITERS=MAX_BAITERS,
                   BAIT_FROM=BAIT_FROM, BAIT_EVERY=BAIT_EVERY, BAIT_ALT=BAIT_ALT, BAIT_BEHIND_C=BAIT_BEHIND[0],
                   BAIT_BEHIND_S=BAIT_BEHIND[1], BAIT_FLANK=BAIT_FLANK, BAIT_RANGE=BAIT_RANGE, BAIT_WOB=BAIT_WOB,

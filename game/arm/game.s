@@ -4441,7 +4441,7 @@ launch_baiter:
 
 @ R4 R5 R6 = a bomber's point (world; seen last frame): perhaps a mine there
 @ (game_ref.lay_mine): a mine's slot free, the ship flying within SHOT_RANGE,
-@ then with odds MINE_ODDS, MINE_LIFE frames. Corrupts R0-R10.
+@ then with odds MINE_ODDS, the level's PL_MINE_LIFE frames. Corrupts R0-R10.
 lay_mine:
         stmfd   r13!, {r14}
         ldr     r0, =sw
@@ -4467,9 +4467,10 @@ lay_mine:
         ldr     r1, =MINE_ODDS
         cmp     r0, r1
         ldmhsfd r13!, {pc}
+        bl      plan_row
+        ldr     r4, [r0, #PL_MINE_LIFE]
         ldr     r0, =sw
         ldmia   r0, {r1, r2, r3}
-        mov     r4, #MINE_LIFE
         stmia   r10, {r1, r2, r3, r4}
         ldmfd   r13!, {pc}
 

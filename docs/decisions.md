@@ -12,7 +12,11 @@ A log of decisions taken, newest first, with the evidence behind them.
 * **More at once** (BUSY_FROM): simulated undefended with six raiders about at most, 36 raiders
   were at that limit 81% of the time, so more would only make a level longer. From level 9 up to 8
   are about, and 24 foes rather than 16, so that the bombers don't crowd out the pods' swarmers.
-  Mines stay at most 3.
+* **Mines a hazard** (the user: the world is far sparser than Planetoid's, being 3D): up to 64, not
+  3, laid at Planetoid's rate, not a quarter of it, and hanging longer each level (12 s at level 3,
+  6 s more a level, to 90 s: Plan.mine_life). Simulated on the demo route with no bomber shot, live
+  mines average 4 at level 3, 15 at 6, 25 at 9, 48 at 16. The sprite list, which mines join last,
+  never filled (27 of 62), so none is there unseen. The game frame: 17.25 ms at most.
 * **The fourth station** is opposite the sum of the prototype's three, which are all to one side of
   the planetoid. In the geometry's data, not the prototype's (labs cli._game_starts).
 * **Frame time**: the game frame at most 17.0 ms (level 14); four wrecks at once 14.8 ms.

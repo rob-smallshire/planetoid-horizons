@@ -331,8 +331,8 @@ def test_foes_launched_and_holding_the_level():
 def test_bombers_fly_and_lay_mines():
     """A bomber flies a great circle at its level's speed (0.05 rad/s scaled), its height on a
     sine about its own (0.08 R at 0.8 rad/s); seen, and within 1 R of the flying ship, it lays
-    mines (the prototype's shotOdds(60) / 4 a frame) where it is, at most three, each hanging
-    still for 8 s; unseen, none."""
+    mines (Planetoid's 60/256 a tick) where it is, each hanging still for 12 s at level 3, 6 s
+    longer each level; unseen, none."""
     rad, w, g, s = foe_setup(3)
     j = GR.launch_foe(g, GR.BOMBER, ahead_dir(s, 0.2))
     f = g.foes[j]
@@ -346,17 +346,17 @@ def test_bombers_fly_and_lay_mines():
     assert abs(max(alts) - base - GR.BOMB_AMP) < 300 and abs(min(alts) - base + GR.BOMB_AMP) < 300
     g.seen[GR.MAX_RAIDERS + j] = 1
     laid = []
-    for t in range(1000):
+    for t in range(120):                                             # (within 1 R of the ship)
         before = [m[3] for m in g.mines]
         GR.foes_frame(g, w, s)
         for k, m in enumerate(g.mines):
             if before[k] == 0 and m[3] == GR.MINE_LIFE - 1:            # (a frame on, already)
                 laid.append(t)
-                assert tuple(m[0:3]) == GR.foe_position(f)
-        if all(m[3] for m in g.mines):
-            break
-    assert len(laid) == GR.MAX_MINES and laid[-1] < 3 * 3 / (GR.MINE_ODDS / 2 ** 32)
-    assert abs(GR.MINE_ODDS / 2 ** 32 - 60 / 256 * 50 / 6 * 0.08 / 4) < 1e-9
+                assert math.dist(m[0:3], GR.foe_position(f)) < 0.02 * GR.S     # (then kept off the ground)
+    odds = GR.MINE_ODDS / 2 ** 32
+    assert abs(odds - 60 / 256 * 50 / 6 * 0.08) < 1e-9 and 0.6 * 120 * odds < len(laid) < 1.4 * 120 * odds
+    for m in g.mines:                                                # every slot taken: no more
+        m[:] = m if m[3] > 20 else [*GR.foe_position(f), GR.MINE_LIFE]
     held = [list(m) for m in g.mines]
     for _ in range(10):
         GR.foes_frame(g, w, s)
@@ -366,6 +366,8 @@ def test_bombers_fly_and_lay_mines():
     for _ in range(GR.MINE_LIFE):
         GR.foes_frame(g, w, s)
     assert not any(m[3] for m in g.mines)
+    lives = [GR.plan_of(w, n).mine_life * GR.FRAME_DT for n in (3, 4, 9, 16, 20)]     # longer each level
+    assert [round(v) for v in lives] == [12, 18, 48, 90, 90]
 
 
 def test_a_mine_kills_the_ship():
@@ -1637,7 +1639,7 @@ def test_scenarios(scenario):
         seen |= {("humans left", sum(h != GR.LOST for h in g.humans), f)} if f in (39, 42) else set()
         seen |= {("raiders about", f, sum(r.state != GR.FREE for r in g.raiders) > 0)} if f == 119 else set()
         seen |= {("space", s.space, s.alt >= F.SPACE_TOP)} | {("vantage", s.vantage > (1 << 14) * 9 // 10)}
-        assert all(m[3] <= GR.MINE_LIFE for m in g.mines) and sum(f[0] == GR.BAITER for f in g.foes) <= 3
+        assert all(m[3] <= max(GR.MINE_LIFE, GR.plan_of(w, g.level).mine_life) for m in g.mines) and sum(f[0] == GR.BAITER for f in g.foes) <= 3
     fired = {e for e in seen if e[0] == "shot"}
     assert all(by_seen for _, by_seen in {e for e in seen if e[0] == "foe shot"})
     assert all(by_seen for _, _, by_seen in fired), fired     # only from raiders seen

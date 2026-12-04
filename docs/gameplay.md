@@ -225,8 +225,10 @@ mine unless it can be seen (as the raiders). Their speeds below are level
   not end while a bomber, pod or swarmer is about; baiters don't hold it.
 * **Bombers** fly a great circle at 0.05 rad/s, on a slow sine about their
   launch height (±0.08 R at 0.8 rad/s), and lay **mines** where they are
-  (Planetoid's 60/256 a tick, a quarter of it: 3.9% a 12.5 Hz frame) while
-  seen within 1 R of the ship; at most three; a mine hangs still for 8 s.
+  (Planetoid's 60/256 a tick: 15.6% a 12.5 Hz frame) while seen within 1 R
+  of the ship; at most 64; a mine hangs still for 12 s at level 3, 6 s longer
+  each level (48 s at level 9, 90 s from level 16). (The prototype: a quarter
+  as often, at most three, 8 s.)
   Touching one (within 0.025 R; the game's test swept over the frame) scores
   25, then the ship is destroyed. Drawn as bullets.
 * **Pods** drift on a great circle at 0.03 rad/s. However one dies (shot or
