@@ -39,7 +39,9 @@ def server_filepath() -> str | None:
 class Machine:
     """A launched Master 128 + AES."""
 
-    def __init__(self, disc_filepath: Path | None = None, start_stopped: bool = False, extra_args=()):
+    def __init__(self, disc_filepath: Path | None = None, start_stopped: bool = False, extra_args=(),
+                 preset_filepath: Path = PRESET_FILEPATH):
+        self.preset_filepath = preset_filepath
         self.args = list(extra_args)
         if disc_filepath:
             # absolute: alongside --preset, relative paths resolve from the preset's directory
@@ -48,7 +50,7 @@ class Machine:
         self.bbc: Beebium | None = None
 
     def __enter__(self) -> "Machine":
-        self.bbc = Beebium.launch(server=server_filepath(), variant="master-128", preset=str(PRESET_FILEPATH),
+        self.bbc = Beebium.launch(server=server_filepath(), variant="master-128", preset=str(self.preset_filepath),
                                   extra_args=self.args, startup_timeout=30.0, start_stopped=self.start_stopped)
         return self
 

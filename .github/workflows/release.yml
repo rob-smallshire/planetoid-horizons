@@ -1,7 +1,7 @@
 name: Release
 
 # A version tag (v2026.2, ...), made by bump-my-version (.bumpversion.toml), runs the tests and
-# then publishes a GitHub release with the game's disc image.
+# then publishes a GitHub release with the game's disc image and its Beebium preset.
 
 on:
   push:
@@ -68,7 +68,7 @@ jobs:
           version="$(uv run python -c 'from phgame._version import __version__; print(__version__)')"
           test "v${version}" = "${GITHUB_REF_NAME}"
 
-      - name: Build the disc
+      - name: Build the disc and the Beebium preset
         run: uv run python -m phgame.release
 
       - name: Publish the release
@@ -76,6 +76,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "${GITHUB_REF_NAME}" "build/planetoid-horizons-${GITHUB_REF_NAME}.adl" \
+            "build/planetoid-horizons-${GITHUB_REF_NAME}.beebium-preset" \
             --repo "${GITHUB_REPOSITORY}" \
             --title "Planetoid Horizons ${GITHUB_REF_NAME}" \
-            --notes "For a BBC Master 128 with an ARM Evaluation System, or the Beebium emulator. Put the disc in drive 0 and press Shift-Break. The README says how to set up Beebium: https://github.com/rob-smallshire/planetoid-horizons#playing"
+            --notes "To play in the Beebium emulator, import the .beebium-preset file. For a real BBC Master 128 with an ARM Evaluation System, use the .adl disc image: put it in drive 0 and press Shift-Break. The README has more: https://github.com/rob-smallshire/planetoid-horizons#playing"

@@ -19,19 +19,21 @@ machine.
 
 1. [Install Beebium](https://github.com/rob-smallshire/beebium#get-beebium),
    version 0.24.1 or later.
-2. Download `planetoid-horizons-v*.adl` from this game's
+2. Download `planetoid-horizons-v*.beebium-preset` from this game's
    [latest release](https://github.com/rob-smallshire/planetoid-horizons/releases/latest).
-3. In Beebium, start the machine **Master 128, ARM1 Copro (6.67 MHz)**. Add the
-   **Hybrid Music 5000** to it if you want the music.
-4. Put the disc in drive 0 and press **Shift-Break**. It takes a little while
-   to load.
+3. In Beebium, choose **Import Presets** from the File menu and pick the file.
+4. Start a new machine from the **Planetoid Horizons** preset. The game loads by
+   itself, which takes a little while.
 
 With the Python package instead of the app:
 
 ```sh
 pip install beebium-server
-beebium-master-128 start --preset master-128-aes-copro --floppy 0:planetoid-horizons-v2026.2.adl
+beebium-master-128 start --preset ./planetoid-horizons-v2026.2.beebium-preset
 ```
+
+The release also has the disc image on its own, `planetoid-horizons-v*.adl`: boot
+it with **Shift-Break**.
 
 On real hardware, write the image to an 80-track double-sided ADFS L disc, or
 use it on a Gotek. You need a Master 128 with the ARM Evaluation System (4 MB);

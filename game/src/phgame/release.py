@@ -1,8 +1,9 @@
-"""The release's disc image, named for the version, and its text files.
+"""The release's disc image and Beebium preset, named for the version, and the disc's text files.
 
     uv run python -m phgame.release        # writes build/planetoid-horizons-v<version>.adl
+                                           # and .beebium-preset (phgame.preset)
 
-It is the play disc (hwdiscs.play_aes), which has README and LICENSE on it: text for a 40-column
+The disc is the play disc (hwdiscs.play_aes), which has README and LICENSE on it: text for a 40-column
 *TYPE in MODE 7, its lines ending with CR.
 """
 
@@ -61,10 +62,12 @@ def text_files() -> list[DiscFile]:
 
 
 def main() -> None:
+    from . import preset
     from .hwdiscs import play_aes
     filepath = GAME_DIRPATH / "build" / f"planetoid-horizons-v{__version__}.adl"
     shutil.copyfile(play_aes(), filepath)
     print(filepath)
+    print(preset.build(filepath, filepath.with_name(f"planetoid-horizons-v{__version__}.beebium-preset")))
 
 
 if __name__ == "__main__":
