@@ -74,6 +74,6 @@ To release a new version, `uvx bump-my-version bump n` and push the commit and i
 
 ## Licence
 
-The [MIT licence](LICENSE) covers this project's own work. Not included in it: the
-line-drawing routine in `game/host/line2.asm` is adapted from Nick Jameson's, and the
-Lobster font has [its own licence](game/data/fonts/OFL.txt).
+The [MIT licence](LICENSE) covers this project's own work. The line-drawing routine in
+`game/host/line2.asm` is adapted from Nick Jameson's public domain code. The Lobster font
+has [its own licence](game/data/fonts/OFL.txt).
