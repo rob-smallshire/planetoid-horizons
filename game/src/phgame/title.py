@@ -12,12 +12,14 @@ MODE 1: 320 x 256, four colours. Logical 0 black (space), 1 red (the planetoid),
 to green (VDU 19,3,2;0;). A pixel is about 1.067 times as wide as it is high.
 
     uv run python -m phgame.title          # writes build/title/TITLE, title.png and title-bar.png
+    uv run python -m phgame.title --readme # writes the README's picture, docs/images/loading.png
 """
 
 from __future__ import annotations
 
 import json
 import math
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -27,6 +29,7 @@ from ._version import __version__
 GAME_DIRPATH = Path(__file__).resolve().parents[2]
 DATA_DIRPATH = GAME_DIRPATH / "data"
 OUT_DIRPATH = GAME_DIRPATH / "build" / "title"
+README_PICTURE_FILEPATH = GAME_DIRPATH.parent / "docs" / "images" / "loading.png"
 
 W, H = 320, 256
 PIXEL_ASPECT = (4 / 3) / (W / H)            # a pixel's width over its height on a 4:3 screen
@@ -555,5 +558,10 @@ def main() -> None:
     print(OUT_DIRPATH / "title.png")
 
 
+def readme_picture() -> None:
+    """The README's picture of the loading screen: each version bump remakes it (.bumpversion.toml)."""
+    preview_png(render(show_bar=0.6), README_PICTURE_FILEPATH, scale=2)
+
+
 if __name__ == "__main__":
-    main()
+    readme_picture() if "--readme" in sys.argv[1:] else main()

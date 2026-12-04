@@ -2,20 +2,41 @@
 
 [![CI](https://github.com/rob-smallshire/planetoid-horizons/actions/workflows/ci.yml/badge.svg)](https://github.com/rob-smallshire/planetoid-horizons/actions/workflows/ci.yml)
 
-A three-dimensional shoot-'em-up for the BBC Master 128 with an Acorn ARM
-Evaluation System. Fly over a small world of pyramids, save its humans from
-the raiders, and drive off the motherships.
+Planetoid Horizons is a new game for the BBC Master with ARM Evaluation System coprocessor, and optional Hybrid Music 5000 synthesiser, all 1986. Planetoid Horizons is the imagined projection of Acornsoft Planetoid into three dimensions on a small spherical world - a planetoid. Planetoid was itself Acornsoft's port by Neil Raine of Williams' Defender to the BBC Micro from 1982.
 
 <p align="center">
-  <img src="docs/images/playing.png" width="70%"
-       alt="The ship banks over a red wireframe landscape, a green and yellow mothership ahead">
+  <img src="docs/images/loading.png" width="70%"
+       alt="The loading screen: the title over a red wireframe planetoid, with motherships and raiders around it">
 </p>
 
-## Playing
+## What you need
 
-You don't need the real hardware: the
-[Beebium](https://github.com/rob-smallshire/beebium) emulator has the whole
-machine.
+Ideally you would have real hardware, but the ARM Evaluation System coprocessor
+is rare and expensive. I'm fortunate to have access to one – though not
+fortunate enough to own one – so rest assured that Planetoid Horizons works on
+the real thing. 
+
+The rest of us must make do with emulation of one sort or another. The  
+[Beebium](https://github.com/rob-smallshire/beebium) emulator I maintain
+provides what is necessary, and indeed was pivotal in the development of
+Planetoid Horizons. The pivotal component of Beebium which made this game
+possible was James Sargent's AESulator coprocessor plug-in. As well as being a
+tribute to one of my favourite Beeb games, Planetoid Horizons is an evecise in
+finding out what this machine is capable of.
+
+Planetoid Horizons probably works with other emulators, but has not been tested
+with them by me.
+
+# Downloads
+
+The [latest release page](https://github.com/rob-smallshire/planetoid-horizons/releases/latest)
+contains an ADFS disc image `planetoid-horizons-v*.adl`for the Master and AES
+that you can transfer to a real floppy (80T double-sided ADFS L) or use with a
+Gotek. The Music 5000 is optional, and will be used if it is present. Boot the
+game with **Shift-Break**.
+
+On the downloads page, you'll also find a *Beebium Preset* file which configures
+a Master 128 with AES and Music 5000:
 
 1. [Install Beebium](https://github.com/rob-smallshire/beebium#get-beebium),
    version 0.24.1 or later.
@@ -25,22 +46,20 @@ machine.
 4. Start a new machine from the **Planetoid Horizons** preset. The game loads by
    itself, which takes a little while.
 
-With the Python package instead of the app:
+# Playing
 
-```sh
-pip install beebium-server
-beebium-master-128 start --preset ./planetoid-horizons-v2026.2.beebium-preset
-```
+Protect and rescue the humanoids from abduction! Important: unlike Planetoid and
+Defender you will experience lithobraking on intersection with the landscape;
+your ship provides an advanced laser altimeter to help you avoid terminal
+navigational blunders. The scanner at the top of the screen is a stereographic
+projection of the planetoid hemisphere of which you are at the centre. Your
+scanner cannot see the antipodal hemisphere. The heights of the scanner stalks
+indicate elevation above planetoid datum.
 
-The release also has the disc image on its own, `planetoid-horizons-v*.adl`: boot
-it with **Shift-Break**.
-
-On real hardware, write the image to an 80-track double-sided ADFS L disc, or
-use it on a Gotek. You need a Master 128 with the ARM Evaluation System (4 MB);
-a Music 5000 is optional.
-
-The disc has a README and the licence: `*MOUNT 0`, then `*TYPE README` or
-`*TYPE LICENSE`.
+<p align="center">
+  <img src="docs/images/playing.png" width="70%"
+       alt="The ship banks over a red wireframe landscape, a green and yellow mothership ahead">
+</p>
 
 | Key | |
 |---|---|
@@ -53,6 +72,8 @@ The disc has a README and the licence: `*MOUNT 0`, then `*TYPE README` or
 | P | pause |
 | 1, 2 | sound, music on or off |
 | Escape | abandon the game |
+
+
 
 ## Building
 
@@ -76,6 +97,7 @@ To release a new version, `uvx bump-my-version bump n` and push the commit and i
 
 ## Licence
 
-The [MIT licence](LICENSE) covers this project's own work. The line-drawing routine in
-`game/host/line2.asm` is adapted from Nick Jameson's public domain code. The Lobster font
-has [its own licence](game/data/fonts/OFL.txt).
+The [MIT licence](LICENSE) covers this project's own work. The line-drawing
+routine in `game/host/line2.asm` is adapted from Nick Jameson's code (the fabled
+[NJ Rasterisers](https://github.com/simondotm/bbc-micro-3d)). The Lobster font
+used for the byline on the title screen has [its own licence](game/data/fonts/OFL.txt).

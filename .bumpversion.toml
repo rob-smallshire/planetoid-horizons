@@ -26,6 +26,12 @@ tag_name = "v{new_version}"
 tag_message = "Release v{new_version}"
 message = "Release v{new_version}"
 
+# The README's picture of the loading screen, which shows the version: remade, and in the commit.
+pre_commit_hooks = [
+    "uv run --directory game --locked python -m phgame.title --readme",
+    "git add docs/images/loading.png",
+]
+
 # The year: always this year's; a change of year starts n again at 1
 [tool.bumpversion.parts.year]
 calver_format = "{YYYY}"
