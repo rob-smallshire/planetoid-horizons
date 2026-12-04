@@ -42,8 +42,8 @@ OSBYTE    = &FFF4
 INKEY_SPACE = 256 - 99  \ (OSBYTE 129's negative INKEY codes)
 INKEY_ESCAPE = 256 - 113
 QUIT      = &0F         \ (the session) the keys byte for Escape: live.s's QUIT
-BOMB      = &07         \ the byte for Shift pressed: live.s's BOMB (a smart bomb)
-INKEY_SHIFT = 256 - 1
+BOMB      = &07         \ the byte for Tab pressed: live.s's BOMB (a smart bomb)
+INKEY_TAB = 256 - 97
 INKEY_1 = 256 - 49
 INKEY_2 = 256 - 50
 INKEY_P = 256 - 56
@@ -274,9 +274,9 @@ INCLUDE "session.asm"
 .send_keys                      \ the game keys, a bit each, to the ARM through R2 (if it is free)
         JSR sound_keys
         JSR pause_key                                    \ (P: paused, issue #15)
-        LDA #129 : LDX #INKEY_SHIFT : LDY #&FF : JSR OSBYTE  \ Shift pressed (not held): a smart
-        CPX shift_was : BEQ sk0                          \ bomb, BOMB sent in place of the keys
-        STX shift_was                                    \ once (live.s keeps the keys as they were)
+        LDA #129 : LDX #INKEY_TAB : LDY #&FF : JSR OSBYTE    \ Tab pressed (not held): a smart
+        CPX tab_was : BEQ sk0                          \ bomb, BOMB sent in place of the keys
+        STX tab_was                                    \ once (live.s keeps the keys as they were)
         CPX #&FF : BNE sk0
         STX bomb_pending
 .sk0    LDY #7
@@ -312,7 +312,7 @@ INCLUDE "session.asm"
 .k_i    EQUB 0
 .k_mask EQUB 0
 .space_lock EQUB 0              \ (session.asm: set as SPACE starts a game)
-.shift_was  EQUB 0              \ Shift last time (&FF down)
+.tab_was  EQUB 0              \ Tab last time (&FF down)
 .bomb_pending EQUB 0            \ a smart bomb to send (session.asm: none at a game's start)
 .quit_on    EQUB 0              \ (session.asm: set, Escape quits a game)
 

@@ -22,7 +22,7 @@ RED, GREEN, YELLOW, CYAN, WHITE = 0x81, 0x82, 0x83, 0x86, 0x87
 DOUBLE, FLASH = 0x8D, 0x88
 
 KEYS = [(4, "K", "UP"), (5, "M", "DOWN"), (7, "Z", "BANK LEFT"), (8, "X", "BANK RIGHT"),
-        (10, "SPACE", "FORWARD THRUST"), (11, "C", "REVERSE THRUST"), (13, "L", "FIRE"), (14, "SHIFT", "SMART BOMB"),
+        (10, "SPACE", "FORWARD THRUST"), (11, "C", "REVERSE THRUST"), (13, "L", "FIRE"), (14, "TAB", "SMART BOMB"),
         (16, "H", "SCANNER ON/OFF"), (17, "P", "PAUSE ON/OFF"), (18, "ESCAPE", "ABANDON GAME"),
         (20, "1", "SOUND ON/OFF"), (21, "2", "MUSIC ON/OFF")]
 KEYS_ROW = 3

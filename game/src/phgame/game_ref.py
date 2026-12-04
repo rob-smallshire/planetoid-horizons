@@ -158,7 +158,7 @@ CARGO_BELOW = round(0.025 * A16)  # cargo hangs this far below the ship
 DELIVER = round(0.06 * A16)      # flown this low with cargo: delivered
 
 KEY_FIRE, KEY_HUD = 64, 128     # the host's keys byte: L, H (after flight_ref's six)
-KEY_BOMB = 256                  # a smart bomb (Shift pressed: the host's BOMB, live.s sets it a frame)
+KEY_BOMB = 256                  # a smart bomb (Tab pressed: the host's BOMB, live.s sets it a frame)
 KEY_BOTH = 3                    # Z and X held together (flight_ref's left and right): on the quick
                                 # disc (World.quick), with H the planet lost, with L one human left,
                                 # with C the level skipped

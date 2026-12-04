@@ -259,7 +259,7 @@ ASSERT P% - hof = HOF_ENTRIES * HOF_BYTES
         EQUB 31, 11, 10, &83 : EQUS "SPACE", &87, "- FORWARD THRUST"
         EQUB 31, 15, 11, &83 : EQUS "C", &87, "- REVERSE THRUST"
         EQUB 31, 15, 13, &83 : EQUS "L", &87, "- FIRE"
-        EQUB 31, 11, 14, &83 : EQUS "SHIFT", &87, "- SMART BOMB"
+        EQUB 31, 13, 14, &83 : EQUS "TAB", &87, "- SMART BOMB"
         EQUB 31, 15, 16, &83 : EQUS "H", &87, "- SCANNER ON/OFF"
         EQUB 31, 15, 17, &83 : EQUS "P", &87, "- PAUSE ON/OFF"
         EQUB 31, 10, 18, &83 : EQUS "ESCAPE", &87, "- ABANDON GAME"

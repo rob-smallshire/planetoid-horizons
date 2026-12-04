@@ -135,21 +135,21 @@ def test_keys_fly_the_ship(new_game):
 
 
 @pytest.mark.xdist_group("quick")
-def test_shift_smart_bombs(new_game):
-    """Shift pressed (not held) is a smart bomb: the host sends BOMB once, the ARM the keys held
+def test_tab_smart_bombs(new_game):
+    """Tab pressed (not held) is a smart bomb: the host sends BOMB once, the ARM the keys held
     with KEY_BOMB for a frame; Space held through it still thrusts."""
     p, kb = new_game, new_game.m.bbc.keyboard
     assert p.until_frames(5, 30)
     assert p.game().bombs == 3
-    from beebium.client.keyboard_map import SHIFT_KEY
+    tab = (6, 0)
     kb.key_down(" ")
-    kb.matrix_down(*SHIFT_KEY)
+    kb.matrix_down(*tab)
     assert p.until(lambda: p.game().bombs == 2, 3)
     p.until_frames(25)                                      # (held 2 s, then let go: one bomb)
-    kb.matrix_up(*SHIFT_KEY)
+    kb.matrix_up(*tab)
     p.until_frames(2)                                       # (seen let go)
     assert p.game().bombs == 2
-    assert p.press("shift", lambda: p.game().bombs == 1, 3)
+    assert p.press("tab", lambda: p.game().bombs == 1, 3)
     p.until_frames(5)
     kb.key_up(" ")
     assert p.game().bombs == 1 and p.ship().speed > 0

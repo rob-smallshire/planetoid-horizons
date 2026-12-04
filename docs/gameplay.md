@@ -133,7 +133,7 @@ circles. There are no global directions.
   raider within 0.035 R, or terrain, where it also destroys raiders within
   0.07 R. It expires after 8 s. Lofted bombs are the way to reach
   motherships above the ceiling.
-* **Smart bomb** (Shift, a press: held, one; Planetoid's TAB, `smartbomb`): 3 at
+* **Smart bomb** (Tab, a press: held, one; `smartbomb`): 3 at
   the start, one more with each extra life (every 10,000). Each destroys every
   raider and foe within 0.75 R of the ship (Planetoid's: those on the screen),
   scored as if shot, a raider's captive let fall; twice, as Planetoid's two
@@ -421,7 +421,7 @@ debris_ref):
 | K / M | climb / descend |
 | Space / C | thrust / reverse thrust |
 | L | fire laser |
-| Shift | smart bomb (a press; Planetoid's TAB) |
+| Tab | smart bomb (a press) |
 | ; | release bomb (the game: not yet; see decisions.md) |
 | H | the game: show or hide the scanner and HUD (the prototype: one human left, for testing) |
 | Z X H | the game's quick disc, for testing: H pressed while Z and X are held loses every human |
@@ -437,7 +437,7 @@ debris_ref):
 | Enter | restart (the prototype; the game has its screens between games instead) |
 
 The game's keys screen lists only the game's own keys (Z X K M Space C L H, the host's
-`key_codes`, Shift, P, Escape, 1 and 2): not the prototype's, nor the quick disc's Z X H, Z X L and Z X C.
+`key_codes`, Tab, P, Escape, 1 and 2): not the prototype's, nor the quick disc's Z X H, Z X L and Z X C.
 
 ## Between games (the game only)
 
@@ -447,7 +447,7 @@ between games"). The browser prototype has none.
 * **Loaded**: the title gives way to the **keys screen**, laid out as Planetoid's own: the
   banner (Planetoid's: yellow, double height, on red) "Planetoid Horizons"; "KEYS:"; each key,
   yellow, right-aligned to column 16, " - " and its action in capitals, in groups (K UP, M
-  DOWN; Z BANK LEFT, X BANK RIGHT; SPACE FORWARD THRUST, C REVERSE THRUST; L FIRE, SHIFT SMART BOMB; H SCANNER ON/OFF, P PAUSE ON/OFF, ESCAPE ABANDON GAME; 1 SOUND ON/OFF, 2 MUSIC ON/OFF); "Press SPACE BAR to continue", flashing.
+  DOWN; Z BANK LEFT, X BANK RIGHT; SPACE FORWARD THRUST, C REVERSE THRUST; L FIRE, TAB SMART BOMB; H SCANNER ON/OFF, P PAUSE ON/OFF, ESCAPE ABANDON GAME; 1 SOUND ON/OFF, 2 MUSIC ON/OFF); "Press SPACE BAR to continue", flashing.
 * **Attract**: the keys screen and the **Hall of Fame** in turn, 16 s each, until SPACE (a
   press: SPACE held over from before counts only once let go).
 * **SPACE** starts a game (MODE 2): level 1, three lives, no score. Held on, it is not
