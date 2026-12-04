@@ -24,8 +24,6 @@ possible was James Sargent's AESulator coprocessor plug-in. As well as being a
 tribute to one of my favourite Beeb games, Planetoid Horizons is an exercise in
 finding out what this machine is capable of.
 
-Other emulators probably work too.
-
 Planetoid Horizons probably works with other emulators, but has not been tested
 with them by me.
 
