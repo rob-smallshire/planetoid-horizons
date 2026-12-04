@@ -314,6 +314,8 @@ def test_the_level_shown():
         shown.append(OR.text_sprites(game, s, 0))
     want = [(OR.BANNER_X, OR.BANNER_ROW, SP.TALLY_FIRST), (OR.BANNER_NUM_X, OR.BANNER_ROW, SP.TALLY_DIGITS + 1),
             (OR.BANNER_NUM_X + 4, OR.BANNER_ROW, SP.TALLY_DIGITS + 2)]
+    art = SP.tally_sprites()
+    want = [(x - art[n - SP.TALLY_FIRST].ax, y - art[n - SP.TALLY_FIRST].ay, n) for x, y, n in want]
     assert shown[:OR.BANNER_FRAMES - 1] == [want] * (OR.BANNER_FRAMES - 1) and shown[OR.BANNER_FRAMES:] == [[]] * 10
     assert OR.text_sprites(game, s, SP.MAX_SPRITES - 2) == [] or game.level_t >= OR.BANNER_FRAMES
     game.level_t = 0

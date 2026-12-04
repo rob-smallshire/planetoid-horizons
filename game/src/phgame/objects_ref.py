@@ -569,6 +569,8 @@ def text_sprites(game, ship, drawn: int) -> list:
     if not game.gone and game.phase in (GR.ARRIVE, GR.ATTACK) and game.level_t < BANNER_FRAMES:
         out = [(BANNER_X, BANNER_ROW, HR.SP.TALLY_FIRST)] + [
             (BANNER_NUM_X + 4 * k, BANNER_ROW, HR.SP.TALLY_DIGITS + int(c)) for k, c in enumerate(str(game.level))]
+        art = HR.SP.tally_sprites()                     # (placed by their untrimmed corners, as the ARM does)
+        out = [(x - art[n - HR.SP.TALLY_FIRST].ax, y - art[n - HR.SP.TALLY_FIRST].ay, n) for x, y, n in out]
         return out if drawn + len(out) <= HR.SP.MAX_SPRITES else []
     if game.phase != GR.SPACE:
         return out

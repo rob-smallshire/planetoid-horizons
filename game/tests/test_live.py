@@ -275,7 +275,8 @@ def test_tally_screen(tmp_path):
         draw(want_px, sprites[n], left, top)
     want = {p: c for p, c in want_px.items() if p[1] >= TEXT_ROWS and c}
     assert got == want
-    assert {2, 3, 5, 12} <= set(got.values())          # the humans' colours, the text's flashing one
+    art = {c for _, _, n in on_screen for row in sprites[n].px for c in row if c not in (0, 8)}
+    assert art <= set(got.values())                     # (every colour of the art: drawn)
     assert GR.TERRAIN not in got.values()               # (no terrain)
 
 
@@ -447,7 +448,7 @@ def test_foes_drawn(tmp_path):
         sp = sprites[n]
         drawn = {got.get((left + i, top + j)) for j in range(sp.h) for i in range(sp.w) if sp.px[j][i]}
         drawn = {got[(left + i, top + j)] for j in range(sp.h) for i in range(sp.w) if sp.px[j][i]}
-        assert drawn == ({9, 10, 11, 5} if SP.foe_of(n)[0] == 1 else {1, 12}), (n, drawn)
+        assert drawn == {c for row in sp.px for c in row if c}, (n, drawn)
 
 
 def planet_lost_frame(tmp_path, start, ship, colours: set):
