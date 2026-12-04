@@ -1,6 +1,6 @@
 [project]
 name = "phgame"
-version = "2026.1"
+version = "2026.2"
 description = "Planetoid Horizons for the BBC Master 128 and the Acorn ARM Evaluation System: build tools, ARM1 linter, disc builder and the emulator test harness"
 requires-python = ">=3.12"
 dependencies = [

@@ -11,7 +11,7 @@
 # current_version below is authoritative; the files listed are kept equal to it.
 
 [tool.bumpversion]
-current_version = "2026.1"
+current_version = "2026.2"
 parse = "(?P<year>\\d{4})\\.(?P<n>\\d+)"
 serialize = ["{year}.{n}"]
 search = "{current_version}"
